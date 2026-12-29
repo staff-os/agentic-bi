@@ -26,6 +26,8 @@
 
 ## 3. 构建与验证门禁
 
+修改[业务默认时间](docs/design/question-time.md)时，联跑 QueryPeriodsTest、QuestionTimeTest、BusinessPeriodTest、PinnedDatasetTest、TimeResolverTest、TableFamilyTest、AnalysisServiceTest、DashboardRulesTest、QuestionEvaluationTest、queryTime.test.ts、@default-time、@chat-upload、@query-reuse、@rolling-compare。核对显式时间、原始语义和实际区间，最新快照按当前可见行和筛选选日，未指定时间不能由模型或前端自行补齐。历史题回放与新业务规则实测分开报告。
+
 修改问数派发和会话并发时，联跑 QuestionGateTest、AgentApiTest 和 @question-conflict。请求冲突需在接口确认接收前返回，派发失败要释放占位。重试时保留原草稿和数据范围。
 
 更改澄清、选项回放或编辑器时，补跑 ChoiceReplayTest、MultiChoiceReplayTest、ClarificationOptionsTest、MetricChoicesTest、AlternativesTest、EditRecoveryTest、HintRuntimeTest、LearningApiTest、QuestionEvaluationTest、DashboardApiTest 和 @clarification-edit。每个可提交按钮在独立会话内先出卡再点击，检查连续消歧不回到旧卡，归因、看板和单表限定也要覆盖。检查过期、伪造、条件删减、历史点选以及合法局部指标选择。完整指标改问须验证确认前不取数，点选一次后保留时间、分组和筛选。失效选项不得进入取数、缓存或分析。

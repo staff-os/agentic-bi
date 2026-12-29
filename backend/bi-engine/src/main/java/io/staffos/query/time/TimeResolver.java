@@ -106,12 +106,16 @@ public final class TimeResolver {
 
     /** Today's date in the default zone. */
     public LocalDate today() {
-        return LocalDate.now(clock.withZone(defaultZone));
+        return today(null);
+    }
+
+    public LocalDate today(@Nullable String timezone) {
+        return LocalDate.now(clock.withZone(timezone == null ? defaultZone : ZoneId.of(timezone)));
     }
 
     private Period range(@Nullable TimeRange r, LocalDate today, boolean fiscal) {
         if (r == null) {
-            return new Period(today.minusDays(29), today);
+            throw new BiException(ErrorCode.INVALID_QUERY, "请先确定统计时间范围");
         }
         String relative = r.relative();
         if (relative == null) {

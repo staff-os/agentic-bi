@@ -66,6 +66,22 @@ public record SemanticQuery(
                                         || "calculated_value".equals(d.name()));
     }
 
+    /** 仅替换时间条件，保留筛选树、排序、投影和上限。 */
+    public SemanticQuery withTime(TimeSpec next) {
+        return new SemanticQuery(
+                version,
+                dataset,
+                metrics,
+                derived,
+                dimensions,
+                filters,
+                having,
+                next,
+                orderBy,
+                limit,
+                options);
+    }
+
     /** The same query with another row limit. */
     public SemanticQuery withLimit(int rows) {
         return new SemanticQuery(

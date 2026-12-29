@@ -28,6 +28,7 @@ import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -347,7 +348,11 @@ public class DashboardController {
         }
         ParseOutcome.Understood understood = (ParseOutcome.Understood) outcome;
         SemanticQuery q = understood.query();
-        if (compileError(q, model, scope) == ErrorCode.INCOMPATIBLE_GRAIN) {
+        var failure = compileError(q, model, scope);
+        if (failure != null && "TIME_RANGE_REQUIRED".equals(failure.details().get("reason"))) {
+            return new QuestionWidget(null, failure.getMessage(), List.of());
+        }
+        if (failure != null && failure.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
             // 与问数一致，指标和维度不能组合时给出可直接生成的改问。
             ParseOutcome.Clarify c =
                     alternatives.clarify(
@@ -361,6 +366,10 @@ public class DashboardController {
             return new QuestionWidget(null, checked.question(), checked.questions(question));
         }
         String kind = DashboardRules.kindFor(q);
+        // 空时间对象表示按业务自动确定周期，保留自动语义供每次查看时按查看人权限重新计算。
+        if (q.time() == null) {
+            q = q.withTime(new TimeSpec(null, null, null, List.of(), null, null));
+        }
         Widget w =
                 DashboardRules.normalize(
                         new Widget("new", kind, "", q, null, null, true, true), model);
@@ -371,12 +380,12 @@ public class DashboardController {
         return compileError(f.toQuery(), model, scope) == null;
     }
 
-    private @Nullable ErrorCode compileError(SemanticQuery q, SemanticModel model, Scope scope) {
+    private @Nullable BiException compileError(SemanticQuery q, SemanticModel model, Scope scope) {
         try {
             queries.compile(q, model, scope);
             return null;
         } catch (BiException e) {
-            return e.code();
+            return e;
         }
     }
 

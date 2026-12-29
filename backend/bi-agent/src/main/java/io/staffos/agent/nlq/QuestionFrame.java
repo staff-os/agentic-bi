@@ -463,6 +463,27 @@ public record QuestionFrame(
         return sized ? Optional.of(new OrderBy(ranking(), !lowest)) : Optional.empty();
     }
 
+    /** 把执行时确定的时间带入后续问题，不从查询反推或重建筛选、排序。 */
+    public QuestionFrame withPeriod(TimeSpec.TimeRange period) {
+        return new QuestionFrame(
+                metrics,
+                dimensions,
+                filters,
+                excluded,
+                thresholds,
+                Dates.of(period),
+                period.relative(),
+                period.n(),
+                grain,
+                compare,
+                calc,
+                top,
+                ascending,
+                by,
+                understood,
+                extra);
+    }
+
     /** The same frame with another description. */
     public QuestionFrame withUnderstood(List<String> text) {
         return new QuestionFrame(

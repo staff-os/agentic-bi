@@ -15,7 +15,13 @@ import org.jspecify.annotations.Nullable;
 
 /** 当前状态按记录计数，不按记录日期截断。明确指定状态、计数对象和单位才接受。 */
 final class RecordStatus {
+    private static final Pattern CURRENT = Pattern.compile("^(?:截至目前|目前|当前|现在|所有|全部)");
+
     private RecordStatus() {}
+
+    static boolean requested(String text) {
+        return CURRENT.matcher(text).find();
+    }
 
     static ParseOutcome.@Nullable Understood read(
             String text, SemanticModel model, Dataset ds, Scope scope, QueryService queries) {
@@ -38,7 +44,8 @@ final class RecordStatus {
                         : "";
         var match =
                 Pattern.compile(
-                                "^(?:所有|目前)(?:还)?(.{1,12}?)的"
+                                CURRENT.pattern()
+                                        + "(?:还)?(.{1,12}?)的"
                                         + qualifier
                                         + Pattern.quote(noun)
                                         + "(?:一共)?有多少"

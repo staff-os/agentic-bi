@@ -108,10 +108,26 @@ final class ReportPlanning {
                         .anyMatch(d -> d.parent() != null && dims.contains(d.parent()));
     }
 
+    /** 归因至少需要两个可比的完整期间。显式日期优先，未点明对比粒度才采用完整周。 */
+    static TimeSpec.TimeRange analysisRange(QuestionFrame frame) {
+        var asked = frame.asked();
+        if (asked != null) {
+            return asked;
+        }
+        var period =
+                switch (String.valueOf(frame.compare())) {
+                    case "dod" -> "yesterday";
+                    case "mom", "yoy" -> "last_month";
+                    case "pop" -> throw new BiException(ErrorCode.INVALID_QUERY, "等长对比需要先明确本期");
+                    default -> "last_week";
+                };
+        return TimeSpec.TimeRange.relative(period, null);
+    }
+
     /** 时间范围与对比方式。相对时间和起止日期只给一种，Planner 会省略值为空的参数。 */
     private Map<String, Object> period(@Nullable QuestionFrame f) {
         Dates dates = f == null ? null : f.dates();
-        String range = f == null || f.range() == null ? "last_week" : f.range();
+        String range = f == null ? ReportPeriod.WEEK.range() : analysisRange(f).relative();
         String compare =
                 f != null && f.compare() != null
                         ? f.compare()

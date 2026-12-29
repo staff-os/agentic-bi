@@ -163,10 +163,10 @@ public final class DashboardRules {
         int metrics = q.metrics().size();
         int dims = q.dimensions().size();
         TimeSpec time = q.time();
-        if (time == null || time.range() == null) {
+        if (time == null) {
             throw invalid(field, "请选择时间范围");
         }
-        if (!time.allRecords()) {
+        if (time.range() != null && !time.allRecords()) {
             checkRange(time.range(), field);
         }
         for (String c : time.compare()) {
@@ -287,7 +287,7 @@ public final class DashboardRules {
     private static boolean presentationOnly(SemanticQuery q) {
         TimeSpec time = q.time();
         TimeRange range = time == null ? null : time.range();
-        return !canFollowTime(q)
+        return (range != null && !canFollowTime(q))
                 || q.dataset() != null
                 || q.metrics().stream()
                         .anyMatch(m ->

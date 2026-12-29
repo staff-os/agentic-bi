@@ -586,8 +586,11 @@ export function alertFromWidget(w: Widget, me: string): AlertForm {
   const q = w.query
   if (
     w.kind === 'goalProgress' ||
-    (q &&
-      (specialMeasure(q) || q.metrics.length !== 1 || q.time?.range?.start || q.time?.range?.end))
+    !q?.time?.range ||
+    specialMeasure(q) ||
+    q.metrics.length !== 1 ||
+    q.time.range.start ||
+    q.time.range.end
   )
     throw new Error('该组件不能完整转换为周期告警。')
   const form = newAlert(q?.metrics[0]?.metric ?? '', me)

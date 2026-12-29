@@ -76,7 +76,7 @@ record Dialogue(
                         queries, scope, history.pending() == null ? List.of() : how.datasets())) {
                     return new Context(null, metric, dataset, true);
                 }
-                var frame = QuestionFrame.fromMap(last.payload().get("frame"));
+                var frame = EditHistory.context(last, queries);
                 return new Context(frame, metric, dataset, false);
             }
             asked |= EventType.CLARIFICATION.equals(event.type());

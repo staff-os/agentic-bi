@@ -27,6 +27,7 @@ import {
 } from '../../lib/dashboard'
 import { targetNote } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
+import { resultTime } from '../../lib/queryTime'
 import { Chart } from '../Chart'
 import { PivotTable } from '../PivotTable'
 import { ResultTable } from '../ResultTable'
@@ -125,16 +126,19 @@ export function WidgetDialog({
   const isData = form.kind !== 'text'
   const source = form.source
   const preserved = form.preserved
-  const followToggle = (
-    <label className="check">
-      <input
-        type="checkbox"
-        checked={form.followTime}
-        onChange={(e) => set({ followTime: e.target.checked })}
-      />
-      跟随看板时间筛选
-    </label>
-  )
+  const followToggle =
+    form.time === 'auto' ? (
+      <p className="muted small">自动范围按组件计算，不跟随看板时间筛选。</p>
+    ) : (
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.followTime}
+          onChange={(e) => set({ followTime: e.target.checked })}
+        />
+        跟随看板时间筛选
+      </label>
+    )
   const linkToggle = (
     <label className="check">
       <input
@@ -290,8 +294,15 @@ export function WidgetDialog({
                   <select
                     id="wd-time"
                     value={form.time}
-                    onChange={(e) => set({ time: e.target.value })}
+                    onChange={(e) =>
+                      set({
+                        time: e.target.value,
+                        followTime:
+                          e.target.value !== 'auto' && (form.time === 'auto' || form.followTime),
+                      })
+                    }
                   >
+                    <option value="auto">按业务自动</option>
                     {TIME_OPTIONS.map((o) => (
                       <option key={o.key} value={o.key}>
                         {o.label}
@@ -544,7 +555,7 @@ export function WidgetDialog({
         {isData && (
           <section className="widget-preview" aria-label="预览">
             <h4>预览</h4>
-            {!widget && <p className="muted">选好指标和时间后显示数据。</p>}
+            {!widget && <p className="muted">选好指标和所需维度后显示数据。</p>}
             {previewing && <p role="status">加载中…</p>}
             {previewError && (
               <p className="widget-error" role="alert">
@@ -563,6 +574,7 @@ function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
   if (data.pivot) {
     return (
       <>
+        <p className="muted small bi-num">{resultTime(data.result)}</p>
         <PivotTable key={JSON.stringify(widget.pivot)} result={data.result} {...data.pivot} />
         <RowLimit widget={widget} result={data.result} />
       </>

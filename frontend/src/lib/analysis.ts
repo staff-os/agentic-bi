@@ -1,4 +1,9 @@
-import { TIME_OPTIONS, type SemanticQuery, type TimeRange } from './dashboard'
+import {
+  TIME_OPTIONS,
+  rangeLabel as namedRange,
+  type SemanticQuery,
+  type TimeRange,
+} from './dashboard'
 import { lineFields, rankField } from './calculationCharts'
 import type { ChartSpec, Column, QueryResult } from './types'
 
@@ -219,14 +224,14 @@ export const RANGES: { key: string; label: string; range: TimeRange }[] = [
   { key: 'last_year', label: '去年', range: { relative: 'last_year' } },
 ]
 
-/** A new, empty analysis: the last 30 days, top 100 rows, chart chosen automatically. */
+/** 新分析不预填时间，按服务端的指标口径与分析方式决定范围。 */
 export function blankLayout(): AnalysisLayout {
   return {
     dataset: null,
     metrics: [],
     rows: [],
     column: null,
-    time: { grain: null, range: { relative: 'last_n_days', n: 30 }, compare: null },
+    time: { grain: null, range: null, compare: null },
     filters: [],
     conditions: [],
     sort: null,
@@ -236,17 +241,19 @@ export function blankLayout(): AnalysisLayout {
   }
 }
 
-/** The preset key for a range, or 'custom' for start and end dates. */
+/** 未选时间和预设外的相对时间，均不能冒充自定义起止日期。 */
 export function rangeKey(range: TimeRange | null | undefined): string {
-  if (!range) return 'last_30'
+  if (!range) return 'auto'
   const hit = RANGES.find(
     (o) => o.range.relative === range.relative && (o.range.n ?? null) === (range.n ?? null),
   )
-  return hit ? hit.key : 'custom'
+  return hit ? hit.key : range.relative ? 'original' : 'custom'
 }
 
 export function rangeLabel(range: TimeRange | null | undefined): string {
   const key = rangeKey(range)
+  if (key === 'auto') return '按业务自动'
+  if (key === 'original' && range) return namedRange(range)
   if (key !== 'custom') return RANGES.find((o) => o.key === key)?.label ?? key
   return `${range?.start ?? '?'} 至 ${range?.end ?? '?'}`
 }

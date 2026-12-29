@@ -238,7 +238,25 @@ class UnsupportedConditionsTest {
         String offline = ",\"filters\":{\"field\":\"channel\",\"op\":\"ne\",\"value\":\"线下\"}";
         String holiday = ",\"time\":{\"range\":{\"start\":\"2026-10-01\",\"end\":\"2026-10-07\"}}}";
         assertModel("上周线上的GMV", head + offline + week, head + week);
-        assertModel("国庆的GMV", head + holiday, head + week);
+        // 没有租户节假日安排时，模型返回看起来合理的日期也不能作为节假日依据。
+        assertThat(modelled("国庆的GMV", head + holiday)).isInstanceOf(ParseOutcome.Clarify.class);
+        assertThat(modelled("国庆的GMV", head + week)).isInstanceOf(ParseOutcome.Clarify.class);
+        var imported = new AgentFixture(null, AgentFixture.holidays(2026));
+        for (String answer : List.of(head + holiday, head + week)) {
+            var llm =
+                    new LlmQuestionParser(
+                            (s, u) -> answer,
+                            imported.queries,
+                            new RuleBasedQuestionParser(imported.queries));
+            var parsed =
+                    (ParseOutcome.Understood)
+                            llm.parse("国庆的GMV", imported.semantics.current(sam), sam);
+            assertThat(parsed.query().time().range().start())
+                    .isEqualTo(java.time.LocalDate.of(2026, 10, 1));
+            assertThat(parsed.query().time().range().end())
+                    .isEqualTo(java.time.LocalDate.of(2026, 10, 7));
+            assertThat(parsed.source()).isEqualTo(answer.equals(head + holiday) ? "model" : "rule");
+        }
         // 城市和省份属于不同粒度，不可用任意分组通过校验。
         assertThat(modelled("上周各城市的GMV", head + ",\"dimensions\":[\"province\"]" + week))
                 .isInstanceOf(ParseOutcome.Clarify.class);

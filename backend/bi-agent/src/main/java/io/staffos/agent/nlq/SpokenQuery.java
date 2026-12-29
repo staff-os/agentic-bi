@@ -89,7 +89,7 @@ public final class SpokenQuery {
     public static ParseOutcome.@Nullable Understood read(
             String text, SemanticModel model, Dataset ds, Scope scope, QueryService queries) {
         if (text.length() <= 100
-                && (text.startsWith("目前") || text.startsWith("所有"))
+                && RecordStatus.requested(text)
                 && SemanticSearch.visible(model, ds.domain(), scope)) {
             return RecordStatus.read(text, model, ds, scope, queries);
         }

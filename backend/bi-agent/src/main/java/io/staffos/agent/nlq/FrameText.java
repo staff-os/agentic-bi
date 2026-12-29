@@ -139,7 +139,7 @@ public final class FrameText {
         if ("yoy".equals(compare)) {
             return "同比";
         }
-        if (f.rolling()) {
+        if (f.rolling() || f.range() == null && f.dates() == null) {
             return SHIFTS.getOrDefault(compare, "环比");
         }
         return "环比";
@@ -164,7 +164,7 @@ public final class FrameText {
         out.addAll(extras(f, model));
         String time = shown(f);
         if (time != null) {
-            out.add("时间：" + (time.startsWith("的") ? "近30天" + time : time));
+            out.add("时间：" + (time.startsWith("的") ? time.substring(1) : time));
         }
         if (f.grain() != null) {
             out.add("趋势粒度：" + f.grain());

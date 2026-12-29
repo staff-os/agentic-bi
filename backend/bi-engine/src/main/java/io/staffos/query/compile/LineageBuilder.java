@@ -331,7 +331,11 @@ final class LineageBuilder {
 
     private void addTimeFields(Input in, Map<String, FieldTrace> fields) {
         StringBuilder rule = new StringBuilder();
-        rule.append(in.time().start()).append(" ~ ").append(in.time().end());
+        if (in.spec().range() == null) {
+            rule.append("截至 ").append(in.time().end()).append(" 的最新可用快照");
+        } else {
+            rule.append(in.time().start()).append(" ~ ").append(in.time().end());
+        }
         if (in.grain() != null) {
             rule.append(" · ").append(GRAINS.getOrDefault(in.grain(), in.grain()));
         }

@@ -109,6 +109,10 @@ final class BusinessCase implements AutoCloseable {
     }
 
     BusinessCase(String folder, String name) {
+        this(folder, name, new io.staffos.query.compile.QueryPeriods(Map.of()));
+    }
+
+    BusinessCase(String folder, String name, io.staffos.query.compile.QueryPeriods periods) {
         var clock = Clock.fixed(TODAY.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
         h2.setURL(
                 "jdbc:h2:mem:unfamiliar_"
@@ -139,7 +143,7 @@ final class BusinessCase implements AutoCloseable {
         queries =
                 new QueryService(
                         semantics,
-                        new SemanticCompiler(permissions, time),
+                        new SemanticCompiler(permissions, time, periods),
                         new JdbcQueryExecutor(sources::pool),
                         new ResultCache(clock, Duration.ofMinutes(5), 200),
                         new ResultStore(500),

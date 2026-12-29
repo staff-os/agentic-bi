@@ -132,14 +132,20 @@ const result = (rows: Record<string, unknown>[], total?: Record<string, unknown>
 
 describe('ranges and names', () => {
   it('names preset and custom ranges', () => {
-    expect(rangeKey(null)).toBe('last_30')
+    expect(blankLayout().time.range).toBeNull()
+    expect(rangeKey(null)).toBe('auto')
+    expect(rangeLabel(undefined)).toBe('按业务自动')
+    expect(rangeKey({ relative: 'last_n_days', n: 30 })).toBe('last_30')
+    expect(rangeKey({ relative: 'last_n_weeks', n: 12 })).toBe('original')
+    expect(rangeLabel({ relative: 'last_n_weeks', n: 12 })).toBe('近 12 周')
+    expect(rangeLabel({ relative: 'all_records' })).toBe('全部记录（按当前状态）')
     expect(rangeKey({ relative: 'last_n_weeks', n: 8 })).toBe('last_8w')
     expect(rangeKey({ relative: 'last_year' })).toBe('last_year')
     expect(rangeKey({ start: '2026-01-01', end: '2026-02-01' })).toBe('custom')
     expect(rangeLabel({ relative: 'last_week' })).toBe('上周')
     expect(rangeLabel({ start: '2026-01-01', end: '2026-02-01' })).toBe('2026-01-01 至 2026-02-01')
     expect(rangeLabel({ start: '2026-01-01' })).toBe('2026-01-01 至 ?')
-    expect(rangeLabel({ relative: 'odd' })).toBe('? 至 ?')
+    expect(rangeLabel({ relative: 'odd' })).toBe('odd')
     expect(metricName(fields, 'gmv')).toBe('GMV')
     expect(metricName(fields, 'nope')).toBe('nope')
     expect(dimensionName(fields, 'area')).toBe('大区')
@@ -307,9 +313,12 @@ describe('editing the layout', () => {
     expect(
       summary(null, layout({ time: { compare: 'yoy', range: { relative: 'last_week' } } })),
     ).toBe('gmv · 上周 · 同比')
-    expect(summary(null, blankLayout())).toBe('（未选指标） · 近 30 天')
+    expect(summary(null, blankLayout())).toBe('（未选指标） · 按业务自动')
+    expect(summary(null, layout({ time: { range: { relative: 'last_n_days', n: 30 } } }))).toBe(
+      'gmv · 近 30 天',
+    )
     expect(summary(null, layout({ time: { grain: 'hour', compare: 'qoq' } }))).toBe(
-      'gmv · 按 hour · 近 30 天 · qoq',
+      'gmv · 按 hour · 按业务自动 · qoq',
     )
   })
 })

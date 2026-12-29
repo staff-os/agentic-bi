@@ -54,7 +54,7 @@ export interface AnswerAlert {
 
 /** Whether an answer can become an alert: alerts watch exactly one metric. */
 export function canAlertOn(query: SemanticQuery | undefined): query is SemanticQuery {
-  return query?.metrics.length === 1 && !specialMeasure(query)
+  return query?.metrics.length === 1 && !!query.time?.range && !specialMeasure(query)
 }
 
 /**

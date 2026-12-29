@@ -36,10 +36,11 @@ final class Answers {
     Map<String, Object> answered(
             String message,
             ParseOutcome.Understood u,
-            QueryResult r,
+            QueryService.Answer answer,
             SemanticModel model,
             Scope scope,
             DatasetChoices.@Nullable Reply picked) {
+        var r = answer.result();
         // 普通问数在质量异常时仍交付受权数值，仅自动结论需要暂停。
         OperationContext.outcome(r.rowCount() == 0 ? Outcome.EMPTY : Outcome.DATA);
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -59,7 +60,8 @@ final class Answers {
         if (used != null) {
             payload.put("dataset", used.toMap());
         }
-        payload.put("understood", u.frame().understood());
+        QuestionFrame frame = appliedFrame(u, answer, payload);
+        payload.put("understood", frame.understood());
         payload.put("source", u.source());
         if (u.engine() != null) {
             payload.put("engine", u.engine());
@@ -67,7 +69,6 @@ final class Answers {
         payload.put("query", u.query());
         payload.put("result", withSqlVisibility(r, scope));
         payload.put("chart", charts.advise(r, u.query()));
-        QuestionFrame frame = u.frame();
         if (u.query().metrics().stream().anyMatch(m -> m.projection() != null)
                 || u.query().needsFullCalculation()) {
             payload.put("standalone", message);
@@ -76,14 +77,12 @@ final class Answers {
             return payload;
         }
         // 不能由问数帧完整还原的结果不保存，避免下一轮丢失限制。
-        QuestionFrame next =
-                table
-                        ? TableFollowUp.of(u, model, scope)
-                        : !u.query().detailRows() || frame.extra().detail() != null ? frame : null;
+        QuestionFrame next = reusable(u, frame, table, model, scope);
         if (next != null) {
             payload.put("frame", next.toMap());
         }
-        payload.put("standalone", table ? message : FrameText.standalone(frame, model));
+        // 独立问句保留用户要求，执行依据和后续追问单独携带已决定的周期。
+        payload.put("standalone", table ? message : FrameText.standalone(u.frame(), model));
         payload.put("conditions", FrameText.conditions(frame, model));
         ParseOutcome.FollowUp followUp = u.followUp();
         if (followUp != null) {
@@ -97,6 +96,35 @@ final class Answers {
                         : suggestions.forAnswer(
                                 frame, model, scope, f -> planning.answerable(f, model, scope)));
         return payload;
+    }
+
+    private static QuestionFrame appliedFrame(
+            ParseOutcome.Understood parsed,
+            QueryService.Answer answer,
+            Map<String, Object> payload) {
+        var effective = answer.effective();
+        var time = effective.time();
+        var range = time == null ? null : time.range();
+        if (effective.equals(parsed.query()) || range == null) {
+            return parsed.frame();
+        }
+        payload.put("effectiveQuery", effective);
+        return parsed.frame().withPeriod(range);
+    }
+
+    private static @Nullable QuestionFrame reusable(
+            ParseOutcome.Understood parsed,
+            QuestionFrame frame,
+            boolean table,
+            SemanticModel model,
+            Scope scope) {
+        if (!table) {
+            return !parsed.query().detailRows() || frame.extra().detail() != null ? frame : null;
+        }
+        // 先验证原始单表条件可完整还原，再补入实际采用的区间。
+        var restored = TableFollowUp.of(parsed, model, scope);
+        var period = frame.asked();
+        return restored == null || period == null ? restored : restored.withPeriod(period);
     }
 
     private static QueryResult withSqlVisibility(QueryResult r, Scope scope) {

@@ -10,6 +10,7 @@ import { useMemo, useState, type Ref } from 'react'
 import { bubbleText } from '../../lib/conversation'
 import { askedChanges, askedColumns, type SemanticQuery } from '../../lib/dashboard'
 import { credibilityLabel, formatCell } from '../../lib/format'
+import { effectiveQuery, resultTime } from '../../lib/queryTime'
 import type { DataFreshness } from '../../lib/freshness'
 import { mergeStepLineages } from '../../lib/lineage'
 import type {
@@ -103,7 +104,7 @@ export function extractArtifact(
     : []
   const result = (answerEv?.payload.result as QueryResult | undefined) ?? null
   const chart = (answerEv?.payload.chart as ChartSpec | undefined) ?? null
-  const query = (answerEv?.payload.query as SemanticQuery | undefined) ?? null
+  const query = effectiveQuery(answerEv?.payload) ?? null
   const answerText = typeof answerEv?.payload.text === 'string' ? answerEv.payload.text : null
   const stepLineages = extractStepLineages(reportEv, turn.replies, nodes)
 
@@ -368,6 +369,7 @@ export function ResearchArtifactPane({
               {(datasetSummary || calibers.length > 0) && (
                 <p className="mt-1 mb-0 flex flex-wrap items-center gap-2 text-xs text-muted">
                   {datasetSummary && <span>数据源：{datasetSummary}</span>}
+                  {snapshot.result && <span className="bi-num">{resultTime(snapshot.result)}</span>}
                   {calibers.length > 0 && <span>· 口径：{calibers.join('、')}</span>}
                 </p>
               )}

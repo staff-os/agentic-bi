@@ -33,6 +33,7 @@ import {
 import { breadcrumb, drillDown, drillTargets, type DrillTargets } from '../../lib/dashboardView'
 import type { DataFreshness } from '../../lib/freshness'
 import { formatCell } from '../../lib/format'
+import { remainingWarnings, resultTime } from '../../lib/queryTime'
 import type { Catalog } from '../../lib/types'
 import { Chart } from '../Chart'
 import { FreshnessNote } from '../FreshnessNote'
@@ -321,7 +322,7 @@ export function WidgetCard({
                     className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
                     onClick={() => {
                       setMenu(false)
-                      onAsk(followUpQuestion(widget, state))
+                      onAsk(followUpQuestion(widget, state, data?.result.lineage.resolvedTime))
                     }}
                   >
                     <MessageSquarePlus className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
@@ -530,6 +531,7 @@ export function WidgetCard({
       {data && !error && <QualityNote value={data.result.quality} compact />}
       {data && !error && (
         <p className="widget-foot bi-num m-0 mt-2 border-t border-separator/60 pt-2 text-[11px] text-muted">
+          {resultTime(data.result) && <span>{resultTime(data.result)} · </span>}
           口径：{data.result.lineage.calibers.join('、') || '—'}
           <FreshnessNote list={data.result.freshness} />
           {loadedAt && ` · ${clock(loadedAt)} 数据`}
@@ -742,7 +744,7 @@ function WidgetContent({
   }
   return (
     <>
-      <ResultTable result={result} scroll={result.rows.length > 20} limitNote={false} />
+      <ResultTable result={result} scroll={result.rows.length > 20} limitNote={false} timeShown />
       {clickable && <TableLinks result={result} picked={picked} onPick={onPick} />}
     </>
   )
@@ -754,7 +756,7 @@ function Warnings({ widget, data }: { widget: Widget; data: DataView }) {
   const shownByTable =
     widget.kind !== 'kpi' && !data.pivot && result.rows.length > 0 && !chartView(widget, result)
   if (shownByTable) return null
-  return result.warnings.map((w) => (
+  return remainingWarnings(result).map((w) => (
     <p key={w} className="warning m-0 mt-2" role="note">
       {w}
     </p>

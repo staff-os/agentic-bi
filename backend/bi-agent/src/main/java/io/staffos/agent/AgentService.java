@@ -32,7 +32,6 @@ import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
-import io.staffos.query.result.QueryResult;
 import io.staffos.review.ReviewAgent;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -446,10 +445,19 @@ public final class AgentService {
         if (!EditHistory.current(events, user)) {
             return;
         }
-        QueryResult r;
+        QueryService.Answer r;
         try {
-            r = queries.execute(u.query(), scope);
+            r = queries.answer(u.query(), scope);
         } catch (BiException e) {
+            if ("TIME_RANGE_REQUIRED".equals(e.details().get("reason"))) {
+                dialogue.clarify(
+                        sessionId,
+                        message,
+                        new ParseOutcome.Clarify(e.getMessage(), "revise", message, List.of()),
+                        turn,
+                        scope);
+                return;
+            }
             if (e.code() == ErrorCode.AMBIGUOUS_FIELD) {
                 dialogue.clarify(sessionId, message, DatasetLimits.ambiguous(e));
                 return;
@@ -542,6 +550,16 @@ public final class AgentService {
             frame = u.frame();
             if (intent == Intent.ANALYSIS) {
                 RuleBasedQuestionParser.checkPlan(frame);
+                if (frame.asked() == null) {
+                    var period = ReportPlanning.analysisRange(frame);
+                    var notes = new java.util.ArrayList<>(frame.understood());
+                    notes.add(
+                            "默认时间："
+                                    + io.staffos.agent.nlq.FrameText.range(
+                                            period.relative(), period.n())
+                                    + "，按完整周期归因");
+                    frame = frame.withPeriod(period).withUnderstood(notes);
+                }
             }
         } else if (intent == Intent.ANALYSIS
                 || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {

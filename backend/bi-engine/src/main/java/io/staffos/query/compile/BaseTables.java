@@ -49,7 +49,7 @@ final class BaseTables {
      *
      * @return 数据集标识到底表说明
      */
-    static Map<String, String> read(List<Branch> branches, List<String> warnings) {
+    static Map<String, String> read(List<Branch> branches, List<String> warnings, boolean latest) {
         Map<String, Set<TimePartitionBinding>> used = new LinkedHashMap<>();
         Map<String, String> out = new LinkedHashMap<>();
         for (Branch br : branches) {
@@ -63,7 +63,9 @@ final class BaseTables {
             if (CaliberTimeline.switchesOn(ds, time)) {
                 CaliberTimeline.requireCovered(
                         ds, br.period(), br.suffix().isEmpty() ? "查询区间" : "对比期");
-                read = family.overlapping(br.period().start(), br.period().end());
+                if (!latest) {
+                    read = family.overlapping(br.period().start(), br.period().end());
+                }
             } else {
                 String note =
                         "数据集「"

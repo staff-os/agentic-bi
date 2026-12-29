@@ -93,7 +93,7 @@ describe('time ranges', () => {
     expect(rangeLabel({ relative: 'last_n_weeks', n: 3 })).toBe('近 3 周')
     expect(rangeLabel({ relative: 'last_n_months', n: 2 })).toBe('近 2 个月')
     expect(rangeLabel({ start: '2026-12-01', end: '2026-12-07' })).toBe('2026-12-01 至 2026-12-07')
-    expect(rangeLabel({ relative: 'ytd' })).toBe('ytd')
+    expect(rangeLabel({ relative: 'ytd' })).toBe('今年至今')
     expect(rangeLabel(undefined)).toBe('—')
   })
 })
@@ -243,10 +243,34 @@ describe('widget form', () => {
     expect(formError({ ...emptyForm('text'), text: '说明' })).toBeNull()
   })
 
+  it('自动组件保留时间对象，不补上周；追问优先使用实际取数区间', () => {
+    const form = valid({ followTime: true })
+    expect(form.time).toBe('auto')
+    const created = formToWidget(form, 'w')
+    expect(created.query?.time).toEqual({})
+    expect(created.followTime).toBe(false)
+    const edited = widgetToForm(created)
+    expect(edited.time).toBe('auto')
+    expect(formToWidget(edited, 'w')).toEqual(created)
+    expect(widgetFromAnswer(q({ time: undefined }), undefined, 'GMV')).toMatchObject({
+      query: { time: {} },
+      followTime: false,
+    })
+    const byDate = { start: '2026-01-01', end: '2026-02-14' }
+    expect(followUpQuestion(created, initialState(spec), byDate)).toContain(
+      '2026-01-01 至 2026-02-14',
+    )
+    expect(followUpQuestion(widget('w'), initialState(spec), byDate)).toContain('上周')
+    const line = formToWidget(valid({ kind: 'line', grain: 'month' }), 'line')
+    expect(line.query?.time).toEqual({ grain: 'month' })
+    expect(widgetToForm(line)).toMatchObject({ time: 'auto', grain: 'month' })
+  })
+
   it('builds queries', () => {
     const w = formToWidget(
       valid({
         conditions: [{ dimension: 'area', values: ['华东'] }],
+        time: 'last_week',
         limit: '10',
         sortDesc: false,
         title: ' 各渠道 ',
@@ -264,7 +288,7 @@ describe('widget form', () => {
       limit: 10,
     })
     const kpi = formToWidget(
-      valid({ kind: 'kpi', dimensions: [], compare: 'wow', grain: 'week' }),
+      valid({ kind: 'kpi', dimensions: [], compare: 'wow', grain: 'week', time: 'last_week' }),
       'k',
     )
     expect(kpi.query?.time).toEqual({ range: { relative: 'last_week' }, compare: ['wow'] })

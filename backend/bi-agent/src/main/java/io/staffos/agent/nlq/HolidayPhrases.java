@@ -156,6 +156,14 @@ final class HolidayPhrases {
         Dates.Holiday holiday = dates == null ? null : dates.holiday();
         boolean yoy = "yoy".equals(f.compare());
         if (kind != null) {
+            // 只说日期类型不能确定要查哪一年的日历。追问已在合并时继承上轮范围。
+            if (f.asked() == null) {
+                return new ParseOutcome.Clarify(
+                        "请先说明要统计哪个时间范围内的" + label(kind) + "，例如上周或本月。",
+                        "revise",
+                        question,
+                        List.of());
+            }
             HolidayCalendar known = today.holidays(scope.tenant());
             Period p = today.period(f.asked());
             Integer missing = known.missing(p);

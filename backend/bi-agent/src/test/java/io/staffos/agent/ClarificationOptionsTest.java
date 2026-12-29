@@ -21,6 +21,20 @@ class ClarificationOptionsTest {
     private static final Scope USER = DemoModel.steward("options");
 
     @ParameterizedTest
+    @CsvSource({"日环比,dod", "周环比,wow", "月环比,mom"})
+    void missingComparePeriodRequiresOneExplicitChoice(String label, String kind) {
+        String question = "华东各渠道的GMV环比";
+        var c = prompt(question);
+        assertThat(c.options())
+                .extracting(ParseOutcome.Clarify.Option::label)
+                .containsExactly("日环比", "周环比", "月环比");
+        var query = pick(question, label);
+        assertThat(query.time().compare()).containsExactly(kind);
+        assertThat(query.dimensions()).extracting("dimension").containsExactly("channel");
+        assertThat(query.filters().leaves()).extracting("value").containsExactly("华东");
+    }
+
+    @ParameterizedTest
     @CsvSource({
         "本季度GMV增速, 同比, yoy",
         "上季度订单数增速, 同比, yoy",

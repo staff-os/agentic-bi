@@ -2,6 +2,7 @@ package io.staffos.query.compile;
 
 import io.staffos.common.mask.MaskPattern;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.result.Lineage;
 import io.staffos.query.result.QualityLookup;
 import io.staffos.query.time.ResolvedTime;
@@ -58,7 +59,55 @@ public record CompiledQuery(
         List<Lineage.FieldTrace> fieldTraces,
         List<String> rowFilters,
         List<String> maskedFields,
-        List<QualityLookup.Target> qualityTargets) {
+        List<QualityLookup.Target> qualityTargets,
+        @Nullable ResolvedTime snapshotCutoff) {
+
+    /** 仅最新快照的内部返回列，由执行层取出后从结果移除。 */
+    public static final String SNAPSHOT_DAY = "bi_snapshot_day";
+
+    /** 快照在执行后才有确切日期。无可见快照时不声称已覆盖今天。 */
+    public List<QualityLookup.Target> targetsFor(@Nullable ResolvedTime actual) {
+        if (snapshotCutoff == null) {
+            return qualityTargets;
+        }
+        List<ResolvedTime.Period> periods = actual == null ? List.of() : List.of(actual.period());
+        return qualityTargets.stream()
+                .map(t ->
+                        new QualityLookup.Target(
+                                t.dataset(),
+                                t.source(),
+                                t.binding(),
+                                t.primaryTime(),
+                                t.zone(),
+                                periods))
+                .toList();
+    }
+
+    public ResolvedTime snapshotTime(Object stamp, @Nullable ResolvedTime previous) {
+        var cutoff = java.util.Objects.requireNonNull(snapshotCutoff);
+        var date = java.time.LocalDate.parse(stamp.toString());
+        if (date.isAfter(cutoff.end()) || previous != null && !previous.end().equals(date)) {
+            throw new io.staffos.common.BiException(
+                    io.staffos.common.ErrorCode.INVALID_QUERY, "未能确认统一的快照日期");
+        }
+        return new ResolvedTime(date, date, Map.of(), cutoff.timezone(), cutoff.calendar(), null);
+    }
+
+    public SemanticQuery effective(@Nullable ResolvedTime actual) {
+        if (snapshotCutoff == null || actual == null) {
+            return query;
+        }
+        var t = query.time();
+        var range = TimeSpec.TimeRange.absolute(actual.start(), actual.end());
+        return query.withTime(
+                new TimeSpec(
+                        t == null ? null : t.field(),
+                        null,
+                        range,
+                        List.of(),
+                        t == null ? null : t.timezone(),
+                        t == null ? null : t.calendar()));
+    }
 
     public CompiledQuery {
         params = List.copyOf(params);

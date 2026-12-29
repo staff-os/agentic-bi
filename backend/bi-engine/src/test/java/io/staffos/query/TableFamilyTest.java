@@ -180,8 +180,9 @@ class TableFamilyTest {
                 // 本期跨段、对比期在旧表；同比
                 "{'metrics':['gmv'],'dimensions':['area'],"
                         + "'time':{'range':{'relative':'last_week'},'compare':['wow','yoy']}}",
-                // 没有时间范围时查询近 30 天
+                // 未指定时间的经营月累计和最新库存也要按日期选对实际底表
                 "{'metrics':['gmv'],'dimensions':['channel']}",
+                "{'metrics':['stock_qty'],'dimensions':['area']}",
                 // 半可加指标取期末值，子查询同样分段
                 "{'metrics':['stock_qty'],'time':{'range':{'relative':'last_week'}}}",
                 "{'metrics':['stock_qty'],'dimensions':['area'],"
