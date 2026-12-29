@@ -433,6 +433,16 @@ public final class FieldInference {
         return personal(name) ? 3 : sensitivity(name);
     }
 
+    /** 只供临时问数文件的字段确认界面使用，不改动企业模型的采纳规则。 */
+    public static List<String> suggestedFileSums(TableMeta table, List<FieldSpec> fields) {
+        return fields.stream()
+                .filter(f -> f.role() == SemanticType.MEASURE && !f.hidden() && f.sensitivity() < 2)
+                .filter(f -> numeric(f.dataType().toUpperCase(Locale.ROOT)))
+                .filter(f -> MetricIdeas.suggestFileSum(f, UnitClaims.header(table, f)))
+                .map(FieldSpec::key)
+                .toList();
+    }
+
     private static boolean personal(String name) {
         return List.of("手机", "电话", "证件", "身份证", "住址", "邮箱", "银行卡", "密码").stream()
                 .anyMatch(name::contains);

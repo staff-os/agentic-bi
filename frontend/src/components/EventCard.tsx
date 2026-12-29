@@ -392,6 +392,7 @@ function Feedback({ sessionId, seq }: { sessionId: string; seq: number }) {
  * rate it.
  */
 function AnswerCard({
+  file,
   event,
   asked,
   onAsk,
@@ -404,6 +405,7 @@ function AnswerCard({
   onOpenAlert,
   datasetNames,
 }: {
+  file?: boolean
   event: SessionEvent
   datasetNames: ReadonlyMap<string, string>
   asked: string
@@ -463,7 +465,17 @@ function AnswerCard({
       {result && result.lineage.datasets.length > 0 && (
         <p className="source-line m-0 flex items-center gap-1.5 text-xs text-muted">
           <Database className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
-          <span>数据来源：{sourceNames(result.lineage.datasets, datasetNames)}</span>
+          <span className="min-w-0 wrap-anywhere">
+            数据来源：{sourceNames(result.lineage.datasets, datasetNames)}
+            {result.lineage.resolvedTime ? (
+              <span className="bi-num">
+                {' · 本期 '}
+                {result.lineage.resolvedTime.start} 至 {result.lineage.resolvedTime.end}
+              </span>
+            ) : file ? (
+              ' · 不限日期'
+            ) : null}
+          </span>
         </p>
       )}
 
@@ -608,8 +620,12 @@ function AnswerCard({
 
       {result && (
         <div className="answer-actions flex flex-wrap items-center gap-1.5 border-t border-separator/70 pt-3">
-          <EvidencePanel event={event} />
-          <Feedback sessionId={event.sessionId} seq={event.seq} />
+          {!file && (
+            <>
+              <EvidencePanel event={event} />
+              <Feedback sessionId={event.sessionId} seq={event.seq} />
+            </>
+          )}
 
           <button
             type="button"
@@ -663,7 +679,7 @@ function AnswerCard({
             </button>
           )}
 
-          {standalone && (
+          {!file && standalone && (
             <button
               type="button"
               aria-label={isSaved ? '★ 已收藏' : '☆ 收藏'}
@@ -755,7 +771,7 @@ export function EventCard({
   planConfirmed: Set<string>
   planActions?: PlanActionContext
   /** The message this answer or clarification answers. */
-  turn?: { asked: string; fresh: boolean; status: TurnStatus }
+  turn?: { asked: string; fresh: boolean; status: TurnStatus; file?: boolean }
   onAsk: (text: string, opts?: AskOptions) => void
   onRevise?: (text: string) => void
   onSaved?: () => void
@@ -786,15 +802,16 @@ export function EventCard({
     case 'answer':
       return (
         <AnswerCard
+          file={turn?.file}
           event={event}
           asked={turn?.asked ?? ''}
           onAsk={onAsk}
           onSaved={onSaved}
           savedQuestions={savedQuestions}
-          canBuildDashboards={canBuildDashboards}
+          canBuildDashboards={!turn?.file && canBuildDashboards}
           onOpenDashboard={onOpenDashboard}
-          onOpenAnalysis={onOpenAnalysis}
-          alertsAs={alertsAs}
+          onOpenAnalysis={turn?.file ? undefined : onOpenAnalysis}
+          alertsAs={turn?.file ? undefined : alertsAs}
           onOpenAlert={onOpenAlert}
           datasetNames={datasetNames}
         />
@@ -806,14 +823,16 @@ export function EventCard({
           aria-label="不在所选数据中"
         >
           <p className="m-0 text-foreground">{p.text as string}</p>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onPress={() => onAsk(p.question as string, { datasets: [], fresh: turn?.fresh })}
-          >
-            取消限定后重问
-          </Button>
+          {!turn?.file && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onPress={() => onAsk(p.question as string, { datasets: [], fresh: turn?.fresh })}
+            >
+              取消限定后重问
+            </Button>
+          )}
         </section>
       )
     case 'clarification':
@@ -827,7 +846,7 @@ export function EventCard({
                   : '没有可供选择的选项。请重新描述问题，或用「@ 选择数据」切换数据集。若没有可用指标，请联系数据管理员。'}
               </p>
             </section>
-            <MeaningCorrection sessionId={event.sessionId} seq={event.seq} />
+            {!turn?.file && <MeaningCorrection sessionId={event.sessionId} seq={event.seq} />}
           </>
         )
       }
@@ -862,7 +881,7 @@ export function EventCard({
               ))}
             </div>
           </section>
-          <MeaningCorrection sessionId={event.sessionId} seq={event.seq} />
+          {!turn?.file && <MeaningCorrection sessionId={event.sessionId} seq={event.seq} />}
         </>
       )
     case 'plan_proposed': {

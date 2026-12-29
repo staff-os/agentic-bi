@@ -1,3 +1,12 @@
+import {
+  isQuestionFile,
+  fileShortcuts,
+  draftFields,
+  filePrompt,
+  type QuestionFile,
+} from '../../lib/questionFiles'
+import { useFileAttachment } from './useFileAttachment'
+import { useQuestionFile } from './useQuestionFile'
 import { DeleteDialog } from '../ui'
 import type { BusinessCatalog } from '../../lib/business'
 import { Alert, Button } from '@heroui/react'
@@ -17,6 +26,7 @@ import {
   greeting,
   groupTurns,
   lastPinned,
+  messageDatasets,
   MAX_PINNED,
   unavailablePinned,
   pin,
@@ -43,6 +53,10 @@ const BOTTOM_SLACK = 80
  * A conversation with the assistant: a new task (greeting and a big question box) or an open
  * session rendered in the Monochrome Graphite two-column Research Artifact layout.
  */
+const QuestionFileDialog = lazy(() => import('./QuestionFileDialog'))
+const RecentFiles = lazy(() =>
+  import('./QuestionFileDialog').then((m) => ({ default: m.RecentFiles })),
+)
 const BusinessDialog = lazy(() => import('./BusinessDialog'))
 
 export function ChatView({
@@ -90,7 +104,9 @@ export function ChatView({
   const events = useMemo(() => (stream.sid === current ? stream.events : []), [stream, current])
   const [models, setModels] = useState<ModelOptions | null>(null)
   const [selection, setSelection] = useState<{ sid: string | null; id: string } | null>(null)
-  const lastModel = events.findLast((e) => e.type === 'user_message')?.payload.modelId
+  const lastModel = events.findLast(
+    (e) => e.type === 'user_message' && !messageDatasets(e).some((d) => isQuestionFile(d.key)),
+  )?.payload.modelId
   const modelId =
     selection?.sid === current ? selection.id : typeof lastModel === 'string' ? lastModel : ''
   const loadModels = useCallback(() => {
@@ -111,7 +127,11 @@ export function ChatView({
   const [picked, setPicked] = useState<{ sid: string | null; list: PinnedDataset[] } | null>(
     initialPinned.length > 0 ? { sid: null, list: initialPinned } : null,
   )
-  const pinned = picked && picked.sid === current ? picked.list : lastPinned(events)
+  const previous = lastPinned(events)
+  const pinned = picked && picked.sid === current ? picked.list : previous
+  const filePin = pinned.find((d) => isQuestionFile(d.key))
+  const previousFileKey = previous.find((d) => isQuestionFile(d.key))?.key
+  const { file, notice: fileNotice, setLoaded } = useQuestionFile(filePin?.key)
   const box = useRef<HTMLTextAreaElement | null>(null)
   const scroller = useRef<HTMLDivElement | null>(null)
   const [atBottom, setAtBottom] = useState(true)
@@ -189,12 +209,43 @@ export function ChatView({
   const turns = useMemo(() => groupTurns(events), [events])
   const allPlanNodes = useMemo(() => planNodes(events), [events])
   const allConfirmedPlans = useMemo(() => confirmedPlans(events), [events])
-  const busy = sending || turns.at(-1)?.status === 'running'
-  const unavailable = unavailablePinned(pinned, choices)
-  const datasetNames = useMemo(
-    () => new Map((choices ?? []).map((c) => [c.key, c.name])),
-    [choices],
-  )
+  const focusBox = () => requestAnimationFrame(() => box.current?.focus())
+  function selectFile(next: QuestionFile, edit?: { group?: string }) {
+    if (!active.current) return
+    if (file && edit) {
+      const { group } = edit
+      setText((draft) => {
+        const before = draftFields(file, draft)
+        if (
+          before.custom ||
+          (group === undefined && (!before.metric || next.metrics.includes(before.metric)))
+        )
+          return draft
+        const metric = next.metrics.includes(before.metric)
+          ? before.metric
+          : (next.metrics[0] ?? '记录数')
+        const by = group ?? before.group
+        return filePrompt(metric, next.dimensions.includes(by) ? by : '')
+      })
+    }
+    setLoaded(next)
+    setPicked({ sid: current, list: [{ key: next.key, name: next.name }] })
+    setError(null)
+  }
+  const attachment = useFileAttachment(file, selectFile, focusBox)
+  const editingFile = typeof attachment.mode === 'object' ? attachment.mode : undefined
+  const panelOpen = editingFile?.kind === 'panel'
+  const busy =
+    sending || turns.at(-1)?.status === 'running' || !!attachment.status || !!attachment.mode
+  const unavailable = filePin ? (file ? undefined : filePin) : unavailablePinned(pinned, choices)
+  const datasetNames = useMemo(() => {
+    const names = new Map((choices ?? []).map((c) => [c.key, c.name]))
+    for (const turn of turns)
+      for (const dataset of messageDatasets(turn.user)) {
+        if (isQuestionFile(dataset.key)) names.set(dataset.key, dataset.name)
+      }
+    return names
+  }, [choices, turns])
   const savedSet = useMemo(() => new Set(saved.map((q) => q.question)), [saved])
 
   const artifactsByTurn = useMemo(() => {
@@ -222,7 +273,9 @@ export function ChatView({
   const activeArtifact =
     selectedArtifactIndex !== null ? (artifactsByTurn.get(selectedArtifactIndex) ?? null) : null
   const artifactVisible =
-    activeArtifact !== null && (artifactPref.sid === current ? artifactPref.open : !compact)
+    !panelOpen &&
+    activeArtifact !== null &&
+    (artifactPref.sid === current ? artifactPref.open : !compact)
 
   const send = useCallback(
     async (message: string, opts: AskOptions = {}, fromComposer = false) => {
@@ -232,7 +285,7 @@ export function ChatView({
       // An explicit empty list (取消限定后重问) clears the limit.
       const limit = opts.datasets ?? pinned.map((d) => d.key)
       if (unavailable && limit.includes(unavailable.key)) {
-        setError('请先移除没有可用指标的限定数据，再选择其他数据集')
+        setError(fileNotice ?? '请先移除没有可用指标的限定数据，再选择其他数据集')
         return
       }
       const finish = delivery.start()
@@ -251,7 +304,13 @@ export function ChatView({
         if (opts.datasets) setPicked({ sid, list: [] })
         else if (picked && picked.sid === current) setPicked({ sid, list: picked.list })
         setSelection({ sid, id: modelId })
-        const accepted = await api.send(sid, value, { ...opts, datasets: limit, modelId })
+        const selectedFile = limit.find(isQuestionFile)
+        const accepted = await api.send(sid, value, {
+          ...opts,
+          datasets: limit,
+          modelId: selectedFile ? 'rules' : modelId,
+          fresh: selectedFile !== previousFileKey ? true : opts.fresh,
+        })
         if (!active.current) return
         finish(accepted.operationId)
         if (accepted.operationId) setSubmission({ sid, id: accepted.operationId })
@@ -276,7 +335,19 @@ export function ChatView({
         setError((e as Error).message)
       }
     },
-    [busy, current, onCreated, picked, pinned, unavailable, modelId, loadModels, delivery],
+    [
+      busy,
+      current,
+      onCreated,
+      picked,
+      pinned,
+      unavailable,
+      fileNotice,
+      previousFileKey,
+      modelId,
+      loadModels,
+      delivery,
+    ],
   )
 
   // Ask once, even when effects run twice in development.
@@ -386,29 +457,82 @@ export function ChatView({
     }
   }
 
+  const fileFields = file && draftFields(file, text)
+  const fileEditor = editingFile && (
+    <Suspense fallback={<p role="status">正在打开字段设置…</p>}>
+      <QuestionFileDialog
+        editor={editingFile}
+        compact={compact}
+        status={attachment.status}
+        error={attachment.error}
+        onSave={attachment.save}
+        onClose={attachment.close}
+        clearError={attachment.clearError}
+        draftGroup={fileFields?.group ?? ''}
+        customDraft={fileFields?.custom ?? false}
+        available={editingFile.kind !== 'panel' || editingFile.file.key === file?.key}
+      />
+    </Suspense>
+  )
   const composer = (large: boolean) => (
-    <Composer
-      models={models}
-      modelId={modelId}
-      onModelChange={(id) => {
-        setSelection({ sid: current, id })
-        setError(null)
-      }}
-      onRefreshModels={loadModels}
-      onBusiness={() => void openBusiness()}
-      large={large}
-      value={text}
-      onChange={setText}
-      onSend={() => void send(text, {}, true)}
-      busy={busy}
-      sending={sending}
-      pinned={pinned}
-      onPinnedChange={(list) => setPicked({ sid: current, list })}
-      choices={choices ?? []}
-      unavailable={unavailable}
-      placeholder={large ? '给智析助手一个分析任务，输入 @ 选择数据' : '继续追问，输入 @ 选择数据'}
-      inputRef={box}
-    />
+    <>
+      {attachment.mode === 'recent' && (
+        <Suspense fallback={<p role="status">正在打开最近上传…</p>}>
+          <RecentFiles {...attachment} />
+        </Suspense>
+      )}
+      {attachment.mode === 'delete' && filePin && (
+        <DeleteDialog
+          title="删除文件"
+          name={filePin.name}
+          onClose={attachment.close}
+          onConfirm={async () => {
+            await api.questionFiles.remove(filePin.key)
+            setLoaded(undefined)
+            setPicked({ sid: current, list: [] })
+            setError(null)
+            requestAnimationFrame(() => box.current?.focus())
+          }}
+        >
+          删除后无法再用此配置提问。已生成的历史回答和其他配置会保留。
+        </DeleteDialog>
+      )}
+      <Composer
+        attachment={attachment}
+        file={file}
+        fileNotice={fileNotice}
+        models={models}
+        modelId={modelId}
+        onModelChange={(id) => {
+          setSelection({ sid: current, id })
+          setError(null)
+        }}
+        onRefreshModels={loadModels}
+        onBusiness={() => void openBusiness()}
+        large={large}
+        value={text}
+        onChange={setText}
+        onSend={() => void send(text, {}, true)}
+        busy={busy}
+        sending={sending}
+        pinned={pinned}
+        onPinnedChange={(list) => {
+          setPicked({ sid: current, list })
+          attachment.clearError()
+          setError(null)
+        }}
+        choices={choices ?? []}
+        unavailable={unavailable}
+        placeholder={
+          file
+            ? '例如，' + (fileShortcuts(file).at(-1)?.text ?? '记录数是多少？')
+            : large
+              ? '给智析助手一个分析任务，输入 @ 选择数据'
+              : '继续追问，输入 @ 选择数据'
+        }
+        inputRef={box}
+      />
+    </>
   )
 
   // Opening and closing swap one button for another; focus follows to the one that undoes it.
@@ -419,109 +543,113 @@ export function ChatView({
 
   if (!session) {
     return (
-      <main className="conversation new-task flex min-h-full flex-col items-center justify-center bg-background px-5 py-10">
-        <div className="hero flex w-full max-w-[740px] flex-col gap-6">
-          <div className="flex flex-col items-center text-center">
-            <span className="bi-teal-pill mb-3">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>智能问数与研报工作台</span>
-            </span>
-            <h2 className="m-0 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              {greeting(userName)}
-              <span className="mt-1.5 block text-base font-normal text-muted">
-                今天想要分析什么？
+      <div className={panelOpen && !compact ? 'bi-file-workspace' : 'contents'}>
+        <main className="conversation new-task flex min-h-full min-w-0 flex-col items-center justify-center overflow-auto bg-background px-5 py-10">
+          <div className="hero flex w-full max-w-[740px] flex-col gap-6">
+            <div className="flex flex-col items-center text-center">
+              <span className="bi-teal-pill mb-3">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>智能问数与研报工作台</span>
               </span>
-            </h2>
-          </div>
+              <h2 className="m-0 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                {greeting(userName)}
+                <span className="mt-1.5 block text-base font-normal text-muted">
+                  今天想要分析什么？
+                </span>
+              </h2>
+            </div>
 
-          {composer(true)}
+            {composer(true)}
 
-          <div
-            className="shortcuts flex flex-wrap justify-center gap-2"
-            role="group"
-            aria-label="快捷入口"
-          >
-            {questionShortcuts(choices, pinned).map((s) => (
-              <button
-                type="button"
-                key={s.label}
-                onClick={() => {
-                  setText(s.text)
-                  requestAnimationFrame(() => box.current?.focus())
-                }}
-                className="cursor-pointer rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-[border-color,background-color] duration-150 hover:border-foreground/40 hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-
-          {removing && (
-            <DeleteDialog
-              title="删除常用问题"
-              name={removing.question}
-              onClose={() => setRemoving(null)}
-              onConfirm={() => removeSaved(removing.id)}
-            >
-              此问题将从常用列表移除，历史会话会保留。
-            </DeleteDialog>
-          )}
-          {saved.length > 0 && (
             <div
-              className="saved rounded-xl border border-separator bg-surface p-4 shadow-2xs"
+              className="shortcuts flex flex-wrap justify-center gap-2"
               role="group"
-              aria-label="我的常用问题"
+              aria-label="快捷入口"
             >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <h3 className="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase">
-                  <Bookmark className="h-3.5 w-3.5 text-foreground" aria-hidden="true" />
-                  <span>我的常用问题</span>
-                </h3>
+              {(filePin ? fileShortcuts(file) : questionShortcuts(choices, pinned)).map((s) => (
                 <button
                   type="button"
-                  className="link cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs font-medium text-foreground hover:underline"
-                  aria-expanded={managing}
-                  onClick={() => setManaging((m) => !m)}
+                  key={s.text}
+                  disabled={busy}
+                  onClick={() => {
+                    setText(s.text)
+                    requestAnimationFrame(() => box.current?.focus())
+                  }}
+                  className="max-w-full cursor-pointer rounded-full border border-border bg-surface px-3.5 wrap-anywhere py-1.5 text-xs font-medium text-foreground shadow-2xs transition-[border-color,background-color] duration-150 hover:border-foreground/40 hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
-                  {managing ? '完成' : '管理'}
+                  {s.label}
                 </button>
-              </div>
-              <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-                {saved.slice(0, managing ? saved.length : 6).map((q) => (
-                  <li key={q.id} className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => void send(q.question)}
-                      className="cursor-pointer rounded-lg border border-separator bg-background px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:border-foreground/30 hover:bg-surface-secondary"
-                    >
-                      {q.question}
-                    </button>
-                    {managing && (
+              ))}
+            </div>
+
+            {removing && (
+              <DeleteDialog
+                title="删除常用问题"
+                name={removing.question}
+                onClose={() => setRemoving(null)}
+                onConfirm={() => removeSaved(removing.id)}
+              >
+                此问题将从常用列表移除，历史会话会保留。
+              </DeleteDialog>
+            )}
+            {!filePin && saved.length > 0 && (
+              <div
+                className="saved rounded-xl border border-separator bg-surface p-4 shadow-2xs"
+                role="group"
+                aria-label="我的常用问题"
+              >
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase">
+                    <Bookmark className="h-3.5 w-3.5 text-foreground" aria-hidden="true" />
+                    <span>我的常用问题</span>
+                  </h3>
+                  <button
+                    type="button"
+                    className="link cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs font-medium text-foreground hover:underline"
+                    aria-expanded={managing}
+                    onClick={() => setManaging((m) => !m)}
+                  >
+                    {managing ? '完成' : '管理'}
+                  </button>
+                </div>
+                <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+                  {saved.slice(0, managing ? saved.length : 6).map((q) => (
+                    <li key={q.id} className="inline-flex items-center gap-1">
                       <button
                         type="button"
-                        className="link inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-danger hover:bg-danger-soft"
-                        aria-label={`删除常用问题「${q.question}」`}
-                        aria-haspopup="dialog"
-                        onClick={() => setRemoving(q)}
+                        onClick={() => void send(q.question)}
+                        className="cursor-pointer rounded-lg border border-separator bg-background px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:border-foreground/30 hover:bg-surface-secondary"
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {q.question}
                       </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+                      {managing && (
+                        <button
+                          type="button"
+                          className="link inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-danger hover:bg-danger-soft"
+                          aria-label={`删除常用问题「${q.question}」`}
+                          aria-haspopup="dialog"
+                          onClick={() => setRemoving(q)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
-          {error && (
-            <Alert status="danger" className="error" role="alert">
-              <Alert.Content>
-                <Alert.Description>{error}</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          )}
-        </div>
-      </main>
+            {error && (
+              <Alert status="danger" className="error" role="alert">
+                <Alert.Content>
+                  <Alert.Description>{error}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+            )}
+          </div>
+        </main>
+        {fileEditor}
+      </div>
     )
   }
 
@@ -542,7 +670,9 @@ export function ChatView({
           />
         </Suspense>
       )}
-      <div className={`bi-split-workspace ${artifactVisible ? '' : 'bi-split-single'}`}>
+      <div
+        className={`bi-split-workspace ${panelOpen && !compact ? 'bi-file-workspace' : artifactVisible ? '' : 'bi-split-single'}`}
+      >
         <section className="bi-dialogue-pane relative">
           <header className="conversation-head flex h-[52px] shrink-0 items-center gap-2 border-b border-separator bg-surface px-5">
             <h2 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
@@ -560,7 +690,7 @@ export function ChatView({
                 <span className="truncate">{pinned.map((d) => d.name).join('、')}</span>
               </span>
             )}
-            {activeArtifact && !artifactVisible && (
+            {activeArtifact && !artifactVisible && !panelOpen && (
               <button
                 ref={reportButton}
                 type="button"
@@ -588,6 +718,7 @@ export function ChatView({
               aria-live="polite"
             >
               {turns.map((t, i) => {
+                const turnFile = messageDatasets(t.user).find((d) => isQuestionFile(d.key))
                 const hasTurnArtifact = artifactsByTurn.has(i)
                 const turnCtx: TurnContext = hasTurnArtifact
                   ? {
@@ -599,6 +730,7 @@ export function ChatView({
                       },
                     }
                   : baseCtx
+                const matching = turnFile?.key === filePin?.key
                 return (
                   <div className="turn flex flex-col gap-4" key={t.user?.seq ?? `t${i}`}>
                     <UserMessage turn={t} />
@@ -612,7 +744,18 @@ export function ChatView({
                         if (id) delivery.failed(id)
                       }}
                     >
-                      <AssistantTurn turn={t} ctx={turnCtx} />
+                      <AssistantTurn
+                        turn={t}
+                        ctx={
+                          matching
+                            ? turnCtx
+                            : {
+                                ...turnCtx,
+                                onAsk: () => setError('当前数据范围已更换，请在输入框重新提问。'),
+                                onRevise: undefined,
+                              }
+                        }
+                      />
                       <DeliveryMarker tracker={delivery} turn={t} />
                     </ErrorBoundary>
                   </div>
@@ -621,25 +764,26 @@ export function ChatView({
             </div>
           </div>
 
-          {!atBottom && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              isIconOnly
-              className="to-bottom absolute right-6 bottom-[148px] z-10 rounded-full border border-border bg-surface text-foreground shadow-md"
-              aria-label="回到最新"
-              onPress={() => {
-                const el = scroller.current
-                if (el) el.scrollTop = el.scrollHeight
-                setAtBottom(true)
-              }}
-            >
-              <ArrowDown className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          )}
-
-          {/* Docked Zero-Overlap Composer */}
+          {/* 输入区高度随附件和草稿变化，回到底部按钮跟随停靠区上沿。 */}
+          <div className="relative shrink-0">
+            {!atBottom && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isIconOnly
+                className="to-bottom absolute right-6 bottom-2 z-10 rounded-full border border-border bg-surface text-foreground shadow-md"
+                aria-label="回到最新"
+                onPress={() => {
+                  const el = scroller.current
+                  if (el) el.scrollTop = el.scrollHeight
+                  setAtBottom(true)
+                }}
+              >
+                <ArrowDown className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
           <div className="dock shrink-0 border-t border-separator bg-background px-6 py-3">
             <div
               className={`column mx-auto w-full ${
@@ -660,6 +804,7 @@ export function ChatView({
           </div>
         </section>
 
+        {fileEditor}
         {artifactVisible && activeArtifact && (
           <ErrorBoundary
             title="研报面板渲染异常"
@@ -675,7 +820,13 @@ export function ChatView({
               key={`${current ?? 'new'}-${activeArtifact.turnIndex}`}
               snapshot={activeArtifact}
               datasetNames={datasetNames}
-              onOpenAnalysis={onOpenAnalysis}
+              onOpenAnalysis={
+                messageDatasets(turns[activeArtifact.turnIndex]?.user ?? null).some((d) =>
+                  isQuestionFile(d.key),
+                )
+                  ? undefined
+                  : onOpenAnalysis
+              }
               compact={compact}
               closeRef={closeReport}
               onClose={() => showArtifact(false)}

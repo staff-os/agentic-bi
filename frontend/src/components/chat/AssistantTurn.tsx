@@ -1,3 +1,4 @@
+import { isQuestionFile } from '../../lib/questionFiles'
 import { Spinner } from '@heroui/react'
 import {
   CheckCircle2,
@@ -114,6 +115,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
   const replies = visibleReplies(turn)
   const asked = typeof turn.user?.payload.text === 'string' ? turn.user.payload.text : ''
   const fresh = turn.user?.payload.fresh === true
+  const file = messageDatasets(turn.user).some((d) => isQuestionFile(d.key))
 
   const statusDot =
     turn.status === 'error'
@@ -227,7 +229,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
               planConfirmed={ctx.planConfirmed}
               planActions={ctx.planActions}
               datasetNames={ctx.datasetNames}
-              turn={{ asked, fresh, status: turn.status }}
+              turn={{ asked, fresh, status: turn.status, file }}
               onAsk={ctx.onAsk}
               onRevise={ctx.busy ? undefined : ctx.onRevise}
               onSaved={ctx.onSaved}

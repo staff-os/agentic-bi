@@ -1,3 +1,4 @@
+import { questionFilesApi } from './questionFiles'
 import { releaseApi } from './release'
 import { businessApi } from './business'
 import { reconciliationApi } from './reconciliation'
@@ -296,6 +297,7 @@ export const api = {
     ),
   releases: releaseApi(call),
   business: businessApi(call),
+  questionFiles: questionFilesApi(call),
   reconciliation: reconciliationApi(call),
   evidence: {
     inspect: (id: string) =>

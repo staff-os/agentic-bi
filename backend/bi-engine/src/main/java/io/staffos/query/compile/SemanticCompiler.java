@@ -135,15 +135,7 @@ public final class SemanticCompiler {
         String dataSource = dataSource(datasets);
         Map<String, MaskPattern> masks =
                 checkCoverage(model, scope, datasets.values(), metrics, computed, dims);
-        TimeSpec asked = q.time();
-        TimeSpec spec =
-                asked == null ? new TimeSpec(null, null, null, List.of(), null, null) : asked;
-        if (spec.allRecords()) {
-            ProjectedMeasure.checkHistory(q, computed);
-        }
-        if (spec.range() == null) {
-            warnings.add("未指定时间范围，默认查询近 30 天");
-        }
+        TimeSpec spec = queryTime(q, computed, datasets, warnings);
         ResolvedTime time = timeResolver.resolve(spec, scope.tenant());
         String grain = spec.compare().isEmpty() ? spec.grain() : null;
         if (spec.grain() != null && !spec.compare().isEmpty()) {
@@ -235,6 +227,45 @@ public final class SemanticCompiler {
                 trace.rowFilters(),
                 trace.maskedFields(),
                 applied.targets());
+    }
+
+    private static TimeSpec queryTime(
+            SemanticQuery q,
+            List<BoundMetric> computed,
+            Map<String, Dataset> datasets,
+            List<String> warnings) {
+        TimeSpec asked = q.time();
+        TimeSpec spec =
+                asked == null ? new TimeSpec(null, null, null, List.of(), null, null) : asked;
+        if (spec.allRecords()) {
+            ProjectedMeasure.checkHistory(q, computed);
+        } else if (datasets.size() == 1 && datasets.values().iterator().next().questionFile()) {
+            var file = datasets.values().iterator().next();
+            if (spec.range() == null
+                    && spec.grain() == null
+                    && spec.compare().isEmpty()
+                    && spec.field() == null
+                    && spec.days() == null) {
+                // 整表是文件的默认范围，不能套用企业指标的近 30 天窗口。
+                spec =
+                        new TimeSpec(
+                                null,
+                                null,
+                                TimeSpec.TimeRange.relative("all_records", null),
+                                List.of(),
+                                null,
+                                null);
+                warnings.add("未指定日期，统计文件全部记录");
+            } else if (file.timeField().isEmpty()) {
+                throw new BiException(ErrorCode.INVALID_QUERY, "文件没有指定日期列，请去掉时间条件或重新上传并选择日期列");
+            } else if (spec.range() == null) {
+                throw new BiException(ErrorCode.INVALID_QUERY, "请指定文件的统计日期范围再分期或比较");
+            }
+        }
+        if (spec.range() == null) {
+            warnings.add("未指定时间范围，默认查询近 30 天");
+        }
+        return spec;
     }
 
     // ---------------------------------------------------------------- values
@@ -571,9 +602,9 @@ public final class SemanticCompiler {
     private Sql branch(
             Ctx ctx, Branch br, List<String> cols, List<BoundDim> dims, @Nullable String grain) {
         Dataset ds = br.dataset();
-        DatasetField timeField = timeField(ds, br.timeField());
+        DatasetField timeField = ctx.spec().allRecords() ? null : timeField(ds, br.timeField());
         Set<String> aliases = new LinkedHashSet<>();
-        if (!ctx.spec().allRecords()) {
+        if (timeField != null) {
             aliases.addAll(timeField.uses());
         }
         List<String> groupBy = new ArrayList<>();
@@ -640,7 +671,8 @@ public final class SemanticCompiler {
             where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
         }
         // 按其他时间字段筛选时无法判断日期属于哪一段，读取全部分段。
-        Period switched = CaliberTimeline.switchesOn(ds, timeField) ? br.period() : null;
+        Period switched =
+                timeField != null && CaliberTimeline.switchesOn(ds, timeField) ? br.period() : null;
         if (br.lastValue()) {
             where.add(" AND ")
                     .add(

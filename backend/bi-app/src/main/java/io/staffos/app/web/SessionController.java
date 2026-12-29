@@ -8,6 +8,7 @@ import io.staffos.agent.nlq.Turn;
 import io.staffos.app.diagnostics.Diagnostics;
 import io.staffos.app.intelligence.AnswerEvidence;
 import io.staffos.app.intelligence.BusinessExplorer;
+import io.staffos.app.store.QuestionFiles;
 import io.staffos.app.store.SessionSearch;
 import io.staffos.common.Scope;
 import io.staffos.evolution.EvolutionService;
@@ -76,6 +77,7 @@ public class SessionController {
     private final SessionReports reports;
     private final AnswerEvidence evidence;
     private final BusinessExplorer explorer;
+    private final QuestionFiles files;
 
     /** 会话只读服务，原始事件仍须经权限复核。 */
     @org.springframework.stereotype.Component
@@ -89,7 +91,9 @@ public class SessionController {
             io.staffos.app.config.ModelCatalog models,
             Readers readers,
             BusinessExplorer explorer,
+            QuestionFiles files,
             Diagnostics diagnostics) {
+        this.files = files;
         this.explorer = explorer;
         this.evidence = readers.evidence();
         this.models = models;
@@ -185,7 +189,10 @@ public class SessionController {
     public ResponseEntity<Map<String, Object>> message(
             @PathVariable String id, @RequestBody @Valid Message msg) {
         Scope scope = CurrentScope.get();
-        String modelId = java.util.Objects.requireNonNullElse(msg.modelId(), "");
+        List<String> datasets = msg.datasets() == null ? List.of() : msg.datasets();
+        var file = files.resolve(scope, datasets);
+        String modelId =
+                file == null ? java.util.Objects.requireNonNullElse(msg.modelId(), "") : "rules";
         Choice c = msg.choice();
         AgentService.Ask how =
                 new AgentService.Ask(
@@ -193,11 +200,13 @@ public class SessionController {
                         c == null
                                 ? null
                                 : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
-                        msg.datasets() == null ? List.of() : msg.datasets(),
+                        datasets,
                         modelId);
         try (var pending = agent.reserveAsk(id, msg.text(), scope, how)) {
             models.validateSelection(scope, modelId);
-            if (c == null && explorer.explain(id, msg.text(), scope, how.datasets())) {
+            if (file == null
+                    && c == null
+                    && explorer.explain(id, msg.text(), scope, how.datasets())) {
                 return ResponseEntity.accepted()
                         .body(
                                 Map.of(
@@ -208,11 +217,20 @@ public class SessionController {
                                         "settlementCards",
                                         0));
             }
-            agent.limitedTo(how.datasets(), scope);
-            if (c != null && "dataset".equals(c.kind())) {
-                agent.limitedTo(List.of(c.value()), scope);
+            Runnable validate =
+                    () -> {
+                        agent.limitedTo(how.datasets(), scope);
+                        if (c != null && "dataset".equals(c.kind())) {
+                            agent.limitedTo(List.of(c.value()), scope);
+                        }
+                    };
+            if (file == null) {
+                validate.run();
+            } else {
+                file.run(validate);
             }
-            List<SettlementCard> cards = evolution.observe(id, msg.text(), scope);
+            List<SettlementCard> cards =
+                    file == null ? evolution.observe(id, msg.text(), scope) : List.of();
             for (SettlementCard card : cards) {
                 events.append(id, "settlement_proposed", Map.of("card", card));
             }
@@ -220,7 +238,11 @@ public class SessionController {
                     executor.execute(
                             io.staffos.common.OperationContext.wrap(() -> {
                                 try {
-                                    task.run();
+                                    if (file == null) {
+                                        task.run();
+                                    } else {
+                                        file.run(task);
+                                    }
                                 } catch (RuntimeException ex) {
                                     diagnostics.failure();
                                     LOG.error("异步问数失败，诊断编号 {}", Diagnostics.currentId());

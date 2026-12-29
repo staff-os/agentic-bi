@@ -222,6 +222,16 @@ record Dialogue(
             Answers answers,
             @Nullable IntentPilot pilot) {
         String sid = user.sessionId();
+        boolean file =
+                how.datasets().size() == 1
+                        && semantics
+                                .current(scope)
+                                .dataset(how.datasets().getFirst())
+                                .map(io.staffos.semantic.model.Dataset::questionFile)
+                                .orElse(false);
+        if (file) {
+            return handle(sid, text, scope, how);
+        }
         boolean eligible = pilot != null && pilot.enabled(scope.tenant());
         if (eligible) {
             var reply =
@@ -287,6 +297,13 @@ record Dialogue(
                         ? Map.of("intent", intent.name())
                         : Map.of("intent", intent.name(), "next", "QUERY"));
         if (intent == Intent.ANALYSIS || intent == Intent.REPORT) {
+            if (model.datasets().stream()
+                    .anyMatch(io.staffos.semantic.model.Dataset::questionFile)) {
+                events.append(
+                        sid, EventType.DIALOGUE, Map.of("text", "临时文件暂不支持自动归因和周报，请直接提问要统计的指标与分组。"));
+                events.append(sid, EventType.TURN_DONE, Map.of());
+                return null;
+            }
             return new Result(intent, text, null);
         }
         if (intent == Intent.CHAT) {

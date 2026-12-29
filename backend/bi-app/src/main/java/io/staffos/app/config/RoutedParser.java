@@ -104,6 +104,8 @@ final class RoutedParser implements QuestionParser {
         if (primary.equals(ModelCatalog.RULES) || turn.choice() != null) {
             var parsed = label(rules.parse(q, model, scope, turn), "规则引擎");
             return turn.choice() != null
+                            || model.datasets().stream()
+                                    .anyMatch(io.staffos.semantic.model.Dataset::questionFile)
                     ? parsed
                     : discovery.suggest(
                             parsed, q, model, scope, false, turn.previous() == null && !analysis);

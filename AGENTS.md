@@ -88,6 +88,10 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 
 ## 文件导入与经营周报
 
+变更上传附件、字段面板或自动求和建议时，同时回归 FieldInferenceTest、AutoModelApiTest、useFileAttachment.test.tsx 和 @models。检查单表直接问、多工作表与单价歧义先确认、旧口径回放、手机抽屉和研报恢复。调整临时文件不覆盖原配置，不得从已清空的列恢复数据。
+
+修改[问数框上传文件](docs/design/question-files.md)时，联跑 QuestionFileApiTest、FileParserTest、ApiContractTest、QuestionGateTest、AgentApiTest、TimeResolverTest、CompilerSnapshotTest、questionFiles.test.ts、useQuestionFile.test.tsx、@chat-upload、@file-breakdown 和 @question-conflict。核对无日期表与旧数据整表统计、时间条件、跨用户隔离、过期与删除后的历史回放。临时文件只绑定本人问数，不进入企业目录，不能与其他数据混选或失败后扩大范围。
+
 涉及文件源、周报或语义发布时，回归 `DatasetApiTest`、`OperationsTest` 和 E2E 的 `@operations` 场景。测试使用隔离元数据库和本地 SMTP 替身，避免连接真实收件人。
 
 修改外部快照的分页或增量合并时回归 SnapshotPagesTest、SnapshotMergeTest、MergedSnapshotApiTest、SnapshotRefreshApiTest 和 @snapshot-refresh：不得保存部分数据，不得访问响应中给出的地址，主键为空或重复时必须失败。

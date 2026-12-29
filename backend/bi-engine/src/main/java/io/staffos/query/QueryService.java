@@ -556,6 +556,14 @@ public final class QueryService implements Today {
 
     /** 历史结果须重新核对当前可见的域、字段与指标，尤其是只改变字段密级的发布。 */
     public boolean mayReplay(Lineage lineage, Scope scope) {
+        if (lineage.datasets().size() == 1) {
+            String key = lineage.datasets().getFirst();
+            if (io.staffos.semantic.model.Dataset.questionFileKey(key)) {
+                return !lineage.unverified()
+                        && io.staffos.query.acl.PermissionEngine.fileAccess(key, scope)
+                                .equals(lineage.aclFingerprint());
+            }
+        }
         var model = semantics.current(scope);
         if (!compiler.accessFingerprint(model, scope).equals(lineage.aclFingerprint())) {
             return false;

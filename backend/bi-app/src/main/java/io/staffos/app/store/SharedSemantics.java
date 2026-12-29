@@ -117,6 +117,12 @@ public class SharedSemantics implements SemanticRepository {
     }
 
     @Override
+    public SemanticModel current(io.staffos.common.Scope scope) {
+        var file = QuestionFiles.active(scope);
+        return file == null ? forTenant(scope.tenant()) : file;
+    }
+
+    @Override
     public SemanticModel current() {
         Pending pending = txPending.get();
         return pending != null ? pending.model() : current;
