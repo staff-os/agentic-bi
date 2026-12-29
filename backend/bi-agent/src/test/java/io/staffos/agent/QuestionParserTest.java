@@ -225,6 +225,28 @@ class QuestionParserTest {
                 .isInstanceOf(ParseOutcome.Clarify.class);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "本月截至昨天GMV月环比,mom,2026-11-01,2026-11-14",
+        "截至昨日本月GMV环比,mom,2026-11-01,2026-11-14",
+        "本周截至昨天GMV周环比,wow,2026-12-07,2026-12-07",
+        "本星期截止到昨天GMV环比,wow,2026-12-07,2026-12-07",
+        "本月截至昨天GMV同比,yoy,2025-12-01,2025-12-14",
+        "本周截至昨天GMV月环比,mom,2026-11-14,2026-11-14",
+        "GMV从12月1日到12月14日环比,pop,2026-11-17,2026-11-30",
+        "12月1日至12月14日GMV环比,pop,2026-11-17,2026-11-30"
+    })
+    void cutoffPreservesComparison(String question, String kind, String start, String end) {
+        var f = frame(question);
+        assertThat(f.compare()).isEqualTo(kind);
+        var baseline = F.queries.compile(f.toQuery(), alice).resolvedTime().compare().get(kind);
+        assertThat(baseline.start()).hasToString(start);
+        assertThat(baseline.end()).hasToString(end);
+        var replay = frame(io.staffos.agent.nlq.FrameText.standalone(f, F.semantics.current()));
+        assertThat(replay.compare()).isEqualTo(kind);
+        assertThat(replay.dates()).isEqualTo(f.dates());
+    }
+
     @Test
     void onlySnapshotMetricsMayAssumeALatestDay() {
         assertThat(frame("最新期末库存").metrics()).containsExactly("stock_qty");
