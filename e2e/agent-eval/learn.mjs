@@ -30,7 +30,7 @@ try {
       instructions:
         '根据原始观测核实结论，补同一现象的反例。脱敏后单独建题，不复制模型输出当答案。',
     })
-  } else if (command === 'extend') {
+  } else if (command === 'extend' || command === 'retain') {
     // 只接受在新目录中准备好的增量，不能覆盖或删除历史条目。
     const prior = suite(src),
       next = {
@@ -41,14 +41,15 @@ try {
     const lookup = (rows) => new Map(rows.map((row) => [row.id, objectHash(row)]))
     const a = lookup(next.tasks),
       b = lookup(next.labels)
-    assert(next.tasks.length > prior.tasks.length, '至少加入一个经过复核的样本')
+    if (command === 'extend')
+      assert(next.tasks.length > prior.tasks.length, '至少加入一个经过复核的样本')
     for (const row of prior.tasks) assert(a.get(row.id) === objectHash(row), '不得覆盖已冻结工单')
     for (const row of prior.labels) assert(b.get(row.id) === objectHash(row), '不得更改旧标准')
     for (const [file, sha] of Object.entries(q.files))
       if (file !== 'requests.json')
         assert(hash(readFileSync(join(out, 'inbox', file))) === sha, '旧附件丢失或变化')
-    console.log(suite(out, true).digest)
-  } else throw Error('仅支持 draft 或 extend')
+    console.log(suite(out, command === 'extend').digest)
+  } else throw Error('仅支持 draft、extend 或 retain')
 } catch (e) {
   console.error(e.message)
   process.exitCode = 2

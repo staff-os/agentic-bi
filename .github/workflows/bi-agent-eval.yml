@@ -42,6 +42,7 @@ jobs:
           if [[ "$PREVIOUS" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$PREVIOUS:$bank/lock.json" 2>/dev/null; then
             git worktree add --detach "$RUNNER_TEMP/previous" "$PREVIOUS"
             prior="$RUNNER_TEMP/previous/$bank"
+            node e2e/agent-eval/learn.mjs retain "$prior" "$bank"
             node "$cli" replay "$prior" "$RUNNER_TEMP/previous" "$results/baseline" || test "$?" = 1
             node "$cli" replay "$prior" . "$results/retained" || test "$?" = 1
             node "$cli" compare "$prior" "$results/baseline" "$results/retained" "$results/compare.json"

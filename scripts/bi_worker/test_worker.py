@@ -97,7 +97,8 @@ class WorkerTest(unittest.TestCase):
         self.assertFalse(may(TASK, ("formula",)))
         self.assertFalse(may(TASK, cfg={"model": True}))
         for task in ({"intent": "verify-only"}, {"intent": "unknown"},
-                     {"summary": "只看一下，不要修改代码"}, {"summary": "请只读排查"}):
+                     {"summary": "只看一下，不要修改代码"}, {"summary": "请只读排查"},
+                     {"summary": "只分析原因，9/80000 百分比精度不对，先别动代码"}):
             self.assertFalse(may({**TASK, **task}))
 
     def test_cancel_right_before_handoff(self):
@@ -116,7 +117,9 @@ class WorkerTest(unittest.TestCase):
     def test_candidate_integrity_and_publish(self):
         uid = self.q.add(TASK, BASE)
         self.q.claim()
-        self.q.finish(uid, "READY", "候选")
+        approval = {"job": uid, "base": BASE, "kind": "incident", "execution": 1,
+                    "attempt": 1, "candidate": "candidate-1/candidate.patch", "sha256": digest(b"approved")}
+        self.q.finish(uid, "READY", "候选", approval)
         directory = self.q.root / "jobs" / uid / "1"
         f = directory / "candidate-1/candidate.patch"
         f.parent.mkdir(parents=True)
@@ -129,6 +132,21 @@ class WorkerTest(unittest.TestCase):
         f.write_bytes(b"approved")
         publish(self.q, uid)
         self.assertEqual(json.loads((directory / "handoff.json").read_text())["state"], "READY")
+
+        other = directory / "candidate-2/candidate.patch"
+        other.parent.mkdir()
+        other.write_bytes(b"unapproved")
+        save(directory / "pending.json", {**approval, "attempt": 2, "candidate": "candidate-2/candidate.patch",
+                                          "sha256": digest(b"unapproved")})
+        recover_deliveries(self.q)
+        self.assertEqual(self.q.row(uid)["state"], "HUMAN")
+
+    def test_only_never_consumes_another_ticket(self):
+        old = self.q.add(TASK, BASE)
+        one = self.q.add({**TASK, "intent": "verify-only"}, BASE)
+        self.assertEqual(self.q.claim(one)["id"], one)
+        self.assertIsNone(self.q.claim(one))
+        self.assertEqual(self.q.row(old)["state"], "QUEUED")
 
     def test_missing_handoff_revoked_on_restart(self):
         uid = self.q.add(TASK, BASE)

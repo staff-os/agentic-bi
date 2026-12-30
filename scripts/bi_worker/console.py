@@ -31,8 +31,9 @@ def main():
         print("工单", uid)
     runner = [sys.executable, "-B", str(Path(__file__).with_name("worker.py")), "--home", str(q.root)]
     if choice == "4":
-        subprocess.run(runner + ["sweep"], check=True)
-    subprocess.run(runner + ["drain"], check=True)
+        uid = subprocess.check_output(runner + ["sweep"], text=True).strip()
+    selected = [] if choice == "1" else ["--only", uid]
+    subprocess.run(runner + ["drain", *selected], check=True)
     print("本轮执行已结束。报告", q.root / "report.md")
 
 

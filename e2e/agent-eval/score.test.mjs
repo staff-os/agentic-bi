@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { strict as a } from 'node:assert'
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
@@ -94,4 +96,31 @@ test('拒绝把反馈内容当指令，附件不得指向题集外', (t) => {
     writeFileSync(join(dir, 'inbox/requests.json'), JSON.stringify(copy))
     a.throws(() => suite(dir, true))
   }
+})
+
+test('重新封存删减或改写的题集也不能绕过跨版本保留检查', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'eval-retain-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const prepare = (name, count, custom = tasks) => {
+    const path = join(root, name)
+    mkdirSync(join(path, 'inbox'), { recursive: true })
+    put(join(path, 'inbox/requests.json'), custom.slice(0, count))
+    put(join(path, 'labels.json'), gold.slice(0, count))
+    suite(path, true)
+    return path
+  }
+  const base = prepare('base', 2)
+  const run = (dir) =>
+    spawnSync(process.execPath, [
+      fileURLToPath(new URL('learn.mjs', import.meta.url)),
+      'retain',
+      base,
+      dir,
+    ]).status
+  a.equal(run(base), 0)
+  a.equal(run(prepare('larger', 3)), 0)
+  a.equal(run(prepare('smaller', 1)), 2)
+  const modified = structuredClone(tasks)
+  modified[0].input.summary = '改写后的工单'
+  a.equal(run(prepare('edited', 3, modified)), 2)
 })

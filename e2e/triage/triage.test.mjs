@@ -63,6 +63,19 @@ test('专项匹配和地图兜底，反馈不能指定执行内容', () => {
     'NEED_SCOPE',
   )
 })
+test('正常现象不能为不相关故障背书', () => {
+  for (const summary of [
+    '诊断记录立刻能查到，但失败原因字段始终为空',
+    '旧连接正常，新建会话后每次扣费两次',
+    '百分比精度正确，但用户导出 CSV 后出现乱码',
+  ]) {
+    assert.equal(
+      diagnose({ summary, layer: 'backend' }, { target, preflight: true }).state,
+      'NEED_SCOPE',
+    )
+  }
+})
+
 test('比较期、门户和真实身份不能用不匹配的记录放行', () => {
   const args = { target, incident: 'none', current: 'none' }
   const mismatch = { summary: '选了期末库存后重复澄清', layer: 'staffos', intent: 'comparison' }

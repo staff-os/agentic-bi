@@ -135,7 +135,7 @@ def may_propose(task, kind, keys, cfg):
         return False
     if task.get("intent") != "repair":
         return False
-    return not re.search(r"只看|仅看|只读|只查|仅诊断|不要|不改|禁止|别改|勿改|只做|只诊断|先查|暂不|no changes|read.only|do not", task["summary"], re.I)
+    return not re.search(r"只看|仅看|(?:只|仅)(?:分析|排查|调查|定位)|别动|只读|只查|仅诊断|不要|不改|禁止|别改|勿改|只做|只诊断|先查|暂不|no changes|read.only|do not", task["summary"], re.I)
 
 
 def process(q, job, cfg, folder):
@@ -255,16 +255,17 @@ def process(q, job, cfg, folder):
         stage(q, uid, "HANDOFF")
         if kind not in DRILLS:
             check(base == main_sha() == deployment(cfg), "交付前版本已变化")
-        save(folder / "pending.json", {"job": uid, "base": base, "kind": kind, "execution": job["attempt"],
+        approval = {"job": uid, "base": base, "kind": kind, "execution": job["attempt"],
              "profiles": keys, "attempt": attempt, "sha256": digest(patch.encode()),
              "candidate": (step.relative_to(folder) / "candidate.patch").as_posix(),
              "diagnosticGate": read(step / "evaluation/report.json")["metrics"],
              "extended": len(read(step / "extended/checks.json")),
              "limitations": ["非全仓回归", "未运行线上写操作", "未部署"],
-             "remoteWrite": False, "deployment": False, "reviewRequired": True})
+             "remoteWrite": False, "deployment": False, "reviewRequired": True}
+        save(folder / "pending.json", approval)
         if kind in DRILLS:
-            return "DRILL_PASS", "历史副本已验证，禁止向主线应用"
-        return "READY", "候选已通过专项、独立审查和评测，待人工审阅"
+            return "DRILL_PASS", "历史副本已验证，禁止向主线应用", approval
+        return "READY", "候选已通过专项、独立审查和评测，待人工审阅", approval
     return "HUMAN", "已达两轮修复上限"
 
 
@@ -274,7 +275,10 @@ def publish(q, uid):
     if job["state"] not in ("READY", "DRILL_PASS") or job["stop"]:
         return
     directory = q.root / "jobs" / uid / str(job["attempt"])
+    bound = q.db.execute("SELECT manifest FROM approvals WHERE id=? AND execution=?",
+                         (uid, job["attempt"])).fetchone()
     handoff = read(directory / "pending.json")
+    check(bound and bound["manifest"] == json.dumps(handoff, sort_keys=True), "交接清单与审核记录不一致")
     check(handoff["job"] == uid and handoff["execution"] == job["attempt"] and
           handoff["base"] == job["base"] and handoff["kind"] == job["kind"], "交接来源不一致")
     candidate = "candidate-" + str(handoff["attempt"]) + "/candidate.patch"
@@ -296,22 +300,23 @@ def recover_deliveries(q):
                 q.event(uid, "HANDOFF_REVOKED")
 
 
-def run_one(q, cfg):
-    job = q.claim()
+def run_one(q, cfg, only=None):
+    job = q.claim(only)
     if not job:
         return False
     uid = job["id"]
     folder = q.root / "jobs" / uid / str(job["attempt"])
+    approved = []
     try:
         folder.mkdir(parents=True)
-        status, detail = process(q, job, cfg, folder)
+        status, detail, *approved = process(q, job, cfg, folder)
     except ValueError as e:
         status, detail = "HUMAN", str(e) if type(e) is ValueError else "输入或执行结果无效"
     except (subprocess.SubprocessError, OSError) as e:
         status, detail = "RETRY", "环境异常 " + type(e).__name__
     except Exception as e:
         status, detail = "HUMAN", "执行中断 " + type(e).__name__
-    q.finish(uid, status, detail[:160])
+    q.finish(uid, status, detail[:160], *approved)
     if status in ("READY", "DRILL_PASS"):
         recover_deliveries(q)
     return True
@@ -365,6 +370,8 @@ def main():
     for name in ("drain", "watch"):
         node = sub.add_parser(name)
         node.add_argument("--limit", type=int, default=20)
+        if name == "drain":
+            node.add_argument("--only", help="只处理指定工单，不读取收件箱")
     args = parser.parse_args()
     q = Queue(args.home)
     if args.cmd == "submit":
@@ -387,6 +394,9 @@ def main():
             check(type(cfg.get("model")) is bool and 1 <= args.limit <= 100, "运行策略无效")
             check(type(cfg.get("readinessLimitMs")) is int and 0 < cfg["readinessLimitMs"] <= 5000,
                   "需要指定就绪延迟告警阈值")
+            only = getattr(args, "only", None)
+            if only is not None:
+                q.row(only)
             q.recover()
             recover_deliveries(q)
             while True:
@@ -397,9 +407,10 @@ def main():
                         except (OSError, subprocess.SubprocessError):
                             with q.db:
                                 q.event("-", "SCHEDULE_DEFERRED")
-                    incoming(q)
-                    for _ in range(args.limit):
-                        if not run_one(q, cfg):
+                    if only is None:
+                        incoming(q)
+                    for _ in range(1 if only else args.limit):
+                        if not run_one(q, cfg, only):
                             break
                         report(q)
                 if args.cmd == "drain":

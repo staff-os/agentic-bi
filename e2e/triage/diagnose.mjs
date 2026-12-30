@@ -65,7 +65,9 @@ function matchesScope(key, text) {
     dispatch: /403|401|权限|认证|拒绝|派发失败/,
   }
   if (!Object.hasOwn(symptoms, key)) return true
-  if (/配色|字号|字体|账单|计费|扣款|按钮颜色/.test(issue)) return false
+  if (/配色|字号|字体|账单|计费|扣款|扣费|按钮颜色|乱码/.test(issue)) return false
+  if (/(?:精度|旧连接|订阅|排名摘要)(?:是|已)?(?:正确|正常|无误)|(?:可以|能)查到/.test(issue))
+    return false
   return symptoms[key].test(issue)
 }
 function ancestor(a, b) {

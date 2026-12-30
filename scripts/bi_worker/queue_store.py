@@ -55,6 +55,8 @@ class Queue:
                 id TEXT PRIMARY KEY, task TEXT NOT NULL, base TEXT NOT NULL, kind TEXT NOT NULL,
                 state TEXT NOT NULL, attempt INTEGER DEFAULT 0, calls INTEGER DEFAULT 0,
                 wake REAL DEFAULT 0, created TEXT, updated TEXT, detail TEXT, stop INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS approvals(
+                id TEXT PRIMARY KEY, execution INTEGER NOT NULL, manifest TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS events(
                 n INTEGER PRIMARY KEY, id TEXT, at TEXT, event TEXT, detail TEXT);
             CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY,v INTEGER);
@@ -109,13 +111,14 @@ class Queue:
                                 (status, stamp(), "上轮中断，按次数上限恢复", r["id"]))
                 self.event(r["id"], "RECOVER", status)
 
-    def claim(self):
+    def claim(self, only=None):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             if self.paused():
                 return None
             row = self.db.execute("""SELECT id FROM jobs WHERE state IN ('QUEUED','RETRY')
-                AND wake<=? AND stop=0 ORDER BY rowid LIMIT 1""", (time(),)).fetchone()
+                AND wake<=? AND stop=0 AND (? IS NULL OR id=?) ORDER BY rowid LIMIT 1""",
+                                  (time(), only, only)).fetchone()
             if not row:
                 return None
             uid = row["id"]
@@ -140,7 +143,7 @@ class Queue:
             check(ok, "工单已停止或模型次数耗尽")
             self.event(uid, "MODEL")
 
-    def finish(self, uid, status, detail):
+    def finish(self, uid, status, detail, approval=None):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             row = self.row(uid)
@@ -151,6 +154,13 @@ class Queue:
                 status = "HUMAN"
             if status in ("READY", "DRILL_PASS") and self.paused():
                 status, detail = "HUMAN", "生成期间暂停，交付需复核"
+            # 以本轮内存里的过审结果为准，文件不能自行授予交接资格。
+            if status in ("READY", "DRILL_PASS"):
+                if approval is None:
+                    status, detail = "HUMAN", "缺失审核凭据，禁止交接"
+                else:
+                    self.db.execute("INSERT INTO approvals VALUES(?,?,?)",
+                                    (uid, row["attempt"], json.dumps(approval, sort_keys=True)))
             self.db.execute("UPDATE jobs SET state=?,detail=?,updated=?,wake=? WHERE id=?",
                             (status, detail, stamp(), time()+30 if status == "RETRY" else 0, uid))
             self.event(uid, status, detail)
