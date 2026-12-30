@@ -40,7 +40,6 @@ import io.staffos.skill.Skill;
 import io.staffos.skill.SkillRegistry;
 import io.staffos.skill.SkillTier;
 import java.time.Clock;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -366,11 +365,7 @@ public final class AgentService {
                         ? null
                         : DatasetLimits.locally(rules, message, model, scope, turn);
         if (local != null) {
-            List<String> outside = DatasetLimits.outsideMetrics(local, model, datasets);
-            if (!outside.isEmpty()) {
-                events.append(
-                        sessionId, EventType.OUT_OF_SCOPE, DatasetLimits.refusal(message, outside));
-                events.append(sessionId, EventType.TURN_DONE, Map.of());
+            if (dialogue.rejectOutside(sessionId, message, local, model, datasets)) {
                 return;
             }
             // 限定后的模型不含这个维度，继续解析会把它当作没说过。
@@ -608,7 +603,13 @@ public final class AgentService {
         boolean controlled = !manual && skill.name().equals("anomaly-attribution");
         if (controlled) {
             var resolved = java.util.Objects.requireNonNull(frame);
-            var analysis = new Analysis(sessionId, message, resolved, datasets, dimensions(graph));
+            var analysis =
+                    new Analysis(
+                            sessionId,
+                            message,
+                            resolved,
+                            datasets,
+                            ReportPlanning.dimensions(graph));
             sessions.startAnalysis(graph.id(), analysis);
         }
         publishPlan(
@@ -621,13 +622,6 @@ public final class AgentService {
                 manual,
                 controlled,
                 outcome instanceof ParseOutcome.Understood u ? u.engine() : null);
-    }
-
-    private static List<String> dimensions(TaskGraph graph) {
-        return graph.nodes().stream()
-                .filter(n -> n.tool().equals("dimension_drilldown"))
-                .map(n -> (String) n.params().get("dimension"))
-                .toList();
     }
 
     private void publishPlan(
@@ -660,26 +654,8 @@ public final class AgentService {
         } else {
             plans.put(graph.id(), st);
         }
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("planId", graph.id());
-        if (engine != null) {
-            payload.put("engine", engine);
-        }
-        if (controlled) {
-            payload.put("adjustable", true);
-        }
-        payload.put("skill", skill.name());
-        payload.put("description", skill.description());
-        payload.put("nodes", graph.nodes());
-        payload.put("requiresConfirmation", manual);
-        payload.put("understood", frame == null ? List.of() : frame.understood());
-        events.append(sessionId, EventType.PLAN_PROPOSED, payload);
-        if (manual) {
-            events.append(
-                    sessionId,
-                    EventType.TURN_DONE,
-                    Map.of("awaiting", "plan", "planId", graph.id()));
-        } else {
+        dialogue.proposed(sessionId, skill, graph, frame, manual, controlled, engine);
+        if (!manual) {
             runner.run(st, controlled);
         }
     }

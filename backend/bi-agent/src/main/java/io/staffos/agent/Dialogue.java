@@ -289,27 +289,10 @@ record Dialogue(
         if (file) {
             return handle(sid, text, scope, how);
         }
-        if (!preview
-                && how.choice() == null
-                && languages.eligible(text, scope)
-                && languageIntent(text)
-                && !verified(text, scope)
-                && router.mixed(text).isEmpty()) {
-            var model = semantics.current(scope);
-            var ctx = context(sid, scope, how);
-            var turn = new Turn(ctx.previous(), null, ctx.lost());
-            var reading =
-                    languages.parse(
-                            text,
-                            DatasetLimits.limitTo(model, how.datasets()),
-                            scope,
-                            turn,
-                            queries);
-            if (reading != null) {
-                events.routedVersion(model.version());
-                events.append(sid, EventType.INTENT, Map.of("intent", Intent.QUERY.name()));
-                return new Result(
-                        Intent.QUERY, text, ctx.previous(), ctx.lost(), ctx.history(), reading);
+        if (!preview && how.choice() == null) {
+            var interpreted = languageQuery(sid, text, scope, how);
+            if (interpreted != null) {
+                return interpreted;
             }
         }
         boolean eligible = pilot != null && pilot.enabled(scope.tenant());
@@ -516,5 +499,75 @@ record Dialogue(
                         "details",
                         e.details()));
         events.append(sessionId, EventType.TURN_DONE, Map.of("error", true));
+    }
+
+    private @Nullable Result languageQuery(String sid, String text, Scope scope, Ask how) {
+        if (languages.eligible(text, scope)
+                && languageIntent(text)
+                && !verified(text, scope)
+                && router.mixed(text).isEmpty()) {
+            var model = semantics.current(scope);
+            var ctx = context(sid, scope, how);
+            var turn = new Turn(ctx.previous(), null, ctx.lost());
+            var reading =
+                    languages.parse(
+                            text,
+                            DatasetLimits.limitTo(model, how.datasets()),
+                            scope,
+                            turn,
+                            queries);
+            if (reading != null) {
+                events.routedVersion(model.version());
+                events.append(sid, EventType.INTENT, Map.of("intent", Intent.QUERY.name()));
+                return new Result(
+                        Intent.QUERY, text, ctx.previous(), ctx.lost(), ctx.history(), reading);
+            }
+        }
+        return null;
+    }
+
+    boolean rejectOutside(
+            String sessionId,
+            String message,
+            ParseOutcome.Understood local,
+            SemanticModel model,
+            List<String> datasets) {
+        var outside = DatasetLimits.outsideMetrics(local, model, datasets);
+        if (outside.isEmpty()) {
+            return false;
+        }
+        events.append(sessionId, EventType.OUT_OF_SCOPE, DatasetLimits.refusal(message, outside));
+        events.append(sessionId, EventType.TURN_DONE, Map.of());
+        return true;
+    }
+
+    void proposed(
+            String sessionId,
+            io.staffos.skill.Skill skill,
+            io.staffos.agent.plan.TaskGraph graph,
+            @Nullable QuestionFrame frame,
+            boolean manual,
+            boolean controlled,
+            @Nullable String engine) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("planId", graph.id());
+        if (engine != null) {
+            payload.put("engine", engine);
+        }
+        if (controlled) {
+            payload.put("adjustable", true);
+        }
+        payload.put("skill", skill.name());
+        payload.put("description", skill.description());
+        payload.put("nodes", graph.nodes());
+        payload.put("requiresConfirmation", manual);
+        payload.put("understood", frame == null ? List.of() : frame.understood());
+        events.append(sessionId, EventType.PLAN_PROPOSED, payload);
+        if (manual) {
+            events.append(
+                    sessionId,
+                    EventType.TURN_DONE,
+                    Map.of("awaiting", "plan", "planId", graph.id()));
+        }
     }
 }

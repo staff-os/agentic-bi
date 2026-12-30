@@ -3,6 +3,7 @@ package io.staffos.agent;
 import io.staffos.agent.nlq.Dates;
 import io.staffos.agent.nlq.Extra;
 import io.staffos.agent.nlq.QuestionFrame;
+import io.staffos.agent.plan.TaskGraph;
 import io.staffos.agent.tool.Fmt;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
@@ -328,5 +329,12 @@ final class ReportPlanning {
         } catch (BiException e) {
             return false;
         }
+    }
+
+    static List<String> dimensions(TaskGraph graph) {
+        return graph.nodes().stream()
+                .filter(n -> n.tool().equals("dimension_drilldown"))
+                .map(n -> (String) n.params().get("dimension"))
+                .toList();
     }
 }
