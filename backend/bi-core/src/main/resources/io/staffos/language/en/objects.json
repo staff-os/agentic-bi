@@ -1,0 +1,12 @@
+{
+  "observe": ["as of", "as-of"],
+  "event.literal": ["at event time", "at the event time", "as of event", "as of the event"],
+  "grain.quarter": ["quarterly", "by quarter"],
+  "grain.year": ["yearly", "by year"],
+  "request": ["show", "compare", "list", "total"],
+  "difference": ["minus"],
+  "delta.lead": ["difference between"],
+  "delta.and": ["and"],
+  "ratio.lead": ["ratio of"],
+  "ratio.to": ["to"]
+}

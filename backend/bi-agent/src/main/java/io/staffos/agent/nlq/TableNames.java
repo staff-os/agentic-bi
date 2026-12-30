@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.agent.nlq.TableVocabulary.Column;
 import io.staffos.agent.nlq.TableVocabulary.Hit;
+import io.staffos.language.Vocabulary;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -15,20 +16,20 @@ import org.jspecify.annotations.Nullable;
 
 /** 问题里的名称与维值写法略有不同时补充识别。只采用唯一对应的维值，有歧义的留给未读检查去追问。 */
 final class TableNames {
+    private static final Vocabulary LEXICON = Vocabulary.of("table");
+
     private TableNames() {}
 
     /** 公司后缀、行政区后缀、标点和计量单位的写法不影响名称本身。 */
     private static final Pattern VARIANT =
             Pattern.compile(
-                    "股份有限|有限责任|有限|毫升|毫米|厘米|公斤|千克|(?<=[0-9])克|(?<=\\p{IsHan}{2})[省市县牌]|[\"“”'‘’()\\[\\]{}<>《》「」·•・\\-—_、,，。:：;；]");
+                    LEXICON.expand(
+                            "{{names.suffix}}|(?<=[0-9])克|(?<=\\p{IsHan}{2})[省市县牌]|[\"“”'‘’()\\[\\]{}<>《》「」·•・\\-—_、,，。:：;；]"));
 
     private static final Pattern ENTERPRISE = Pattern.compile("(?:公司|集团)$");
 
     /** 去掉这些词以后没有剩下内容的片段，不能用来认定一个维值。 */
-    private static final Pattern GENERIC =
-            Pattern.compile(
-                    "公司|企业|单位|集团|项目|产品|商品|工程|中心|建设|管理|服务|技术|研究|系统|设备|仪器|学校|学院|医院|大学|岗位|职位|人员|招聘|生产|销售|材料|数量|名称|价格|金额"
-                        + "|规格|型号|标准|要求|日期|时间|地区|部门|机构|中国|全国|国家|科技|发展|检测|检验|使用|专用|一次性|出版社|出版|以上|以下|相关|其他|其它|专业|工作|教育|文化");
+    private static final Pattern GENERIC = Pattern.compile(LEXICON.alternatives("names.generic"));
 
     private static final int LONGEST = 60;
     private static final int MANY = 5000;

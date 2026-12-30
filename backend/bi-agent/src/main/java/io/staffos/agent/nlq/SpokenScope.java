@@ -1,9 +1,12 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import java.util.regex.Pattern;
 
 /** 所有解析路径在执行前共享的范围校验。 */
 public final class SpokenScope {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final String ASK_METRIC = "没有识别到要看的指标，你想看哪个指标？";
 
     private static final Pattern MEASURED_ACTION =
@@ -93,14 +96,14 @@ public final class SpokenScope {
         if (question.indexOf(word) != words.getFirst().at()
                 || question.indexOf(word) != question.lastIndexOf(word)
                 || !word.matches("[\\p{IsHan}]{1,32}")
-                || word.matches(".*(?:[的和与及或且不未非无仅只没]|之后|之前|手机|身份证|邮箱|电话|账号|地址|姓名|密码).*")
+                || word.matches(LEXICON.expand(".*(?:[的和与及或且不未非无仅只没]|{{row.sensitive}}).*"))
                 || QueryRequirements.wouldDrop(word, "")) {
             return null;
         }
         // 保留原句中位于指标前后的所有实词。仅当剩余片段像一个独立指标时才允许改问。
         return measured
                         || conversion
-                        || word.matches("(?:.+[量数额值款货费率]|.*(?:收入|支出|利润|毛利|成本|收益|产出|费用))")
+                        || word.matches(LEXICON.expand("(?:.+[量数额值款货费率]|.*(?:{{scope.measure}}))"))
                         || word.matches("[卖买退]|.+(?:卖出|售出)")
                 ? word
                 : null;
@@ -113,13 +116,13 @@ public final class SpokenScope {
         if (missing != null) {
             return lead + missing;
         }
-        if (question.matches(".*(?:未填|没填|没有填写|缺失|没有登记|未登记|空缺|空白|为空|有值|非空|没值|未记录).*")) {
+        if (question.matches(LEXICON.expand(".*(?:{{scope.empty}}).*"))) {
             return lead + "要核对哪个原始字段的缺失记录？请说明字段名和要统计的记录对象。空值和数值 0 分开统计。";
         }
         if (question.matches(".*(?:去重|不重复|(?:几|多少)[位名个家户]?(?:不同|独立|唯一)).*")) {
             return lead + "按哪个身份标识去重？请确认对象和对应的唯一标识，不能用记录笔数代替不同对象的数量。";
         }
-        if (question.matches(".*(?:免收|免单|免费|减免|赠送|赠予|赠品|豁免|未收费).*")) {
+        if (question.matches(LEXICON.expand(".*(?:{{scope.free}}).*"))) {
             return lead + "请说明用哪个状态字段或已确认的业务口径判断这类记录。金额为零不能单独证明发生了这种业务事件。";
         }
         if (question.matches(".*(?:之后又|随后又?|后来又?|先.+再).*(?:退|取消|撤销|恢复).*")) {

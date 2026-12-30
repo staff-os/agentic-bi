@@ -1,6 +1,7 @@
 package io.staffos.agent;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.MetricRef;
 import io.staffos.semantic.model.Enums;
@@ -14,8 +15,12 @@ import org.jspecify.annotations.Nullable;
 
 /** 只改用户点名的一个操作数。保留另一个操作数及分子自己的条件，不把子集条件提到全局。 */
 record RatioEdit(int index, String name) {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
     private static final Pattern ONE_SIDE =
-            Pattern.compile("^(?:只)?(?:把|将)?(分子|分母)(?:的指标|指标)?(?:改用|改为|改成|换为|换成|替换为)(.{2,40})$");
+            Pattern.compile(
+                    LEXICON.expand(
+                            "^(?:只)?(?:把|将)?(分子|分母)(?:的指标|指标)?(?:{{ratio.replace}})(.{2,40})$"));
 
     static @Nullable RatioEdit parse(String word) {
         var matcher = ONE_SIDE.matcher(word);

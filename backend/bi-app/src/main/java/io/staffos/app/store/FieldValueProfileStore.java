@@ -27,8 +27,13 @@ public class FieldValueProfileStore {
     }
 
     /** Replaces all stored profiles for one table within a tenant and data source. */
+    @org.springframework.transaction.annotation.Transactional
     public void replaceTable(
-            String tenant, String dataSource, String tableName, List<FieldValueProfile> profiles) {
+            String tenant,
+            String dataSource,
+            String tableName,
+            String binding,
+            List<FieldValueProfile> profiles) {
         jdbc.update(
                 "DELETE FROM field_value_profile WHERE tenant = ? AND data_source = ? AND"
                         + " table_name = ?",
@@ -41,8 +46,8 @@ public class FieldValueProfileStore {
                     INSERT INTO field_value_profile (
                       tenant, data_source, table_name, column_name, data_type, protected_column,
                       sampled_rows, null_count, distinct_count, min_value, max_value,
-                      top_values_json, fallback_codes_json, profiled_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      top_values_json, fallback_codes_json, profiled_at, binding_hash
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     tenant,
                     dataSource,
@@ -61,24 +66,27 @@ public class FieldValueProfileStore {
                     p.protectedColumn() || p.fallbackCodes().isEmpty()
                             ? null
                             : json.writeValueAsString(p.fallbackCodes()),
-                    Timestamp.from(p.profiledAt()));
+                    Timestamp.from(p.profiledAt()),
+                    binding);
         }
     }
 
-    public List<FieldValueProfile> listByTable(String tenant, String dataSource, String tableName) {
+    public List<FieldValueProfile> listByTable(
+            String tenant, String dataSource, String tableName, String binding) {
         return jdbc.query(
                 """
                 SELECT tenant, data_source, table_name, column_name, data_type, protected_column,
                        sampled_rows, null_count, distinct_count, min_value, max_value,
                        top_values_json, fallback_codes_json, profiled_at
                 FROM field_value_profile
-                WHERE tenant = ? AND data_source = ? AND table_name = ?
+                WHERE tenant = ? AND data_source = ? AND table_name = ? AND binding_hash = ?
                 ORDER BY column_name
                 """,
                 this::mapRow,
                 tenant,
                 dataSource,
-                tableName);
+                tableName,
+                binding);
     }
 
     private FieldValueProfile mapRow(ResultSet rs, int rowNum) throws SQLException {

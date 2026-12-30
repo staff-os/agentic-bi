@@ -21,6 +21,8 @@ import tools.jackson.databind.JsonNode;
 final class NluAudit {
     private final StringBuilder rows = new StringBuilder("id\tstatus\tdetail\tschema\n");
     private final QueryParser parser = new QueryParser();
+    private final StringBuilder bindings =
+            new StringBuilder("id\tsources\tcalibers\tscope\tperiod\tgrain\torder\n");
 
     void inspect(
             Question q,
@@ -52,9 +54,51 @@ final class NluAudit {
                                         ? "UNSUPPORTED"
                                         : codes(request.problems()));
             } else {
-                var differences =
-                        PlanVerifier.check(
-                                bound.get(), parser.parse(payload.required("query").toString()));
+                var candidate = parser.parse(payload.required("query").toString());
+                var differences = PlanVerifier.check(bound.get(), candidate);
+                var lineage = payload.path("result").path("lineage");
+                var sources = lineage.path("datasets");
+                var required = bound.get().reference();
+                var expected = java.util.Objects.requireNonNull(required.time());
+                var actual = candidate.time();
+                var applied =
+                        expected.range() != null
+                                && actual != null
+                                && actual.range() != null
+                                && time.resolve(expected, scope.tenant())
+                                        .equals(time.resolve(actual, scope.tenant()));
+                String coverage =
+                        required.dataset() == null
+                                ? "FREE"
+                                : sources.size() == 1
+                                                && required.dataset()
+                                                        .equals(sources.path(0).asString(""))
+                                        ? "EXACT_SOURCE"
+                                        : "CHECK_SOURCE";
+                bindings.append(q.id())
+                        .append('\t')
+                        .append(io.staffos.common.Hashing.sha256(sources.toString()))
+                        .append('\t')
+                        .append(
+                                io.staffos.common.Hashing.sha256(
+                                        lineage.path("calibers").toString()))
+                        .append('\t')
+                        .append(coverage)
+                        .append('\t')
+                        .append(applied ? "SAME" : "DIFFERENT")
+                        .append('\t')
+                        .append(
+                                actual != null
+                                                && java.util.Objects.equals(
+                                                        expected.grain(), actual.grain())
+                                        ? "SAME"
+                                        : "DIFFERENT")
+                        .append('\t')
+                        .append(
+                                required.orderBy().equals(candidate.orderBy())
+                                        ? "SAME"
+                                        : "DIFFERENT")
+                        .append('\n');
                 rows.append(
                         differences.isEmpty() ? "MATCH\t-" : "DIFFERENT\t" + codes(differences));
             }
@@ -68,5 +112,6 @@ final class NluAudit {
 
     void write() throws IOException {
         Files.writeString(Path.of("target", "question-eval", "nlu.tsv"), rows);
+        Files.writeString(Path.of("target", "question-eval", "nlu-bindings.tsv"), bindings);
     }
 }

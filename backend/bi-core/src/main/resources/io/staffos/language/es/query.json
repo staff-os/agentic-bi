@@ -1,0 +1,20 @@
+{
+  "request.prefix": ["muestra", "muéstrame", "muestrame", "mostrar", "cuál es", "cuál fue", "dame"],
+  "group.by": ["por"],
+  "group.edit": ["agrupar por"],
+  "rank.top": ["primeros"],
+  "rank.bottom": ["últimos"],
+  "sort.ascending": ["ascendente"],
+  "sort.descending": ["descendente"],
+  "binary.pair": ["y"],
+  "binary.divide": ["dividido por"],
+  "sum": ["suma de", "total de"],
+  "filler": ["en", "del", "de", "el", "la"],
+  "predicate.where": ["donde", "con"],
+  "predicate.positive": ["es"],
+  "predicate.negative": ["no es"],
+  "filter.exclude": ["excepto", "sin"],
+  "member.join": ["y"],
+  "member.forbidden": ["o", "y", "no", "excepto", "donde"],
+  "stop": ["no ejecutar", "no consultar", "sin consultar", "explica"]
+}

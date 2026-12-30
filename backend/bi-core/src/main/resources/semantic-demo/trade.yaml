@@ -54,7 +54,7 @@ dimensions:
       - {value: 直播, aliases: [直播间, live]}
       - {value: 搜索, aliases: [search]}
       - {value: 推荐, aliases: [信息流, feed]}
-      - {value: 线下, aliases: [门店, offline]}
+      - {value: 线下, aliases: [门店, offline], excludedBy: [线上]}
   - key: category
     name: 品类
     synonyms: [类目]

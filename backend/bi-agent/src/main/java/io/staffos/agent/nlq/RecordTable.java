@@ -53,18 +53,11 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
                 if (a != null
                         && a.fn() == AggFunction.COUNT
                         && c.filters().isEmpty()
+                        && java.util.Objects.equals(c.timeField(), ds.timeField())
                         && ds.field(a.field())
                                 .filter(f ->
-                                        f.semanticType() == SemanticType.IDENTIFIER
-                                                || f.semanticType() == SemanticType.TIME
-                                                        && f.key().equals(ds.timeField())
-                                                        && m.name().endsWith("记录数")
-                                                || f.semanticType() == SemanticType.DIMENSION
-                                                        && f.sensitivity() == 0
-                                                        && f.description() != null
-                                                        && f.description()
-                                                                .matches(
-                                                                        "(?i)(?:.+编号|.+单号|合同号|流水号|[a-z][a-z0-9_]*_id)"))
+                                        f.sensitivity() <= scope.clearance()
+                                                && RecordLanguage.identity(ds, f, m))
                                 .isPresent()) {
                     List<String> nouns = nouns(m, ds);
                     if (!nouns.isEmpty()) {

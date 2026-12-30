@@ -69,9 +69,19 @@ public record ParsedRequest(
         }
     }
 
-    public sealed interface Requirement permits Measure, Group, Period, Condition {
+    public sealed interface Requirement
+            permits Measure, Group, Period, Condition, Comparison, Grain, Exclusion, Ratio {
         Span span();
     }
+
+    /** 独立记录操作词的原始位置，避免按候选查询补写操作。 */
+    public record Comparison(Span span, String shift) implements Requirement {}
+
+    public record Grain(Span span, String unit) implements Requirement {}
+
+    public record Exclusion(Span span, Condition target) implements Requirement {}
+
+    public record Ratio(Span span, Measure numerator, Measure denominator) implements Requirement {}
 
     public record Measure(Span span, String key, String caliber) implements Requirement {
         public Measure {

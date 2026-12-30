@@ -1,0 +1,8 @@
+{
+  "binary.pair": [","],
+  "binary.divide": ["/", "÷"],
+  "operator.positive": ["="],
+  "operator.negative": ["!=", "<>"],
+  "group.and": ["、"],
+  "filler.punctuation": ["、", ","]
+}

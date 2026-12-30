@@ -17,6 +17,45 @@ import org.junit.jupiter.api.Test;
 class FieldValueProfilerTest {
 
     @Test
+    void protectionUsesOriginalNameAndExplicitColumnComment() throws Exception {
+        try (var conn =
+                        DriverManager.getConnection(
+                                "jdbc:h2:mem:profile_hints;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE",
+                                "sa",
+                                "");
+                var st = conn.createStatement()) {
+            st.execute(
+                    "CREATE TABLE meta_samples(c1 VARCHAR, district_tel_number VARCHAR, satellite"
+                            + " VARCHAR)");
+            st.execute("INSERT INTO meta_samples VALUES ('a','b','c')");
+            var table =
+                    new TableMeta(
+                            "public",
+                            "meta_samples",
+                            "TABLE",
+                            null,
+                            List.of(
+                                    new TableMeta.Column("c1", "VARCHAR", false, false, "应急联系人电话"),
+                                    new TableMeta.Column(
+                                            "district_tel_number", "VARCHAR", false, false, "备用"),
+                                    new TableMeta.Column(
+                                            "satellite", "VARCHAR", false, false, "轨道")));
+            var profiles =
+                    FieldValueProfiler.profileTable(
+                            conn, "t1", "warehouse", table, Set.of(), Clock.systemUTC());
+            assertThat(profiles)
+                    .extracting(FieldValueProfile::protectedColumn)
+                    .containsExactly(true, true, false);
+            assertThat(profiles.subList(0, 2))
+                    .allMatch(p ->
+                            p.topValues().isEmpty()
+                                    && p.fallbackCodes().isEmpty()
+                                    && p.minValue() == null
+                                    && p.maxValue() == null);
+        }
+    }
+
+    @Test
     void profilesLowCardinalityFallbacksAndNeverSamplesProtectedColumns() throws Exception {
         String url =
                 "jdbc:h2:mem:fieldValueProfilerTest;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";

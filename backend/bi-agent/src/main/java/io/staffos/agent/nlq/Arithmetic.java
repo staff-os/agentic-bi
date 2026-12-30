@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,6 +15,8 @@ import org.jspecify.annotations.Nullable;
  * @param listed the question with the metrics listed instead, which can be answered
  */
 record Arithmetic(String said, String listed) {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     /** Stands for each character of a metric name; not used in text. */
     private static final char NAME = '\uE000';
 
@@ -29,7 +32,8 @@ record Arithmetic(String said, String listed) {
     private static final Pattern BETWEEN =
             Pattern.compile(
                     METRIC
-                            + "\\s*(?:(?<word>除以|比上(?![上个]*[周月年季期次])|乘以|乘上|加上|减去|减掉|扣掉|扣除|扣减)(?=(?<far>"
+                            + LEXICON.expand(
+                                    "\\s*(?:(?<word>除以|比上(?![上个]*[周月年季期次])|{{arithmetic.operator}})(?=(?<far>")
                             + GAP
                             + "{0,6}"
                             + NAME
@@ -40,7 +44,8 @@ record Arithmetic(String said, String listed) {
     /** A follow-up that goes on calculating with the previous answer: 除以订单数呢. */
     private static final Pattern GOES_ON =
             Pattern.compile(
-                    "^\\s*(?:那么?|再|然后)?\\s*(?<op>除以|比上|乘以|乘上|减去|减掉|扣掉|[/／÷×*＊－−\\-])\\s*"
+                    LEXICON.expand(
+                                    "^\\s*(?:那么?|再|然后)?\\s*(?<op>除以|{{arithmetic.compare}}|[/／÷×*＊－−\\-])\\s*")
                             + METRIC
                             + "\\s*(?:呢|是多少|多少)?[？?]?\\s*$");
 

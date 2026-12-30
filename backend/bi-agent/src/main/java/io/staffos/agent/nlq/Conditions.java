@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
@@ -37,9 +38,11 @@ record Conditions(
         Limits.@Nullable Rank rank,
         @Nullable String measure,
         String rest) {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
 
     private static final String EXCLUDE =
-            "(?:除了?|除去|除开|不含|不包括|不包含|不算|(?<!要)不要|(?<!看)不看|(?<!是)不是|(?<!有)没有|排除掉?|剔除掉?|扣除|去掉|去除|非)";
+            LEXICON.expand(
+                    "(?:除了?|{{conditions.exclude}}|(?<!要)不要|(?<!看)不看|(?<!是)不是|(?<!有)没有|排除掉?|剔除掉?|扣除|去掉|去除|非)");
     private static final String AND = "\\s*[、和与及跟]?\\s*";
 
     /**
@@ -103,7 +106,7 @@ record Conditions(
         for (String form :
                 List.of(
                         EXCLUDE + "\\s*" + list + "(?:以外|之外|外)?",
-                        list + "\\s*(?:以外|之外|除外|不算|不计|剔除)")) {
+                        list + LEXICON.expand("\\s*(?:{{conditions.beyond}})"))) {
             Matcher m = Pattern.compile(form, Pattern.CASE_INSENSITIVE).matcher(rest.toString());
             while (m.find()) {
                 String span = m.group(1).toLowerCase(Locale.ROOT);

@@ -58,6 +58,8 @@ public final class DemoWarehouse {
         jdbc.execute(
                 "CREATE TABLE fct_inventory_di (dt DATE, region_code VARCHAR(8), category"
                         + " VARCHAR(16), stock_qty INT)");
+        // 演示仓库在源端声明计件单位，避免给所有使用相同物理列名的业务预设单位。
+        jdbc.execute("COMMENT ON COLUMN fct_inventory_di.stock_qty IS '库存件数（件）'");
         List<Object[]> regions = new ArrayList<>();
         for (String[] p : PROVINCES) {
             regions.add(new Object[] {p[0], p[1], p[2]});

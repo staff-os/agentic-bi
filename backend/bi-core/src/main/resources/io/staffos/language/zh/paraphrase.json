@@ -1,0 +1,6 @@
+{
+  "money.rent": ["租金", "房租"],
+  "money.revenue": ["营业收入", "营收"],
+  "money.closing": ["收盘价格", "收盘价"],
+  "money.sharePrice": ["股票价格", "股价"]
+}

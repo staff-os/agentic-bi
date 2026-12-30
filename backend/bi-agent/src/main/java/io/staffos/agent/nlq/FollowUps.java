@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.agent.nlq.RuleBasedQuestionParser.Mentions;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -15,7 +16,11 @@ import org.jspecify.annotations.Nullable;
 
 /** Combines a follow-up with the previous answer's conditions. */
 final class FollowUps {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern ADD_DIMS = Pattern.compile("(再|同时|也)按");
+    private static final Pattern LIMIT_MEMBERS =
+            Pattern.compile("^(?:请)?(?:只看|仅看|只保留|仅保留|限定为?|筛选出?)");
     private static final Pattern ADD_METRICS = Pattern.compile("(也|同时)再?(看|加)|再加|再看看|再看一下|一起看");
     private static final Pattern MORE_LIMITS = Pattern.compile("(再|也|同时|并且)");
     private static final Pattern TAKE_AWAY = Pattern.compile("去掉|去除|不看|不要");
@@ -140,6 +145,13 @@ final class FollowUps {
             Map<String, List<String>> filters,
             Map<String, List<String>> excluded) {
         Set<String> dims = new LinkedHashSet<>(prev.dimensions());
+        // 显式筛选只缩小取值范围。切换到单个对象、取消分组或要求总量时仍依照原意调整列。
+        boolean filterOnly =
+                LIMIT_MEMBERS.matcher(question.strip()).find()
+                        && !question.matches(LEXICON.expand(".*(?:{{filter.total}}).*"))
+                        && prev.top() == null
+                        && prev.calc() == null
+                        && m.dims().isEmpty();
         m.said()
                 .conditions()
                 .excluded()
@@ -148,7 +160,7 @@ final class FollowUps {
                 .forEach((d, values) -> {
                     filters.put(d, values);
                     excluded.remove(d);
-                    if (!m.groupHint()) {
+                    if (!m.groupHint() && !filterOnly) {
                         dims.remove(d);
                     }
                 });

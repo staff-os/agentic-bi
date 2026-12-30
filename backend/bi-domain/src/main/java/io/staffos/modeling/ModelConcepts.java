@@ -1,87 +1,31 @@
 package io.staffos.modeling;
 
 import io.staffos.datasource.TableMeta;
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /** 只解释列名、注释和既有绑定。指标定义是待确认建议，不推断货币币种、过滤条件或去重口径。 */
 final class ModelConcepts {
-    private static final Map<String, String> NAMES =
-            Map.ofEntries(
-                    Map.entry("dt", "统计日期"),
-                    Map.entry("biz_date", "业务日期"),
-                    Map.entry("order_date", "订单日期"),
-                    Map.entry("order_id", "订单编号"),
-                    Map.entry("customer_id", "客户编号"),
-                    Map.entry("product_id", "商品编号"),
-                    Map.entry("region_code", "地区编码"),
-                    Map.entry("pay_amount", "支付金额"),
-                    Map.entry("order_amount", "订单金额"),
-                    Map.entry("sales_amount", "销售金额"),
-                    Map.entry("refund_amount", "退款金额"),
-                    Map.entry("stock_qty", "库存件数"),
-                    Map.entry("page_view", "浏览量"),
-                    Map.entry("visitor_cnt", "访客数"),
-                    Map.entry("quantity", "数量"),
-                    Map.entry("order_cnt", "订单数"),
-                    Map.entry("channel", "渠道"),
-                    Map.entry("amount", "金额"));
 
-    private static final Map<String, String> PARTS =
-            Map.ofEntries(
-                    Map.entry("online", "线上"),
-                    Map.entry("offline", "线下"),
-                    Map.entry("total", "总"),
-                    Map.entry("paid", "已支付"),
-                    Map.entry("pay", "支付"),
-                    Map.entry("payment", "付款"),
-                    Map.entry("refund", "退款"),
-                    Map.entry("gross", "毛"),
-                    Map.entry("net", "净"),
-                    Map.entry("sale", "销售"),
-                    Map.entry("sales", "销售"),
-                    Map.entry("store", "门店"),
-                    Map.entry("shop", "店铺"),
-                    Map.entry("order", "订单"),
-                    Map.entry("customer", "客户"),
-                    Map.entry("product", "商品"),
-                    Map.entry("region", "地区"),
-                    Map.entry("item", "商品"),
-                    Map.entry("buyer", "买家"),
-                    Map.entry("receiver", "收件人"),
-                    Map.entry("warehouse", "仓库"),
-                    Map.entry("supplier", "供应商"),
-                    Map.entry("click", "点击"),
-                    Map.entry("stock", "库存"),
-                    Map.entry("inventory", "库存"),
-                    Map.entry("price", "单价"),
-                    Map.entry("quantity", "数量"),
-                    Map.entry("qty", "数量"),
-                    Map.entry("cnt", "数"),
-                    Map.entry("count", "数"),
-                    Map.entry("amount", "金额"),
-                    Map.entry("date", "日期"),
-                    Map.entry("time", "时间"),
-                    Map.entry("name", "名称"),
-                    Map.entry("id", "编号"),
-                    Map.entry("code", "编码"),
-                    Map.entry("key", "键"));
+    private static final Vocabulary TERMS = Vocabulary.of("modeling");
+    private static final Vocabulary DISPLAY = Vocabulary.of("modeling", "zh");
 
-    /** 只在所有词素都有明确业务含义时组合名称，未知缩写留给管理员。 */
-    private static String businessName(FieldSpec field) {
+    /** 标识符先解析为语义码，再由产品显示词典命名。未知词素不能只翻译一部分。 */
+    private static String businessName(FieldSpec field, String physical) {
         if (!field.name().equalsIgnoreCase(field.column())) {
             return field.name();
         }
-        String key = lower(field.column());
-        if (NAMES.containsKey(key)) {
-            return NAMES.get(key);
+        String key = IdentifierWords.of(physical).key();
+        String direct = translated("column", key);
+        if (!direct.isEmpty()) {
+            return direct;
         }
         var parts = key.split("_");
         if (parts.length < 2 || parts.length > 5) {
@@ -89,20 +33,25 @@ final class ModelConcepts {
         }
         var translated = new StringBuilder();
         for (String part : parts) {
-            if (!PARTS.containsKey(part)) {
+            String word = translated("part", part);
+            if (word.isEmpty()) {
                 return field.name();
             }
-            translated.append(PARTS.get(part));
+            translated.append(word);
         }
         return translated.toString();
+    }
+
+    private static String translated(String kind, String token) {
+        String concept = TERMS.meaning(kind, token);
+        String key = kind + "." + concept;
+        return DISPLAY.has(key) ? DISPLAY.terms(key).getFirst() : "";
     }
 
     private ModelConcepts() {}
 
     static boolean sensitive(TableMeta.Column column) {
-        return FieldInference.fileSensitivity(column.name().toLowerCase(Locale.ROOT)) >= 2
-                || FieldInference.fileSensitivity(java.util.Objects.toString(column.remarks(), ""))
-                        >= 2;
+        return ColumnEvidence.sensitivity(column) >= 2;
     }
 
     /** 和现有草稿逐列比较。缺失与新增同时发生时只提示可能改名，不能擅自移植旧映射。 */
@@ -153,7 +102,7 @@ final class ModelConcepts {
                 continue;
             }
             boolean secret = protectedField(f, c);
-            String name = secret ? "受保护字段" : businessName(f);
+            String name = secret ? "受保护字段" : businessName(f, c.name());
             boolean translate = !name.equals(f.name());
             String reason = c.remarks() != null ? "列注释" : translate ? "业务字段命名" : "字段与类型";
             if (f.dimension() != null && model.dimension(f.dimension()).isPresent()) {
@@ -192,47 +141,76 @@ final class ModelConcepts {
         return s.toLowerCase(Locale.ROOT);
     }
 
-    static String kind(TableMeta table, List<AutoModeler.BusinessField> fields) {
+    static TableKind kind(TableMeta table, List<AutoModeler.BusinessField> fields) {
         var name = lower(table.name());
         if (historical(name)) {
-            return "历史版本表";
+            return TableKind.HISTORY;
         }
         if (bridge(table)) {
-            return "桥表";
+            return TableKind.BRIDGE;
         }
-        if (name.contains("snapshot")
-                || name.contains("inventory")
-                || fields.stream().anyMatch(f -> f.name().contains("库存"))) {
-            return "快照表";
+        var tokens = IdentifierWords.of(table.name());
+        if (tokens.any(TERMS, "snapshot.table")
+                || fields.stream()
+                        .anyMatch(f ->
+                                TERMS.pattern("snapshot.label").matcher(f.name()).find()
+                                        || StockSnapshot.quantity(f.name()))) {
+            return TableKind.SNAPSHOT;
         }
-        if (name.startsWith("dim_") || name.startsWith("d_") || dictionary(table.remarks())) {
-            return "维表";
+        boolean measured =
+                fields.stream()
+                        .anyMatch(f -> f.role() == SemanticType.MEASURE && !f.protectedField());
+        boolean timed =
+                fields.stream().anyMatch(f -> f.role() == SemanticType.TIME && !f.protectedField());
+        // 同时存在业务日期和度量时，不能只按表名前缀把事实判为维表。
+        if (dictionary(table.remarks())
+                || tokens.prefix(TERMS, "table.dimension") && !(measured && timed)) {
+            return TableKind.REFERENCE;
         }
-        if (fields.stream()
-                .anyMatch(f -> f.role() == SemanticType.MEASURE && !f.protectedField())) {
-            return name.endsWith("_di")
-                            || name.contains("daily")
-                            || FieldNames.summary(table.remarks())
-                    ? "日汇总事实表"
-                    : "明细事实表";
+        if (measured) {
+            return tokens.any(TERMS, "table.summary_word") || FieldNames.summary(table.remarks())
+                    ? TableKind.SUMMARY
+                    : TableKind.DETAIL;
         }
-        return "待确认";
+        return TableKind.UNKNOWN;
     }
 
     private static boolean dictionary(@Nullable String remarks) {
-        return remarks != null && remarks.strip().matches(".*(?:字典|维表|维度表)");
+        return remarks != null
+                && TERMS.terms("table.dictionary").stream().anyMatch(remarks.strip()::endsWith);
     }
 
     static boolean historical(String table) {
-        return lower(table).matches(".*(_hist|_history|_scd[0-9]?|_archive)(_|$).*");
+        return IdentifierWords.of(table).tokens().stream()
+                .anyMatch(word -> TERMS.is("table.history", word) || word.matches("scd[0-9]?"));
     }
 
     static boolean bridge(TableMeta t) {
         String name = lower(t.name());
-        return name.matches(".*(^|_)(bridge|mapping|xref|link|map)(_|$).*")
+        return List.of(name.split("_")).stream().anyMatch(w -> TERMS.is("table.bridge", w))
                 || t.columns().size() >= 2
                         && t.columns().stream()
-                                .allMatch(c -> lower(c.name()).matches(".+_(id|key|code)"));
+                                .allMatch(c ->
+                                        lower(c.name()).matches(".+_" + TERMS.rx("key.column")));
+    }
+
+    /** 表名只是弱证据。资料表有清晰主键和纯描述属性时，允许进一步核对真实的声明外键。 */
+    static boolean referenceShape(TableMeta table) {
+        var text = java.util.Objects.toString(table.remarks(), "").strip();
+        if (!text.matches(".+" + TERMS.rx("table.reference") + TERMS.rx("table.entity") + "?$")
+                || TERMS.pattern("table.exclude").matcher(text).find()
+                || table.columns().stream().noneMatch(TableMeta.Column::primaryKey)) {
+            return false;
+        }
+        var attributes = table.columns().stream().filter(c -> !c.primaryKey()).toList();
+        return !attributes.isEmpty()
+                && attributes.stream()
+                        .allMatch(c ->
+                                !sensitive(c)
+                                        && !lower(c.name())
+                                                .matches(".*_" + TERMS.rx("key.reference"))
+                                        && lower(c.dataType()).matches(".*(?:char|text|string).*")
+                                        && !ColumnComment.of(c.remarks()).name().isBlank());
     }
 
     static String grain(List<AutoModeler.BusinessField> fields, List<String> pk) {
@@ -262,11 +240,9 @@ final class ModelConcepts {
     private static boolean ambiguous(FieldSpec f) {
         // 英文按整词判断，避免 duration 被当成 ratio。
         return List.of(lower(f.column()).split("_")).stream()
-                        .anyMatch(w ->
-                                w.matches(
-                                        "ratio|rate|price|avg|percent|visitor|user|distinct|balance|discount"))
+                        .anyMatch(w -> TERMS.is("table.ambiguous", w))
                 || lower(f.column()).contains("unit_cost")
-                || f.name().matches(".*(均价|平均|比例|比率|单价|人数|用户|访客|去重|余额|百分|折扣).*");
+                || TERMS.pattern("label.ambiguous").matcher(f.name()).find();
     }
 
     static FieldSpec rename(FieldSpec f, String name) {

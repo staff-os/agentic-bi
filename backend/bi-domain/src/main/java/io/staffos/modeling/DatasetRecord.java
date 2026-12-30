@@ -46,6 +46,25 @@ public record DatasetRecord(
         FAILED
     }
 
+    /** 单表和整库入口使用相同的未发布初始状态。 */
+    static DatasetRecord initial(String tenant, String user, DatasetSpec spec, Instant now) {
+        return new DatasetRecord(
+                spec.key(),
+                tenant,
+                spec,
+                null,
+                0,
+                null,
+                null,
+                Status.DRAFT,
+                null,
+                user,
+                now,
+                user,
+                now,
+                0);
+    }
+
     /** The record after a draft save. */
     public DatasetRecord withDraft(DatasetSpec next, String by, Instant at) {
         Status s = published == null ? Status.DRAFT : Status.CHANGED;

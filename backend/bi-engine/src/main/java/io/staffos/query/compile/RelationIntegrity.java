@@ -27,9 +27,13 @@ public final class RelationIntegrity {
     }
 
     public void identity(SemanticModel model, Scope scope, OntologyAsset asset) {
+        identities(model, scope, asset);
+    }
+
+    private long identities(SemanticModel model, Scope scope, OntologyAsset asset) {
         var ds = model.dataset(asset.dataset()).orElseThrow();
         full(model, scope, ds);
-        unique(ds, asset.identityFields(), scope);
+        long total = unique(ds, asset.identityFields(), scope);
         var profile = asset.profile();
         if (profile != null && profile.stateProperty() != null) {
             var property =
@@ -58,6 +62,7 @@ public final class RelationIntegrity {
                 throw refused("STATE_UNKNOWN", "存在未声明的状态");
             }
         }
+        return total;
     }
 
     public void relation(SemanticModel model, Scope scope, RelationBinding binding) {
@@ -65,7 +70,7 @@ public final class RelationIntegrity {
         var target = binding.target();
         full(model, scope, fact);
         full(model, scope, target);
-        identity(model, scope, binding.sourceObject());
+        long total = identities(model, scope, binding.sourceObject());
         identity(model, scope, binding.targetObject());
         var r = Objects.requireNonNull(binding.relation().relation());
         var targetKeys = r.keyPairs().stream().map(OntologyAsset.OntologyKeyPair::to).toList();
@@ -85,30 +90,23 @@ public final class RelationIntegrity {
                 binding.sourceObject().identityFields().stream()
                         .map(k -> fact.baseAlias() + "." + field(fact, k, permissions, scope))
                         .collect(Collectors.joining(", "));
-        String matched =
-                binding.join().alias()
-                        + "."
-                        + field(target, targetKeys.getFirst(), permissions, scope);
-        var invalid =
+        // 只统计恰好命中一次的完整事实身份。外连接的缺失列在部分库会被填成默认值，
+        // 不能用目标列非空来判断命中。先逐组核验，避免一条漏配与另一条重复相互抵消。
+        var covered =
                 new Sql()
                         .add(
-                                "SELECT COUNT(*) FROM (SELECT 1 AS bad FROM "
+                                "SELECT COUNT(*) FROM (SELECT 1 AS valid_key FROM "
                                         + table(fact)
                                         + " "
                                         + fact.baseAlias()
-                                        + " LEFT JOIN "
+                                        + " INNER JOIN "
                                         + table(target)
                                         + " "
                                         + binding.join().alias()
                                         + " ON ")
                         .add(BaseTables.condition(fact, binding.join(), binding.dialect()))
-                        .add(
-                                " GROUP BY "
-                                        + keys
-                                        + " HAVING COUNT("
-                                        + matched
-                                        + ") <> 1) unmatched");
-        if (count(scope, fact, invalid) > 0) {
+                        .add(" GROUP BY " + keys + " HAVING COUNT(*) = 1) matched_once");
+        if (count(scope, fact, covered) != total) {
             throw refused("UNMATCHED_FACT", "存在未匹配或重复匹配的事实，已停止关联");
         }
     }
@@ -123,7 +121,7 @@ public final class RelationIntegrity {
         }
     }
 
-    private void unique(Dataset ds, List<String> fields, Scope scope) {
+    private long unique(Dataset ds, List<String> fields, Scope scope) {
         List<String> cols = fields.stream().map(k -> field(ds, k, permissions, scope)).toList();
         var total = count(scope, ds, new Sql().add("SELECT COUNT(*) FROM " + table(ds)));
         if (total == 0) {
@@ -144,6 +142,7 @@ public final class RelationIntegrity {
         if (count(scope, ds, sql) > 0) {
             throw refused("DUPLICATE_KEY", "身份字段有重复或缺失");
         }
+        return total;
     }
 
     private void periods(Dataset ds, List<String> keys, Dataset.Window window, Scope scope) {
@@ -179,7 +178,9 @@ public final class RelationIntegrity {
         String key =
                 "SELECT "
                         + start
-                        + " AS begins,MAX("
+                        + " AS begins, COUNT(*)"
+                        + over
+                        + " AS previous_rows, MAX("
                         + end
                         + ")"
                         + over
@@ -196,8 +197,8 @@ public final class RelationIntegrity {
                                 .add(
                                         "SELECT COUNT(*) FROM ("
                                                 + key
-                                                + ") history_rows WHERE had_open=1 OR"
-                                                + " last_end>begins"))
+                                                + ") history_rows WHERE previous_rows>0 AND"
+                                                + " (had_open=1 OR last_end>begins)"))
                 > 0) {
             throw refused("INTERVAL_OVERLAP", "同一自然键的历史区间重叠或有多条开放区间");
         }
@@ -208,7 +209,8 @@ public final class RelationIntegrity {
                                 .add(
                                         "SELECT COUNT(*) FROM ("
                                                 + key
-                                                + ") history_rows WHERE last_end<begins"))
+                                                + ") history_rows WHERE previous_rows>0 AND"
+                                                + " last_end<begins"))
                 > 0) {
             throw refused("INTERVAL_GAP", "连续历史中存在空档，请先补齐有效期");
         }

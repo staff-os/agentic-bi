@@ -1,6 +1,7 @@
 package io.staffos.modeling;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -14,6 +15,8 @@ import java.util.Set;
 
 /** 仅清理本轮自动生成的别名。主名称和当前可见的既有绑定优先，候选顺序不参与决策。 */
 final class MetricAliases {
+    private static final Vocabulary TERMS = Vocabulary.of("measures");
+
     private final Set<String> occupied = new HashSet<>();
     private final Map<String, Integer> uses = new HashMap<>();
 
@@ -72,8 +75,10 @@ final class MetricAliases {
                             return !key.isBlank()
                                     && !occupied.contains(key)
                                     && uses.getOrDefault(key, 0) == 1
-                                    && !key.matches("^(?:总|全部|所有|平均|合计).*")
-                                    && !key.matches("(?:记录|明细|数据)(?:数|量|数量)");
+                                    && TERMS.terms("alias.total").stream()
+                                            .noneMatch(key::startsWith)
+                                    && !key.matches(
+                                            TERMS.rx("alias.generic") + TERMS.rx("alias.counter"));
                         })
                         .distinct()
                         .toList();

@@ -1,5 +1,6 @@
 package io.staffos.modeling;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.ValueSpec;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,6 +11,8 @@ import java.util.Set;
 
 /** 状态码的取值和口语说法。文本取值不在建模时采集，提问时由问数按用户权限查找。 */
 final class ValueAliases {
+    private static final Vocabulary LEXICON = Vocabulary.of("naming");
+
     private ValueAliases() {}
 
     /** 状态码的取值：保存原码，名称与口语说法作为别名。 */
@@ -18,7 +21,7 @@ final class ValueAliases {
         String flag = name.startsWith("是否") ? name.substring(2).strip() : "";
         for (var code : codes) {
             Set<String> words = new LinkedHashSet<>();
-            if (!flag.isEmpty() && code.label().matches("是|否|有|无|Y|N")) {
+            if (!flag.isEmpty() && code.label().matches(LEXICON.alternatives("value.binary"))) {
                 boolean yes = code.label().matches("[是有Y]");
                 words.addAll(
                         yes
@@ -32,7 +35,7 @@ final class ValueAliases {
         List<ValueSpec> out = new ArrayList<>();
         for (var code : codes) {
             String label =
-                    flag.isEmpty() || !code.label().matches("是|否|有|无|Y|N")
+                    flag.isEmpty() || !code.label().matches(LEXICON.alternatives("value.binary"))
                             ? code.label()
                             : aliases.get(code.value()).iterator().next();
             out.add(new ValueSpec(code.value(), List.copyOf(aliases.get(code.value())), label));

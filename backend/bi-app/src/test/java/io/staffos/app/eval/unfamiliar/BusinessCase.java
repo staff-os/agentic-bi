@@ -274,16 +274,36 @@ final class BusinessCase implements AutoCloseable {
 
     /** 每一轮都限定在这几份数据内。 */
     Reply ask(List<String> turns, List<String> datasets) {
+        return conversation(turns, datasets).getLast();
+    }
+
+    /** 每轮独立读出实际事件和完整结果，避免把前一轮或最后一轮的答案算到其他轮。 */
+    List<Reply> conversation(List<String> turns, List<String> datasets) {
         String id = agent.createSession(scope, "盲测").id();
-        long seen = 0;
-        for (int i = 0; i < turns.size(); i++) {
-            if (i == turns.size() - 1) {
-                seen = events.after(id, 0).stream().mapToLong(SessionEvent::seq).max().orElse(0);
+        List<Reply> observed = new ArrayList<>();
+        try {
+            long seen = 0;
+            for (String turn : turns) {
+                agent.ask(id, turn, scope, new AgentService.Ask(false, null, datasets));
+                var batch = events.after(id, seen);
+                for (var event : batch) {
+                    if (event.seq() != ++seen) {
+                        throw new IllegalStateException("会话事件不连续");
+                    }
+                }
+                observed.add(readReply(batch));
             }
-            agent.ask(id, turns.get(i), scope, new AgentService.Ask(false, null, datasets));
+            return List.copyOf(observed);
+        } finally {
+            agent.deleteSession(id, scope);
         }
-        var replies =
-                events.after(id, seen).stream().filter(e -> REPLIES.contains(e.type())).toList();
+    }
+
+    private Reply readReply(List<SessionEvent> batch) {
+        var replies = batch.stream().filter(e -> REPLIES.contains(e.type())).toList();
+        if (replies.stream().filter(e -> "answer".equals(e.type())).count() > 1) {
+            throw new IllegalStateException("同一轮重复出数");
+        }
         var last =
                 replies.stream()
                         .filter(e -> "answer".equals(e.type()))

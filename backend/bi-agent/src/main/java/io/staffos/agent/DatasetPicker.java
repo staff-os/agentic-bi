@@ -10,6 +10,7 @@ import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.nlq.Unclear;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.SemanticModel;
@@ -33,6 +34,8 @@ import org.jspecify.annotations.Nullable;
  * <p>把每份数据单独当作限定范围，用同一套规则解析，再按提问人的权限试编译，不取数。全目录里认出的每个词，在选中的数据里也要认得，否则就是漏掉了条件。
  */
 public final class DatasetPicker {
+    private static final Vocabulary LEXICON = Vocabulary.of("dialogue");
+
     /** 解析预算和界面可显示的数量相互独立。未完成所有候选的核对时不自动选用。 */
     private static final int MAX_SOURCES = 18;
 
@@ -43,8 +46,7 @@ public final class DatasetPicker {
     private static final int LONGEST = 8;
 
     /** 只说明这是一份数据，不能用来区分是哪一份。 */
-    private static final Pattern GENERIC =
-            Pattern.compile("记录|登记|明细|数据|信息|资料|情况|统计|报表|汇总|列表|清单|管理|合计|总数|金额|数量|名称|日期|时间|编号|类型");
+    private static final Pattern GENERIC = Pattern.compile(LEXICON.alternatives("data.storage"));
 
     private static final Pattern COUNTED =
             Pattern.compile("\\s*的?\\s*(?:笔数|单数|条数|个数|总数|数量?|有?多少|有?几|[?？]|$)");
@@ -407,6 +409,11 @@ public final class DatasetPicker {
             Scope scope,
             Turn turn,
             boolean allowLocal) {
+        if (outcome instanceof ParseOutcome.Understood read
+                && ("multilingual".equals(read.source()) || "conditional".equals(read.source()))) {
+            return OutputRequirements.check(
+                    message, confirmGrain(message, read), limited, queries.today());
+        }
         if (allowLocal && outcome instanceof ParseOutcome.Understood original) {
             var rebound = localList(message, original, limited, scope, turn);
             if (rebound != null) {

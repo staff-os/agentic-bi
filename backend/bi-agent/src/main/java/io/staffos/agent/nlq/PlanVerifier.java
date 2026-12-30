@@ -50,10 +50,10 @@ public final class PlanVerifier {
         if (candidate.having() != null) {
             differences.add(Difference.HAVING);
         }
-        if (!candidate.derived().isEmpty()) {
+        if (!expected.derived().equals(candidate.derived())) {
             differences.add(Difference.CALCULATION);
         }
-        if (!candidate.orderBy().isEmpty()) {
+        if (!expected.orderBy().equals(candidate.orderBy())) {
             differences.add(Difference.ORDER);
         }
         if (candidate.limit() != null) {

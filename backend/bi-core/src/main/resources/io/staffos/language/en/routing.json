@@ -1,0 +1,9 @@
+{
+  "policy.conversation": ["what", "which", "how", "why", "where", "when", "can", "could", "would", "please", "explain", "define", "meaning", "help", "show", "find", "list", "available", "hello", "thanks", "tell", "give", "describe", "definition"],
+  "policy.action": ["calculate", "compare", "fetch", "look up", "generate", "report", "run", "pull", "query", "analysis", "by", "last", "previous"],
+  "policy.discovery": ["available", "which", "what", "list", "show", "find"],
+  "policy.join": ["and then", "then", "and", "also"],
+  "policy.fetch": ["show", "fetch", "run", "pull", "give", "calculate", "query", "report", "list"],
+  "intent.response": ["hi", "hello", "hey", "thanks", "ok"],
+  "policy.topic": ["data", "sql", "queries", "query", "numbers", "execution", "fetch"]
+}

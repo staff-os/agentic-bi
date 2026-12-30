@@ -37,6 +37,49 @@ class CatalogRequestTest {
     }
 
     @Test
+    void filtersRawValuesBeforeSummingADifferentMeasure() {
+        for (var condition : List.of("支付金额为空", "支付金额不为空", "支付金额为0", "单笔支付金额超过20元", "单笔支付金额至少20元")) {
+            String text = "昨天" + condition + "的包装成本合计";
+            var answer = read(text);
+            assertThat(answer).as(condition).isNotNull();
+            var q = answer.query();
+            assertThat(q.metrics()).extracting(m -> m.metric()).containsExactly("charge");
+            assertThat(q.filters().field()).isEqualTo("pay_amount");
+            assertThat(q.having()).isNull();
+            assertThat(QueryRequirements.problem(text, q, MODEL)).as(condition).isNull();
+            F.queries.execute(q, USER);
+        }
+        assertThat(read("上周支付金额为空的包装成本合计").query().filters())
+                .isEqualTo(FilterNode.leaf("pay_amount", "is_null", true));
+        assertThat(read("上周支付金额不为空的包装成本合计").query().filters())
+                .isEqualTo(FilterNode.leaf("pay_amount", "is_null", false));
+        assertThat(QueryRequirements.problem("昨天支付金额为空的包装成本合计", read("昨天包装成本合计").query(), MODEL))
+                .isNotNull();
+        assertThat(read("昨天单笔支付金额至少20公斤的包装成本合计")).isNull();
+        assertThat(read("昨天单笔不存在字段超过1元的包装成本合计")).isNull();
+    }
+
+    @Test
+    void keepsCompoundUnitsAndMemberScopedZeroSeparate() {
+        var text = "上周各渠道的涂料用量，合计超过125千克的有哪些";
+        var result = F.rules.parse(text, MODEL, USER);
+        assertThat(result).isInstanceOf(ParseOutcome.Understood.class);
+        var q = ((ParseOutcome.Understood) result).query();
+        assertThat(q.having().value().toString()).isEqualTo("125");
+        var scoped = read("上月搜索中支付金额是零的包装成本合计").query();
+        assertThat(scoped.filters().and()).hasSize(2);
+        assertThat(scoped.filters().leaves())
+                .extracting(FilterNode::field)
+                .containsExactlyInAnyOrder("channel", "pay_amount");
+        assertThat(scoped.metrics()).hasSize(1);
+        assertThat(QueryRequirements.problem("上月搜索中支付金额是零的包装成本合计", scoped, MODEL)).isNull();
+        assertThat(
+                        QueryRequirements.problem(
+                                "上月搜索中支付金额是零的包装成本合计", read("上月搜索的包装成本合计").query(), MODEL))
+                .isNotNull();
+    }
+
+    @Test
     void allocatesOnlyWithAnApprovedObjectKey() {
         for (var text : List.of("上周包装成本合计除以独立渠道数", "上周每个独立渠道平摊多少包装成本")) {
             var answer = read(text);

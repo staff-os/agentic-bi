@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.TimeSpec;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Recognizes Chinese time phrases: ranges, trend grains and comparisons. */
 final class TimePhrases {
+    private static final Vocabulary LEXICON = Vocabulary.of("routing");
+
     /**
      * A recognized range: a relative name, days, or neither when the words name a time that cannot be
      * queried.
@@ -93,13 +96,14 @@ final class TimePhrases {
                             + REFERENCE
                             + "(?=相?比|对比|比较|相较)");
 
-    private static final String AGAINST = "(?:[比较]于?|超过|超出|高于|低于|大于|小于|多于|少于|不到|[vV][sS])\\s*";
+    private static final String AGAINST =
+            LEXICON.expand("(?:[比较]于?|{{time.comparator}}|[vV][sS])\\s*");
 
     private static final Pattern NAMED_SHIFT = Pattern.compile("(?<![每各按])([日周月])环比");
     private static final Map<String, String> SHIFTS = Map.of("日", "dod", "周", "wow", "月", "mom");
 
     private static final String CHANGED =
-            "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加|翻倍|翻番)了(?:吗|没有?))";
+            LEXICON.expand("(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:{{time.direction}})了(?:吗|没有?))");
 
     /** 截止日由提问指定，不能假定数据源一定晚一天更新。 */
     private static final Pattern SO_FAR = Pattern.compile("截[至止]到?(?:昨[天日]|今[天日])");
@@ -375,7 +379,7 @@ final class TimePhrases {
             String name = hit.matchedText();
             if (hit.kind() == io.staffos.semantic.service.SemanticSearch.Kind.DIMENSION
                     && name.length() > 1
-                    && name.matches("^(?:天|日|月|周|星期|季度|年).+")) {
+                    && name.matches(LEXICON.expand("^(?:{{time.unit}}).+"))) {
                 masked = masked.replace(name, " ".repeat(name.length()));
             }
         }
@@ -383,7 +387,7 @@ final class TimePhrases {
     }
 
     static @Nullable String grain(String q, @Nullable Range range) {
-        if (q.matches(".*(每天|各天|按天|按日|每日|日趋势|逐日|哪一?天|哪几天).*")) {
+        if (q.matches(LEXICON.expand(".*({{time.grain}}|哪一?天|哪几天).*"))) {
             return "day";
         }
         if (q.matches(".*([每各]个?周|[每各]个?星期|按周|周趋势|逐周|哪一?周|哪几周).*")) {

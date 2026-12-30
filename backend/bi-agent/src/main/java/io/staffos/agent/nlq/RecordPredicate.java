@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.semantic.model.Metric;
 import java.math.BigDecimal;
@@ -10,10 +11,11 @@ import org.jspecify.annotations.Nullable;
 
 /** 先识别明确的计数对象，再把行门槛绑定到原列。闭区间、开区间和布尔连接分别保留。 */
 record RecordPredicate(CatalogRequest request) {
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
     private static final String N = "(-?[0-9]{1,12}(?:\\.[0-9]{1,6})?)";
     private static final String U = "([\\p{IsHan}a-zA-Z%]{0,7}?)";
-    private static final String OP =
-            "(大于等于|小于等于|不高于|不低于|不超过|至少|不少于|至多|高于|多于|超过|大于|不到|少于|低于|小于|等于|正好为|为|<=|>=|=|>|<)";
+    private static final String OP = LEXICON.expand("({{row.compare}}|<=|>=|=|>|<)");
     private static final Pattern BETWEEN =
             Pattern.compile(
                     "^(.{1,32}?)(?:介于|处于|在|为)" + N + U + "(?:至|到|和|与|~|～)" + N + U + "(?:之间)?$");
@@ -23,8 +25,67 @@ record RecordPredicate(CatalogRequest request) {
     private static final Pattern EDGE =
             Pattern.compile(
                     "[，,]?(?:包含?(?:这)?两(?:端|个端点|个金额)|含两(?:端|个端点)|含首尾|两(?:端|个端点)(?:都算|均包含)|包括端点|包含上下限)$");
-    private static final Pattern SEGMENT = Pattern.compile("(?:并且|而且|同时|但|且|并)");
+    private static final Pattern SEGMENT = Pattern.compile(LEXICON.expand("(?:{{row.joiner}})"));
     private static final Pattern LOGICAL = Pattern.compile("^(.+?)(或者|或|且|并且)(.+)$");
+
+    /** 先筛原始记录再求另一列的总量。数值大小须明确作用于单行，不能把汇总门槛下推。 */
+    ParseOutcome.@Nullable Understood total(String body) {
+        int split = body.lastIndexOf('的');
+        if (split < 2 || split == body.length() - 1) {
+            return null;
+        }
+        String output = body.substring(split + 1).strip();
+        if (!output.matches(LEXICON.expand(".*(?:{{row.sum}}).*"))) {
+            return null;
+        }
+        String before = body.substring(0, split);
+        var metric = request.measure(output.replaceFirst("(?:共有|总共有|一共有)(?=多少|几)", ""));
+        if (metric == null || !request.additive(metric) || !request.source().plainSum(metric)) {
+            return null;
+        }
+        var condition = single(before);
+        if (condition == null) {
+            condition = scoped(before);
+        }
+        return condition == null
+                ? null
+                : request.answer(metric, condition, List.of(), null, null, null);
+    }
+
+    private @Nullable FilterNode single(String before) {
+        String term = before.replaceFirst(LEXICON.expand("^(?:{{row.record}})(?:记录)?"), "").strip();
+        if (term.equals(before.strip()) && SpokenObservation.condition(term) == null) {
+            return null;
+        }
+        var condition = parse(term);
+        if (condition == null || !condition.isLeaf()) {
+            return null;
+        }
+        return condition;
+    }
+
+    /** 明确范围词与原列条件必须分别命中。成员名包含方位词时尝试每个切分，不能自行选择。 */
+    private @Nullable FilterNode scoped(String before) {
+        var separator = Pattern.compile(LEXICON.alternatives("row.within")).matcher(before);
+        FilterNode found = null;
+        while (separator.find()) {
+            if (separator.start() == 0) {
+                continue;
+            }
+            var row = single(before.substring(separator.end()));
+            if (row == null) {
+                continue;
+            }
+            var member = request.selection(before.substring(0, separator.start()));
+            if (member != null) {
+                if (found != null) {
+                    return null;
+                }
+                found = FilterNode.and(List.of(member, row));
+            }
+        }
+        return found;
+    }
 
     ParseOutcome.@Nullable Understood read(String text, Metric count) {
         var source = request.source();
@@ -204,13 +265,7 @@ record RecordPredicate(CatalogRequest request) {
     }
 
     static String operator(String op) {
-        return switch (op) {
-            case "大于", "高于", "多于", "超过", ">" -> "gt";
-            case "至少", "不低于", "不少于", "大于等于", ">=" -> "gte";
-            case "不到", "少于", "小于", "低于", "<" -> "lt";
-            case "不高于", "不超过", "至多", "小于等于", "<=" -> "lte";
-            default -> "eq";
-        };
+        return NumericComparison.required(op);
     }
 
     private @Nullable SpokenField field(String name, String unit) {

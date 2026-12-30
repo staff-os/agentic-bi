@@ -1,0 +1,39 @@
+{
+  "reserved.key": ["id", "key", "uuid", "hash", "sql", "raw", "tmp"],
+  "unsafe.identifier": [
+    "pwd",
+    "token",
+    "secret",
+    "key",
+    "uuid",
+    "hash",
+    "pass",
+    "email",
+    "addr",
+    "mobile",
+    "avatar",
+    "internal",
+    "private",
+    "deleted",
+    "flag"
+  ],
+  "technical": [
+    "val",
+    "idx",
+    "ref",
+    "attr",
+    "obj",
+    "col",
+    "fk",
+    "pk",
+    "cnt",
+    "dim",
+    "fact",
+    "src",
+    "sys",
+    "biz",
+    "tbl",
+    "misc",
+    "var"
+  ]
+}

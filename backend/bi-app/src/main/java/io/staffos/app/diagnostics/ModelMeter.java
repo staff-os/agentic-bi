@@ -30,6 +30,7 @@ public final class ModelMeter {
         ANALYSIS,
         CLASSIFY,
         TABLE,
+        MODELING,
         EMBEDDING,
         TEST
     }

@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
@@ -10,10 +11,13 @@ import org.jspecify.annotations.Nullable;
 
 /** 以日期、句法连接词和准确的目录词作为边界。值域查到一个子串并不能证明用户说的是这个成员。 */
 final class RequestedMember {
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
     private static final String NUMBER = "[0-9一二两三四五六七八九十]{1,4}";
     private static final Pattern PREFIX =
             Pattern.compile(
-                    "^(?:请问|请|帮我|帮忙|给我|查询|查一?下|查看|计算|统计|限定|列出|显示|展示|列示|找出|找一下|由于|因为|因|(?:仅仅?|只|单)(?:统计|计算|限定|保留|留下|取|查|列|看|算|留|要|显示)|(?:改|换)(?:查|看|为|成|至|到|用)|筛选|来自|属于|包括|不包括|不含|包含|排除|除了?|剔除|去掉|不看|不是|非|汇总|看看|查|看|求|在|由|的|把|为|是|对|按|以及|或者|并且|同时|和|及|跟|与|或|且|给|换成|改成|改为|换为|换到|增加|再加上|再加|其他|其中|所有|全部|各个?|每个?|上周末|(?:上上?|这|本|下)个?(?:周|月份?|季度|年)|昨天|昨日|今天|当前|今年|去年|近"
+                    LEXICON.expand(
+                                    "^(?:{{value.polite}}|查一?下|{{value.command}}|(?:仅仅?|只|单)(?:{{value.action}})|(?:改|换)(?:{{value.link}})|{{value.operator}}|除了?|{{value.prefix}}|各个?|每个?|上周末|(?:上上?|这|本|下)个?(?:周|月份?|季度|年)|{{value.temporal}}")
                             + NUMBER
                             + "天|(?:过去|最近)"
                             + NUMBER
@@ -22,8 +26,7 @@ final class RequestedMember {
                             + "(?:月份?|[年日号])|月份|[，,；;：:。、!?？！=《（(])");
     private static final Pattern WORD = Pattern.compile("[\\p{IsHan}a-zA-Z0-9_\\-]{1,24}$");
     private static final Pattern JOIN =
-            Pattern.compile(
-                    "(?:或者|以及|并且|当中|其中|之中|里面|之内|的|在|与|和|且|或|来自|属于|及|等于|是|为|按|从|，|,|、|；|;|：|:|=)$");
+            Pattern.compile(LEXICON.expand("(?:{{value.join}}|，|,|、|；|;|：|:|=)$"));
 
     private RequestedMember() {}
 
@@ -79,8 +82,7 @@ final class RequestedMember {
         if (rest.isEmpty()
                 || measured(rest, query, model)
                 || rest.length() > 10
-                || rest.matches(
-                        ".*(?:上旬|中旬|下旬|前|最后|第|大于|小于|超过|不超过|不多于|至少|至多|高于|低于|不低于|不高于|趋势|平均|汇总|合计|分组|分别|拆分|每天|周末|工作日|其中|除了|其他|其余|对此|只要|相同|只保留|从|合并|合起来|加上|扣除|筛掉|剔除|合计|明细|排名|占|比|[0-9]天).*")) {
+                || rest.matches(LEXICON.expand(".*(?:{{value.period}}|[0-9]天).*"))) {
             return null;
         }
         String full = rest + member;
@@ -100,7 +102,7 @@ final class RequestedMember {
             if (!unit.isBlank() && prefix.matches(".*(?:几|多少)" + Pattern.quote(unit))) {
                 return true;
             }
-            String action = m.name().replaceFirst("(?:费用|成本|开销|金额|次数|数量|用量|支出|费)$", "");
+            String action = m.name().replaceFirst(LEXICON.expand("(?:{{value.measure}})$"), "");
             if (action.length() >= 2 && prefix.equals(action) && !action.equals(m.name())) {
                 return true;
             }
@@ -157,7 +159,7 @@ final class RequestedMember {
                 var v = f.value();
                 if (v instanceof String value) {
                     String subject =
-                            d.name().replaceFirst("(?:等级|级别|类别|名称|类型|归属|状态|分类|编号|代码)$", "");
+                            d.name().replaceFirst(LEXICON.expand("(?:{{value.dimension}})$"), "");
                     if (subject.length() >= 2 && !subject.equals(d.name())) {
                         words.add(value + subject);
                         words.add(d.text(value) + subject);

@@ -11,6 +11,7 @@ import io.staffos.agent.memory.AnswerFeedbackStore;
 import io.staffos.agent.memory.SavedQuestionStore;
 import io.staffos.agent.nlq.ContextRecallBridge;
 import io.staffos.agent.nlq.LlmQuestionParser;
+import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.SemanticQueryContextPacker;
@@ -54,6 +55,11 @@ import org.springframework.context.annotation.Configuration;
 /** Skills, tools, the agent and the evolution center. */
 @Configuration
 public class AgentConfig {
+    private final io.staffos.app.intelligence.QueryPilots pilots;
+
+    public AgentConfig(io.staffos.app.intelligence.QueryPilots pilots) {
+        this.pilots = pilots;
+    }
 
     @Bean
     BuiltinTools builtinTools() {
@@ -105,14 +111,41 @@ public class AgentConfig {
             ObjectProvider<ChatClient.Builder> chat,
             QueryService queries,
             ModelCatalog models,
-            SemanticRepository semantics,
             io.staffos.app.intelligence.Discovery discovery,
             io.staffos.app.intelligence.OntologyEnrichmentService enrichment,
             SemanticQueryContextPacker contextPacker,
+            @org.springframework.beans.factory.annotation.Value("${BI_LLM_EXAMPLE_TENANTS:}")
+                    String exampleTenants,
             @org.springframework.beans.factory.annotation.Value("${BI_LLM_QWEN3_FAST:false}")
                     boolean fastQwen) {
         ContextRecallBridge recallBridge =
                 new ContextRecallBridge() {
+                    @Override
+                    public List<String> multilingual(
+                            io.staffos.semantic.model.SemanticModel model,
+                            io.staffos.common.Scope scope,
+                            String text) {
+                        if (pilots.current(scope.tenant()).language()
+                                != io.staffos.agent.nlq.MultilingualQueries.Mode.ACTIVE) {
+                            return List.of();
+                        }
+                        return io.staffos.agent.nlq.MultilingualQueries.recall(text, model, scope);
+                    }
+
+                    @Override
+                    public boolean allowsExample(
+                            io.staffos.semantic.model.SemanticModel model,
+                            io.staffos.common.Scope scope,
+                            io.staffos.query.protocol.SemanticQuery query) {
+                        if (java.util.Arrays.stream(exampleTenants.split(","))
+                                .map(String::strip)
+                                .noneMatch(scope.tenant()::equals)) {
+                            return false;
+                        }
+                        queries.compile(query, model, scope);
+                        return true;
+                    }
+
                     @Override
                     public List<String> recommendMetrics(
                             io.staffos.semantic.model.SemanticModel model,
@@ -123,9 +156,10 @@ public class AgentConfig {
 
                     @Override
                     public java.util.Map<String, String> fallbackNotes(
-                            String tenant, java.util.Set<String> dimensionKeys) {
-                        return enrichment.fallbackNotesForDimensions(
-                                tenant, semantics.forTenant(tenant), dimensionKeys);
+                            io.staffos.semantic.model.SemanticModel model,
+                            io.staffos.common.Scope scope,
+                            java.util.Set<String> dimensionKeys) {
+                        return enrichment.fallbackNotesForDimensions(model, scope, dimensionKeys);
                     }
                 };
         return new RoutedParser(
@@ -283,8 +317,33 @@ public class AgentConfig {
                         sessions,
                         clock);
         service.reviewing(attribution.mode(), attribution.observer());
+        service.multilingual(tenant -> pilots.current(tenant).language());
         service.useAttributionGraph(attribution.graph());
         return service;
+    }
+
+    @Bean
+    QuestionCheck questionCheck(
+            AgentService service,
+            io.micrometer.core.instrument.MeterRegistry meters,
+            @org.springframework.beans.factory.annotation.Value("${BI_QUERY_CHECK:SHADOW}")
+                    QuestionCheck.Mode mode) {
+        var check =
+                new QuestionCheck(
+                        mode,
+                        result ->
+                                meters.counter(
+                                                "bi.question.check",
+                                                "mode",
+                                                mode.name(),
+                                                "result",
+                                                result.name())
+                                        .increment());
+        service.languageObserver((lang, result) ->
+                meters.counter("bi.question.multilingual", "mode", lang, "result", result)
+                        .increment());
+        service.queryChecks(mode, check.observer());
+        return check;
     }
 
     @Bean

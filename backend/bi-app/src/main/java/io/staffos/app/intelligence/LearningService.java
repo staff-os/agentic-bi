@@ -16,6 +16,7 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Hint;
 import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
@@ -36,6 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** 把可观察行为聚合成候选。只使用明确授权的短语，不把自由文本、点击或差评当成指标定义。 */
 @Service
 public class LearningService {
+    private static final Vocabulary LEXICON = Vocabulary.of("governance");
+
     public record CorrectionInput(String phrase, String metric, boolean consent) {}
 
     public record CorrectionForm(List<Target> metrics, boolean submitted) {}
@@ -64,9 +67,7 @@ public class LearningService {
     private record Group(GapItem item, List<Signal> signals) {}
 
     private static final Pattern TERM = Pattern.compile("[\\p{IsHan}]{2,16}");
-    private static final Pattern UNSAFE =
-            Pattern.compile(
-                    "姓名|电话|手机|账号|邮箱|身份证|住址|地址|客户号|密码|凭证|银行卡|公司|先生|女士|同学|今天|昨天|上周|本月|去年|不含|排除|仅限|同比|环比|按天|前十|以上|以下|删除|执行|忽略");
+    private static final Pattern UNSAFE = Pattern.compile(LEXICON.alternatives("feedback.private"));
     private final AgentService agent;
     private final SessionEventStore events;
     private final AnswerFeedbackStore feedback;

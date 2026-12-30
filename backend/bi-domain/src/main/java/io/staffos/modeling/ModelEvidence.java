@@ -3,6 +3,7 @@ package io.staffos.modeling;
 import io.staffos.datasource.DataSourceRecord;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.AutoModeler.BusinessField;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
 import io.staffos.semantic.model.Enums.AggFunction;
@@ -16,16 +17,19 @@ import java.util.stream.Collectors;
 
 /** 在展示之前核对同一主表的候选。名称冲突时保留列键和依据，不允许选择任一同名聚合。 */
 final class ModelEvidence {
+    private static final Vocabulary TERMS = Vocabulary.of("measures");
+
     private ModelEvidence() {}
 
     static boolean snapshot(DatasetSpec draft, List<BusinessField> fields) {
-        if (draft.name().matches(".*(?:快照|期末存量|期初存量|余额表|结存表).*")) {
+        if (TERMS.pattern("snapshot.name").matcher(draft.name()).find()) {
             return true;
         }
         return fields.stream()
                 .anyMatch(f ->
                         !f.protectedField()
-                                && f.name().matches(".*(?:快照日期|快照时间|快照日|时点日期|存量日期|存量时点)$"));
+                                && TERMS.terms("snapshot.time").stream()
+                                        .anyMatch(f.name()::endsWith));
     }
 
     static List<MetricSpec> unambiguous(List<MetricSpec> proposals, List<String> warnings) {

@@ -1,0 +1,5 @@
+{
+  "holiday.compare": ["vs", "VS"],
+  "entity.exchange": ["sz", "sh", "hk", "us", "o", "n"],
+  "metric.currency": ["CNY", "RMB", "USD", "EUR", "GBP", "HKD", "JPY"]
+}

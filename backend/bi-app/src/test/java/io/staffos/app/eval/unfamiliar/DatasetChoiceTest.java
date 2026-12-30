@@ -184,6 +184,21 @@ class DatasetChoiceTest {
                                 considered.stream().filter(Outcome::recalled).count(),
                                 picked,
                                 considered.stream().filter(Outcome::right).count()));
+        long incomplete =
+                considered.stream()
+                        .filter(o -> o.decision().status() == DatasetPicker.Status.INCOMPLETE)
+                        .count();
+        long mismatches =
+                all.stream()
+                        .filter(o -> o.reply().answered() && !o.labelled().ask())
+                        .filter(o ->
+                                !BindingAudit.sameSources(
+                                        o.labelled().datasets(),
+                                        o.reply().result().lineage().datasets()))
+                        .count();
+        text.append(
+                "- 未介入 %d，候选未核完 %d，实际血缘与预期来源不符 %d\n\n"
+                        .formatted(all.size() - considered.size(), incomplete, mismatches));
         text.append("| 题 | 结果 | 问题 | 应选 | 回复 |\n|---|---|---|---|---|\n");
         for (var o : all) {
             if (o.verdict() != Verdict.CORRECT) {

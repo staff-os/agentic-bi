@@ -1,0 +1,6 @@
+{
+  "literal": ["a+b", "(foo|bar)", "a", "a b", "x\\Ey"],
+  "label.short": ["Résumé"],
+  "ambiguous.x": ["top"],
+  "ambiguous.y": ["ＴＯＰ"]
+}

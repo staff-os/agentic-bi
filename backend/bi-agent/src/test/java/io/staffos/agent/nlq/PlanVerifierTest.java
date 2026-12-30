@@ -60,6 +60,23 @@ class PlanVerifierTest {
     }
 
     @Test
+    void independentlyReadsOperationsAndProtectsNumeratorOrder() {
+        var excluded = bound("上月排除华东的成交额");
+        assertThat(excluded.reference().filters()).isEqualTo(FilterNode.leaf("area", "ne", "华东"));
+        assertThat(PlanVerifier.check(excluded, bound("上月华东成交额").reference()))
+                .containsExactly(Difference.FILTER);
+        var trend = bound("上月按天看成交额同比");
+        assertThat(trend.reference().time().grain()).isEqualTo("day");
+        assertThat(trend.reference().time().compare()).containsExactly("yoy");
+        var ratio = bound("上月成交额除以订单数");
+        assertThat(ratio.reference().derived().getFirst().expr())
+                .isEqualTo("ratio(gmv, order_cnt)");
+        assertThat(PlanVerifier.check(ratio, bound("上月订单数除以成交额").reference()))
+                .containsExactlyInAnyOrder(Difference.MEASURE, Difference.CALCULATION);
+        assertThat(BoundRequest.bind(read("上月成交额除以订单数再翻倍", MODEL))).isEmpty();
+    }
+
+    @Test
     void englishAndChineseKeepTheSameRequirements() {
         var english = bound("GMV by region last month");
         var expected =

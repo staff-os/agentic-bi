@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -16,10 +17,13 @@ import java.util.regex.Pattern;
 
 /** 「广东客户的运费」里的客户说明的是筛选对象，不是要按客户拆开。只处理由「客户名称」得来的说法「客户」。 */
 final class ObjectNouns {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     /** 出现这些说法时确实要分组或挑选。 */
     private static final Pattern LISTS =
             Pattern.compile(
-                    "各|每|按|分别|哪|谁|不同|排名|排行|分布|所有|最[高低多少大小好差]|前\\s*[0-9一二两三四五六七八九十]|[Tt][Oo][Pp]");
+                    LEXICON.expand(
+                            "{{object.question}}|最[高低多少大小好差]|前\\s*[0-9一二两三四五六七八九十]|[Tt][Oo][Pp]"));
 
     /** 「东院区」「新客户」：分组名称前面还有一个没有解释的字。各、每、按一类引导分组的字除外。 */
     private static final Pattern QUALIFIER =

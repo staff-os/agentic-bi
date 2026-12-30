@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Hint.Measure;
 import io.staffos.semantic.model.Hint.Topic;
 import java.util.EnumSet;
@@ -12,31 +13,33 @@ import org.jspecify.annotations.Nullable;
 
 /** 组合中文动作、对象和量纲。只接收连续且能完整解释的业务片段。 这里不认识具体指标，解析结果还须与当前租户授权的映射相交。 */
 record BusinessIntent(Topic topic, Set<Measure> measures, String span) {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private enum Part {
-        UNSUPPORTED("复购|未售罄|净额|补贴|手续费|成本|利润|运费|运货费|货值|余额|资金|几人|多少人|人数|多少次|次数|客单价"),
-        FAILED_TRADE("未付款|未支付|未成交|没成交|取消|撤销|没成|交易失败|付款失败|拒付"),
-        VISIT("访问者|来访者|访客|来访|访问|进店|浏览|到访"),
-        REFUND("退单|退还|退回|退给|返还|返给|退了|退掉|退到|退的|退多少|还给"),
-        STOCK("余下|剩下|剩余|剩|余|积压|压着|压了|没卖掉|没卖出|没售出|未卖出|未售出"),
-        DEPOT("仓库|库房|仓内|库内|库里|仓里|在库"),
-        DEAL("做成|做了|做"),
-        TRADE("卖出|卖掉|售出|卖|成交|交易|生意|成了|出单|出了|下单|下了单|购买|下了|买单"),
-        PAY("付了钱|付过钱|付款|付钱|支付|付费|买了|付了"),
-        MONEY("金额|款项|款额|价款|总额|钱数|多少元|多少钱|多少款|几元|钱|元"),
-        ORDERS("笔数|单数|多少张单|几张单|多少单|几单|多少笔|几笔"),
-        ITEMS("件数|多少件|几件|多少货|多少个商品|多少个货品"),
-        RATE("百分比|几成|比例|比率|转化|率"),
-        COUNT("数量|几个|多少位|多少名"),
-        SCALE("规模|多少"),
-        GOODS("商品|货品|货物|货|产品"),
-        PERSON("消费者|顾客|买家|用户|客户|人"),
-        SHOP("店铺|商店"),
-        LINK("总共|一共|还在|还有|还|有|着|了|的|给|里|中|后|又|总|占|在|过");
+        UNSUPPORTED("specific"),
+        FAILED_TRADE("cancel"),
+        VISIT("visitor"),
+        REFUND("refund"),
+        STOCK("balance"),
+        DEPOT("warehouse"),
+        DEAL("deal"),
+        TRADE("sale"),
+        PAY("pay"),
+        MONEY("amount"),
+        ORDERS("count"),
+        ITEMS("stock"),
+        RATE("ratio"),
+        COUNT("quantity"),
+        SCALE("scale"),
+        GOODS("goods"),
+        PERSON("client"),
+        SHOP("shop"),
+        LINK("filler");
 
-        private final String expression;
+        private final String key;
 
-        Part(String expression) {
-            this.expression = expression;
+        Part(String key) {
+            this.key = key;
         }
     }
 
@@ -45,9 +48,10 @@ record BusinessIntent(Topic topic, Set<Measure> measures, String span) {
     private static final Pattern TERMS =
             Pattern.compile(
                     Stream.of(PARTS)
-                            .map(p -> "(" + p.expression + ")")
+                            .map(p -> "(" + LEXICON.alternatives("business." + p.key) + ")")
                             .collect(Collectors.joining("|")));
-    private static final Pattern NEGATED = Pattern.compile("未|不|没|非|净|毛|仅|只|取消|排除|去掉|剔除|扣除");
+    private static final Pattern NEGATED =
+            Pattern.compile(LEXICON.alternatives("business.modifier"));
 
     /** 量纲为空时识别到了业务对象，但没有可安全推荐的计量方式。 */
     static @Nullable BusinessIntent read(String text) {

@@ -1,10 +1,13 @@
 package io.staffos.agent;
 
+import static io.staffos.agent.EditClauses.clean;
+
 import io.staffos.agent.nlq.Day;
 import io.staffos.agent.nlq.EditPeriod;
 import io.staffos.agent.nlq.EditedDivision;
 import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
@@ -24,14 +27,16 @@ import org.jspecify.annotations.Nullable;
 
 /** 在完整查询上应用明确的追问操作。所有修改只存在于本轮副本，任何一项不明确则整轮停止。 */
 final class QueryEdits {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
     private static final Pattern FILTER =
-            Pattern.compile("^(只看|只保留|限定|新增条件|排除|去掉|不含|再加上|再加|筛选|改为|改成|同时满足)(.+)$");
+            Pattern.compile(LEXICON.expand("^({{filter.edit}})(.+)$"));
     private static final Pattern CLEAR = Pattern.compile("^(?:取消|删除|清除|去掉)(排序|排名|分组|同比|对比)$");
     private static final Pattern BOOLEAN =
             Pattern.compile(
                     "^(?:新增条件|限定|筛选|只看|同时满足)?(.+?(?:等于|为|是|=).+?)(或者|或|且)(.+?(?:等于|为|是|=).+)$");
     private static final Pattern CHANGE =
-            Pattern.compile("^(.{1,25}?)(?:改成|改为|换成|换为|替换为|替换成)(.+)$");
+            Pattern.compile(LEXICON.expand("^(.{1,25}?)(?:{{replace.action}})(.+)$"));
     private static final Pattern TOP =
             Pattern.compile("^只(?:看|保留|取)(?:第[一1]名|前([1-9][0-9]{0,2})名?)$");
     private static final Pattern VALUE = Pattern.compile("^(.{1,25}?)(?:等于|是|为|=)(.+)$");
@@ -41,7 +46,8 @@ final class QueryEdits {
             Pattern.compile("^(再|增加|改为|改成|只)?按(.{1,25}?)(?:分组|拆分|看|统计|汇总)?$");
     private static final Pattern ROW =
             Pattern.compile(
-                    "^(?:只看|筛选|再加)?(?:单笔|每笔|单条|每条)(.{1,26}?)(不低于|不超过|大于|超过|小于|低于|>=|<=|>|<)([0-9]{1,12}(?:\\.[0-9]{1,6})?)([^0-9]{0,8}?)的?$");
+                    LEXICON.expand(
+                            "^(?:只看|筛选|再加)?(?:单笔|每笔|单条|每条)(.{1,26}?)({{filter.threshold}}|>=|<=|>|<)([0-9]{1,12}(?:\\.[0-9]{1,6})?)([^0-9]{0,8}?)的?$"));
     private final Dataset ds;
     private final SemanticModel model;
     private final QueryService queries;
@@ -92,7 +98,7 @@ final class QueryEdits {
     }
 
     static boolean command(String text) {
-        String first = clean(text).split("[，,；;]|并且|同时|并(?=按|只看|排除|改为|改成|去掉|再加)", 2)[0];
+        String first = EditClauses.split(clean(text), 2)[0];
         return GROUP.matcher(first).matches()
                 || FILTER.matcher(first).matches()
                 || first.matches("同比|(?:和|与)?去年同期(?:比|对比|比较)?")
@@ -108,19 +114,13 @@ final class QueryEdits {
             return null;
         }
         if (EditRanking.remove(clean(text))) {
-            var keep = EditRanking.fullOrder(clean(text), order, limit);
-            if (keep == null) {
-                return null;
-            }
-            order = keep;
-            limit = null;
-            return build();
+            return one(clean(text)) ? build() : null;
         }
         String expanded = EditClauses.expand(clean(text), original, members(), isAverage());
         if (expanded == null) {
             return null;
         }
-        var words = expanded.split("[，,；;]|并且|同时|并(?=按|只看|排除|改为|改成|去掉|再加)", -1);
+        var words = EditClauses.split(expanded, -1);
         if (words.length > 6) {
             return null;
         }
@@ -149,10 +149,6 @@ final class QueryEdits {
                 original.options());
     }
 
-    private static String clean(String text) {
-        return text.strip().replaceFirst("呢?[?？。]?$", "");
-    }
-
     private boolean one(String word) {
         var presence = PresenceEdit.parse(word);
         if (presence != null && !statusValue(presence)) {
@@ -160,6 +156,15 @@ final class QueryEdits {
         }
         if (EditRanking.oneOfCurrent(word)) {
             return !groups.isEmpty() && order.size() == 1 && takeTop(null);
+        }
+        if (EditRanking.remove(word)) {
+            var keep = EditRanking.fullOrder(word, order, limit);
+            if (keep == null || !touched.add("limit") || !touched.add("order")) {
+                return false;
+            }
+            order = keep;
+            limit = null;
+            return true;
         }
         return normalized(EditLanguage.normalize(word));
     }
@@ -172,7 +177,8 @@ final class QueryEdits {
             return applyClause(word);
         }
         if (word.matches(
-                "^(?:时间|日期|指标|分组|排序|筛选)(?:[和与、](?:时间|日期|指标|分组|排序|筛选))*(?:都|均)?(?:保持)?不变$")) {
+                LEXICON.expand(
+                        "^(?:{{reset.dimension}})(?:[和与、](?:{{reset.dimension}}))*(?:都|均)?(?:保持)?不变$"))) {
             return java.util.Arrays.stream(word.split("[和与、]")).allMatch(this::preserve);
         }
         if (word.equals("反转排序")
@@ -189,7 +195,7 @@ final class QueryEdits {
         if (word.startsWith("移除分组") || word.startsWith("移除限制")) {
             return removeNamed(word.substring(4), word.startsWith("移除分组"));
         }
-        if (word.matches("(?:其他|其它|其余|别的|条件|其他条件|其余条件)(?:都)?(?:保持)?不[变动]")) {
+        if (word.matches(LEXICON.expand("(?:{{reset.preserve}})(?:都)?(?:保持)?不[变动]"))) {
             return !touched.isEmpty();
         }
         if (word.startsWith("保留") && word.endsWith("分组")) {

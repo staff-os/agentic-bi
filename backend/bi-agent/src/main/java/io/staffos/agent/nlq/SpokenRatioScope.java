@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
 import java.util.List;
@@ -10,9 +11,12 @@ import org.jspecify.annotations.Nullable;
 /** 两个量使用相同范围和相同分组。分母里复述的条件须逐项对应，不能把它理解成全部记录。 */
 record SpokenRatioScope(
         Dimension dimension, String value, Dimension group, Metric numerator, Metric denominator) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final Pattern SCOPE =
             Pattern.compile(
-                    "^(?:在|只看|仅看)?(.{1,32}?)(?:之?中|里|内)[，,](?:每|各)(?:个|家|部|种|位|条|座|台)?(.{1,12}?)各自的?(.{2,24}?)占该(.{1,12}?)该(.{2,32}?)的?(?:比例|比重|百分比)$");
+                    LEXICON.expand(
+                            "^(?:在|只看|仅看)?(.{1,32}?)(?:之?中|里|内)[，,](?:每|各)(?:{{ratio.counter}})?(.{1,12}?)各自的?(.{2,24}?)占该(.{1,12}?)该(.{2,32}?)的?(?:比例|比重|百分比)$"));
 
     static ParseOutcome.@Nullable Understood read(
             String text, Dates dates, SpokenCalculations source) {

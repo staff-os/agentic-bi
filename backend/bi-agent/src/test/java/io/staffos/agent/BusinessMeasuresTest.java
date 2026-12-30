@@ -641,4 +641,14 @@ class BusinessMeasuresTest {
         assertThatThrownBy(() -> F.queries.compile(query, MODEL, USER))
                 .isInstanceOf(BiException.class);
     }
+
+    @Test
+    void declaredArithmeticRejectsUnresolvedClausesAndConflictingDimensions() {
+        assertThat(parse("上周总数量定义为检验箱数减去合格箱数，计算一下").query().derived().getFirst().expr())
+                .isEqualTo("tested - passed");
+        assertThat(parse("上周总金额定义为检验箱数减去合格箱数，计算一下")).isNull();
+        assertThat(parse("上周仅看华东，忽略异常，检验箱数减去合格箱数")).isNull();
+        assertThat(parse("上周检验箱数加上合格箱数，再除以检验箱数")).isNull();
+        assertThat(parse("上周缺口率是多少？缺口率等于检验箱数减去合格箱数，再除以检验箱数加上合格箱数")).isNull();
+    }
 }

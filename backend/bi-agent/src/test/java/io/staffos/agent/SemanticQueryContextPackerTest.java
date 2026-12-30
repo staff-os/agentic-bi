@@ -162,6 +162,21 @@ class SemanticQueryContextPackerTest {
                 .extracting(SemanticQueryContextPacker.VerifiedExample::question)
                 .contains("上周各渠道GMV表现")
                 .doesNotContain("上周各渠道GMV秘密口径");
+        var denied =
+                new ContextRecallBridge() {
+                    @Override
+                    public boolean allowsExample(
+                            SemanticModel current,
+                            Scope scope,
+                            io.staffos.query.protocol.SemanticQuery query) {
+                        return false;
+                    }
+                };
+        var blocked = new SemanticQueryContextPacker().pack("上周各渠道GMV情况", model, sam, denied);
+        assertThat(blocked.verifiedExamples()).isEmpty();
+        assertThat(new SemanticQueryContextPacker().render(blocked))
+                .contains("数据集=ds_trade", "可加性=")
+                .doesNotContain("上周各渠道GMV表现");
     }
 
     @Test
@@ -210,7 +225,7 @@ class SemanticQueryContextPackerTest {
                 new ContextRecallBridge() {
                     @Override
                     public Map<String, String> fallbackNotes(
-                            String tenant, Set<String> dimensionKeys) {
+                            SemanticModel model, Scope scope, Set<String> dimensionKeys) {
                         return Map.of("secret_code", "不应泄露的兜底值");
                     }
                 };
@@ -243,7 +258,7 @@ class SemanticQueryContextPackerTest {
                         new ContextRecallBridge() {
                             @Override
                             public Map<String, String> fallbackNotes(
-                                    String tenant, Set<String> dimensionKeys) {
+                                    SemanticModel model, Scope scope, Set<String> dimensionKeys) {
                                 return Map.of("channel", "含兜底码 UNKNOWN");
                             }
                         });

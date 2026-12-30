@@ -33,6 +33,27 @@ class PreviewMasksTest {
                             col("pay_amount", null)));
 
     @Test
+    void profilesAndPreviewsAgreeOnTokenBoundaries() {
+        var table =
+                new TableMeta(
+                        "public",
+                        "demo_fields",
+                        "TABLE",
+                        null,
+                        List.of(
+                                col("instrumentTelMasked", null),
+                                col("contactTel", null),
+                                col("address", null),
+                                col("telemetry", null),
+                                col("intelligence", null),
+                                col("motelTel", null),
+                                col("data", "联系电话")));
+        assertThat(PreviewMasks.of(DEMO, "crm", DataSourceType.H2, table, 2))
+                .containsExactlyInAnyOrder(
+                        "instrumenttelmasked", "contacttel", "address", "moteltel", "data");
+    }
+
+    @Test
     void aTableNobodyModeledIsJudgedByNamesAndComments() {
         assertThat(PreviewMasks.of(DEMO, "crm", DataSourceType.MYSQL, CUSTOMERS, 2))
                 .containsExactlyInAnyOrder("mobile", "contact");

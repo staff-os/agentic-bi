@@ -62,7 +62,8 @@ final class JoinDrafts {
                         taken,
                         model,
                         draft.dimensions(),
-                        draft.key());
+                        draft.key(),
+                        new FieldInference.Lookup("", "", source.key(), draft.domain(), true));
         JoinSpec join = new JoinSpec(lookup.name(), alias, joinType, Cardinality.MANY_TO_ONE, keys);
         return new JoinSuggestion(
                 join, inferred.fields(), inferred.dimensions(), inferred.skipped());

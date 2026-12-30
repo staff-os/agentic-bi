@@ -5,6 +5,7 @@ import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.Lineage;
@@ -23,6 +24,22 @@ record EditHistory(
         Map<Integer, SessionEvent> turns,
         Map<Long, SessionEvent> answers) {
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    // 只收到普通对话回复时，跨语言分组编辑尚未完成。改时间不能跳过本轮并复用旧总计。
+    private static final Vocabulary QUERY = Vocabulary.of("query");
+    private static final java.util.regex.Pattern GROUP_EDIT =
+            java.util.regex.Pattern.compile(
+                    "(?iu)^(?:"
+                            + QUERY.words("request.polite")
+                            + " *)?"
+                            + QUERY.words("group.edit")
+                            + " +\\S.*$");
+
+    private static boolean unfinishedEdit(SessionEvent message) {
+        var text = message.payload().get("text");
+        return EditRanking.looksLike(text)
+                || text instanceof String s
+                        && GROUP_EDIT.matcher(Vocabulary.normalize(s)).matches();
+    }
 
     static EditHistory before(List<SessionEvent> log, long current) {
         int turn = 0;
@@ -66,8 +83,7 @@ record EditHistory(
                     pending = e;
                 }
                 case EventType.DIALOGUE -> {
-                    if (unfinished != null
-                            && EditRanking.looksLike(unfinished.payload().get("text"))) {
+                    if (unfinished != null && unfinishedEdit(unfinished)) {
                         pending = unfinished;
                     }
                     unfinished = null;

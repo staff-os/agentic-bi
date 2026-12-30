@@ -196,6 +196,27 @@ public class OntologyPaths {
         return new BiException(ErrorCode.CONFLICT, "目录、批次或权限已变化，请重新确认");
     }
 
+    /** 每个事实只允许一个当前版本的归属路径。验证通过后再组合临时模型。 */
+    public HistoricalProjection project(
+            SemanticModel model,
+            Scope scope,
+            List<OntologyAsset> objects,
+            List<Ref> relations,
+            List<String> datasets,
+            String group,
+            @Nullable String asOf) {
+        return HistoricalProjection.compose(
+                this,
+                permissions,
+                model.forTenant(scope.tenant()),
+                scope,
+                objects,
+                relations,
+                datasets,
+                group,
+                asOf);
+    }
+
     public RelationBinding bind(
             SemanticModel model, Scope scope, OntologyAsset relation, @Nullable String at) {
         var binding = RelationBinding.resolve(model, scope, permissions, relation, at);

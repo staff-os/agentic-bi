@@ -20,6 +20,28 @@ class GroupingTermsTest {
                 text, MODEL, MODEL.dataset("ds_trade").orElseThrow(), USER, F.queries);
     }
 
+    @Test
+    void assignedMembersDoNotBecomeAnAdditionalGroup() {
+        var filtered = F.rules.parse("上周渠道为直播，按省份查看成交额", MODEL, USER, Turn.NEW);
+        assertThat(filtered).isInstanceOf(ParseOutcome.Understood.class);
+        var frame = ((ParseOutcome.Understood) filtered).frame();
+        assertThat(frame.dimensions()).containsExactly("province");
+        assertThat(frame.filters()).containsKey("channel");
+    }
+
+    @Test
+    void explicitUnknownGroupCannotBecomeOneTotal() {
+        var total = read("上周成交额");
+        for (String text : java.util.List.of("按楼层分组看上周成交额", "上周分别按站点列出成交额", "上周按照班次分别统计成交额")) {
+            assertThat(OutputRequirements.check(text, total, MODEL))
+                    .isInstanceOf(ParseOutcome.Clarify.class);
+        }
+        assertThat(OutputRequirements.check("上周按渠道分组看成交额", read("上周各渠道成交额"), MODEL))
+                .isInstanceOf(ParseOutcome.Understood.class);
+        assertThat(io.staffos.agent.nlq.GroupingTerms.conflicts("不用按渠道分组", total.query(), MODEL))
+                .isFalse();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"上周各渠道成交额，数值小的在前", "上周各渠道成交额，金额高的在前", "上周各渠道成交额升序"})
     void unlimitedOrderingSurvivesSavedContextAndPeriodChange(String text) {

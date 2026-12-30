@@ -3,6 +3,7 @@ package io.staffos.app.web;
 import io.staffos.agent.ClarificationOptions;
 import io.staffos.agent.nlq.Alternatives;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
@@ -69,6 +70,7 @@ public class DashboardController {
     private final SemanticRepository semantics;
     private final QueryService queries;
     private final Alternatives alternatives;
+    private final QuestionCheck checks;
 
     public DashboardController(
             AnswerReuse reuse,
@@ -77,7 +79,9 @@ public class DashboardController {
             QuestionParser parser,
             SemanticRepository semantics,
             QueryService queries,
-            HealthObservations observations) {
+            HealthObservations observations,
+            QuestionCheck checks) {
+        this.checks = checks;
         this.observations = observations;
         this.reuse = reuse;
         this.service = service;
@@ -348,6 +352,10 @@ public class DashboardController {
         }
         ParseOutcome.Understood understood = (ParseOutcome.Understood) outcome;
         SemanticQuery q = understood.query();
+        var issue = checks.verify(queries, question, model, scope, null, q);
+        if (issue != null) {
+            return new QuestionWidget(null, issue.question(), List.of());
+        }
         var failure = compileError(q, model, scope);
         if (failure != null && "TIME_RANGE_REQUIRED".equals(failure.details().get("reason"))) {
             return new QuestionWidget(null, failure.getMessage(), List.of());

@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -12,25 +13,24 @@ import java.util.regex.Pattern;
 
 /** 一个维度的全部取值，以及用户可能使用的简称。 */
 final class EntityNames {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern BRACKETS = Pattern.compile("[（(\\[【][^）)\\]】]*[）)\\]】]");
     private static final Pattern COMPANY =
             Pattern.compile("(?:控股|投资)?(?:集团)?(?:股份)?(?:有限)?(?:责任)?公司$|集团$|（?有限合伙）?$");
     private static final Pattern INDUSTRY =
-            Pattern.compile(
-                    "(?:新能源|新材料|科技|技术|信息|网络|电子|电器|电气|机械|机电|设备|制造|实业|工业|工程|建设|建筑|建材|钢铁|化工|材料"
-                        + "|教育|培训|文化|传媒|广告|金融|保险|租赁|地产|置业|物业|酒店|餐饮|旅游|零售|百货|服饰|服装|家居|纺织|农业|生物|通信|软件|数据|贸易|商贸|物流|供应链|运输|食品|医药|制药|医疗|汽车|能源|环保|服务|咨询|发展|控股|投资|电动汽车服务)$");
-    private static final String PROVINCES =
-            "北京|天津|上海|重庆|河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|海南|四川|贵州|云南"
-                    + "|陕西|甘肃|青海|台湾|内蒙古|广西|西藏|宁夏|新疆|香港|澳门";
+            Pattern.compile(LEXICON.expand("(?:{{entity.industry}})$"));
+    private static final String PROVINCES = LEXICON.alternatives("entity.province");
     private static final Pattern PLACE_PREFIX =
             Pattern.compile("^(?:(?:" + PROVINCES + ")省?市?|\\p{IsHan}{2,3}[省市])(?=\\p{IsHan}{2,})");
     private static final Pattern PLACE =
             Pattern.compile(
                     "(?:"
                             + PROVINCES
-                            + "|华[东南西北中]|东北|西[南北]|广州|深圳|杭州|南京|苏州|武汉|成都|西安|郑州|长沙|青岛|宁波|厦门|合肥|济南|沈阳|大连"
-                            + "|哈尔滨|长春|石家庄|太原|南昌|福州|昆明|贵阳|南宁|海口|兰州|无锡|佛山|东莞|珠海)[省市区]?|\\p{IsHan}{2,4}[省市区县]");
-    private static final Pattern PLACE_DIMENSION = Pattern.compile(".*(?:省|市|区|县|城|地).*");
+                            + LEXICON.expand(
+                                    "|华[东南西北中]|东北|西[南北]|{{entity.city}})[省市区]?|\\p{IsHan}{2,4}[省市区县]"));
+    private static final Pattern PLACE_DIMENSION =
+            Pattern.compile(LEXICON.expand(".*(?:{{entity.place}}).*"));
 
     private final List<String> values;
     private final Map<String, Set<String>> shorts = new LinkedHashMap<>();

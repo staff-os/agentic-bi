@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -10,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 
 /** 显式起止日与用户复述的天数必须相符，端点都计入区间。 */
 record SpokenPeriod(String remaining, @Nullable Dates dates) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final String N = "(?:[0-9]{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
     private static final Pattern INTERVAL =
             Pattern.compile(
@@ -72,8 +75,50 @@ record SpokenPeriod(String remaining, @Nullable Dates dates) {
         return new Dates(month.atDay(1), month.atDay(last));
     }
 
+    private static final Pattern NAMED_MONTH =
+            Pattern.compile("(?<![0-9])(?:20[0-9]{2}|去|今)年" + N + "月份?(?![0-9一二三四五六七八九十])");
+
+    private static final Pattern CURRENT =
+            Pattern.compile(
+                    LEXICON.expand(
+                                    "^(?:(?:请问|请|查询|统计|帮我)[，,]?)?({{period.current}}|上个?季度|(?:最近|近|过去)")
+                            + EditPeriod.NUMBER
+                            + LEXICON.expand("(?:天|周|个?月))(?!末|的?第|{{period.boundary}}|[到至])"));
+
+    /** 相对期间只在句首读取，起止日交给同一查询时钟，避免人工重建自然周、季度或滚动窗口。 */
+    static @Nullable SpokenPeriod window(
+            String text, Day day, io.staffos.query.QueryService queries) {
+        var explicit = interval(text, day);
+        if (explicit != null) {
+            return explicit;
+        }
+        var named = NAMED_MONTH.matcher(text);
+        if (named.find()) {
+            var found = CalendarPhrases.find(named.group(), day);
+            if (found.size() != 1
+                    || !found.getFirst().text().equals(named.group())
+                    || found.getFirst().dates() == null) {
+                return new SpokenPeriod(text, null);
+            }
+            return new SpokenPeriod(named.replaceFirst(""), found.getFirst().dates());
+        }
+        var m = CURRENT.matcher(text);
+        if (!m.find()) {
+            return null;
+        }
+        var range = EditPeriod.read(m.group(1), day);
+        if (range == null) {
+            return new SpokenPeriod(text, null);
+        }
+        var period = queries.period(range);
+        return new SpokenPeriod(m.replaceFirst(""), new Dates(period.start(), period.end()));
+    }
+
     static boolean explicit(String text) {
-        return SINGLE.matcher(text).find() || INTERVAL.matcher(text).find();
+        return SINGLE.matcher(text).find()
+                || INTERVAL.matcher(text).find()
+                || NAMED_MONTH.matcher(text).find()
+                || CURRENT.matcher(text).find();
     }
 
     static @Nullable SpokenPeriod interval(String text, Day day) {
@@ -123,7 +168,7 @@ record SpokenPeriod(String remaining, @Nullable Dates dates) {
             return new SpokenPeriod(text, null);
         }
         String remaining = match.replaceFirst("");
-        if (remaining.matches(".*(?:至今|到今天|到昨天|以前|以后|以来|之前|之后|最近).*")
+        if (remaining.matches(LEXICON.expand(".*(?:{{period.relative}}).*"))
                 || SINGLE.matcher(remaining).find()) {
             return new SpokenPeriod(text, null);
         }

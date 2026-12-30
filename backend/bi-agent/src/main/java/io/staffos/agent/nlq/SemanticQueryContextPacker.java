@@ -121,7 +121,8 @@ public final class SemanticQueryContextPacker {
                 buildDimensionEvidences(model, scope, bridge, visibleDimensions, selectedDimKeys);
 
         List<VerifiedExample> examples =
-                recallVerifiedExamples(text, model, scope, queryableMetrics);
+                recallVerifiedExamples(
+                        text, model, scope, queryableMetrics, bridge, visibleDimensions);
         if (!examples.isEmpty()) {
             traces.add("verified:examples:" + examples.size());
         }
@@ -164,6 +165,12 @@ public final class SemanticQueryContextPacker {
             out.append("（").append(String.join("、", m.synonyms())).append("）");
         }
         List<String> meta = new ArrayList<>();
+        if (!m.datasetKey().isBlank()) {
+            meta.add("数据集=" + m.datasetKey());
+        }
+        if (!m.additivity().isBlank()) {
+            meta.add("可加性=" + m.additivity());
+        }
         if (!m.unit().isBlank()) {
             meta.add("单位=" + m.unit());
         }
@@ -244,6 +251,13 @@ public final class SemanticQueryContextPacker {
             List<String> traces) {
         if (text.isEmpty()) {
             return;
+        }
+        for (String key : bridge.multilingual(model, scope, text)) {
+            if (selectedMetrics.size() < MAX_RECALLED_METRICS
+                    && queryableMetrics.containsKey(key)
+                    && selectedMetrics.putIfAbsent(key, "multilingual") == null) {
+                traces.add("multilingual:metric:" + key);
+            }
         }
         for (String key : bridge.recommendMetrics(model, scope, text)) {
             if (queryableMetrics.containsKey(key)
@@ -371,7 +385,7 @@ public final class SemanticQueryContextPacker {
             Map<String, Dimension> visibleDimensions,
             Set<String> selectedDimKeys) {
         Set<String> sensitiveDimensions = sensitiveDimensions(model);
-        Map<String, String> notes = bridge.fallbackNotes(scope.tenant(), selectedDimKeys);
+        Map<String, String> notes = bridge.fallbackNotes(model, scope, selectedDimKeys);
         List<DimensionEvidence> out = new ArrayList<>();
         for (String key : selectedDimKeys) {
             Dimension dim = visibleDimensions.get(key);
@@ -393,11 +407,17 @@ public final class SemanticQueryContextPacker {
     }
 
     private List<VerifiedExample> recallVerifiedExamples(
-            String text, SemanticModel model, Scope scope, Map<String, Metric> queryableMetrics) {
+            String text,
+            SemanticModel model,
+            Scope scope,
+            Map<String, Metric> queryableMetrics,
+            ContextRecallBridge bridge,
+            Map<String, Dimension> visibleDimensions) {
         if (text.isEmpty()) {
             return List.of();
         }
         Set<String> queryBigrams = bigrams(text);
+        var sensitive = sensitiveDimensions(model);
         return model.verifiedQueries(scope.tenant()).stream()
                 .filter(vq -> vq.status() == VerifiedQueryStatus.ACTIVE)
                 .filter(vq ->
@@ -411,6 +431,48 @@ public final class SemanticQueryContextPacker {
                                 .reversed()
                                 .thenComparing(e -> e.getKey().id()))
                 .limit(MAX_VERIFIED_EXAMPLES)
+                .filter(e -> {
+                    try {
+                        var vq = e.getKey();
+                        var q = new io.staffos.query.protocol.QueryParser().parse(vq.query());
+                        // 不能把历史取值、敏感维度或限定范围外的示例交给模型。
+                        var sources =
+                                q.metrics().stream()
+                                        .flatMap(m -> model.datasetsOf(m.metric()).stream())
+                                        .collect(Collectors.toSet());
+                        return q.filters() == null
+                                && q.having() == null
+                                && !sources.isEmpty()
+                                && (q.dataset() == null || sources.equals(Set.of(q.dataset())))
+                                && q.metrics().stream()
+                                        .allMatch(m ->
+                                                queryableMetrics.containsKey(m.metric())
+                                                        && vq.metrics().contains(m.metric())
+                                                        && m.projection() == null)
+                                && q.dimensions().stream()
+                                        .allMatch(d -> vq.dimensions().contains(d.dimension()))
+                                && vq.dimensions().stream()
+                                        .allMatch(k ->
+                                                visibleDimensions.containsKey(k)
+                                                        && !sensitive.contains(k)
+                                                        && sources.stream()
+                                                                .allMatch(ds ->
+                                                                        model.dataset(ds)
+                                                                                .flatMap(x ->
+                                                                                        x
+                                                                                                .fieldForDimension(
+                                                                                                        k))
+                                                                                .filter(f ->
+                                                                                        f
+                                                                                                        .sensitivity()
+                                                                                                <= scope
+                                                                                                        .clearance())
+                                                                                .isPresent()))
+                                && bridge.allowsExample(model, scope, q);
+                    } catch (io.staffos.common.BiException invalid) {
+                        return false;
+                    }
+                })
                 .map(e -> new VerifiedExample(e.getKey().question(), e.getKey().query()))
                 .toList();
     }

@@ -1,0 +1,5 @@
+{
+  "table.prefix": ["t", "tb", "tbl", "base", "sys", "md", "mst", "bas"],
+  "table.role": ["type", "status", "flag", "code", "dict", "config", "log", "record"],
+  "value.binary": ["Y", "N"]
+}

@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.QuantityUnit;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
@@ -18,12 +19,13 @@ import org.jspecify.annotations.Nullable;
 
 /** 只使用授权原列及与它绑定的口径核对名称和单位，不将平均值等聚合名当作单条记录。 */
 public record SpokenField(DatasetField field, Set<String> names, String unit) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final Pattern LABEL =
             Pattern.compile(
                     "^(.{1,64}?)(?:\\s*[（(【\\[]\\s*(?:单位\\s*[:：]?\\s*)?([^\\s()（）\\[\\]【】]{1,10})\\s*[）)】\\]]|(?:\\s+|_)([\\p{IsHan}A-Za-z³㎡]{1,8}))$");
     private static final Pattern KNOWN =
-            Pattern.compile(
-                    "(?:[百千万亿]?元|港币|美元|欧元|千瓦时|度|千瓦|兆瓦时|平方米|立方米|毫秒|日|天|年|月|岁|次|晚|卷|件|包|瓶|箱|笔|张|人次|人|户|间夜|份|台|条|辆|套|单|%|％)");
+            Pattern.compile(LEXICON.expand("(?:[百千万亿]?元|{{field.unit}}|%|％)"));
 
     public static @Nullable SpokenField resolve(
             String term,
@@ -33,7 +35,7 @@ public record SpokenField(DatasetField field, Set<String> names, String unit) {
             Scope scope,
             List<Metric> metrics) {
         String text = term.strip();
-        if (text.length() < 2 || text.matches("^(?:平均|合计|总计|最大|最小|人均|每笔|每单|去重).*")) {
+        if (text.length() < 2 || text.matches(LEXICON.expand("^(?:{{field.aggregate}}).*"))) {
             return null;
         }
         var evidence = units(model, metrics, ds.key(), scope);

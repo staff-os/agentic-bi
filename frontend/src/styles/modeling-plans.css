@@ -1,0 +1,230 @@
+@layer components {
+  .bi-plan-desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 25%);
+    align-items: start;
+    gap: 20px;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .bi-plan-main,
+  .bi-plan-card,
+  .bi-plan-form {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .bi-plan-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 22px;
+  }
+  .bi-plan-desk :is(h3, h4, p, ul, dl),
+  .bi-plan-confirm :is(h4, p, ul, dl) {
+    margin: 0;
+  }
+  .bi-plan-desk h3,
+  .bi-plan-confirm h4 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .bi-plan-desk button.link:not(:disabled) {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-decoration-color: var(--muted);
+    text-underline-offset: 4px;
+  }
+  .bi-plan-desk fieldset {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-width: 0;
+    padding: 12px 0 0;
+    margin: 0;
+    border: none;
+  }
+  .bi-plan-desk legend,
+  .bi-plan-desk h4 {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .bi-plan-desk .bi-plan-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+  .bi-plan-row > * {
+    min-width: 0;
+  }
+  .bi-plan-desk :is(.mono, .bi-plan-note),
+  .bi-plan-confirm .mono {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .bi-plan-desk details {
+    font-size: 13px;
+  }
+  .bi-plan-desk summary {
+    cursor: pointer;
+    color: var(--foreground);
+    font-weight: 500;
+    width: fit-content;
+  }
+  .bi-plan-desk details[open] > summary {
+    margin-bottom: 8px;
+  }
+  .bi-plan-desk textarea.bi-input {
+    height: auto;
+    resize: vertical;
+  }
+  .bi-plan-form > details,
+  .bi-plan-actions {
+    padding-top: 14px;
+    border-top: 1px solid var(--separator);
+  }
+  .bi-plan-error,
+  .bi-plan-watch {
+    font-size: 13px;
+    padding: 6px 12px;
+    border-inline-start: 3px solid var(--danger);
+    color: var(--danger);
+  }
+  .bi-plan-watch {
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+  .bi-plan-desk progress {
+    display: block;
+    width: 100%;
+    height: 5px;
+    accent-color: var(--bi-teal);
+  }
+  .bi-plan-desk .bi-plan-tables {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+    gap: 10px 16px;
+    max-height: 225px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  .bi-plan-desk .bi-plan-tables .bi-choice {
+    min-width: 0;
+    white-space: normal;
+  }
+  .bi-plan-desk .bi-plan-tools .bi-input {
+    min-width: min(100%, 165px);
+    flex: 1;
+  }
+  .bi-plan-tools .bi-select-wrap {
+    max-width: 100%;
+  }
+  .bi-plan-candidate,
+  .bi-plan-result {
+    min-width: 0;
+    display: grid;
+    gap: 6px;
+    border-top: 1px solid var(--separator);
+    padding: 14px 0 0;
+  }
+  .bi-plan-candidate[data-selected='true'] strong {
+    color: var(--bi-teal);
+  }
+  .bi-plan-candidate > :is(.mono, p, details) {
+    margin-inline-start: 24px;
+  }
+  .bi-plan-evidence {
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .bi-plan-evidence > div {
+    display: grid;
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--separator);
+  }
+  .bi-plan-evidence dt {
+    color: var(--muted);
+  }
+  .bi-plan-evidence dd,
+  .bi-plan-evidence ul,
+  .bi-plan-history ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .bi-plan-confirm {
+    display: grid;
+    gap: 12px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .bi-plan-confirm > div {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--separator);
+  }
+  .bi-plan-history {
+    padding: 14px;
+    gap: 10px;
+  }
+  .bi-plan-history li + li {
+    border-top: 1px solid var(--separator);
+  }
+  .bi-plan-history .bi-plan-history-button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    padding: 12px;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .bi-plan-history-button > span {
+    display: grid;
+    min-width: 0;
+    gap: 3px;
+  }
+  .bi-plan-history-button svg {
+    flex: none;
+    color: var(--muted);
+  }
+  .bi-plan-history .bi-plan-history-button:hover {
+    background: var(--surface-secondary);
+  }
+  .bi-plan-history .bi-plan-history-button[aria-current='true'] {
+    background: var(--bi-teal-soft);
+    color: var(--bi-teal);
+  }
+  @media (max-width: 980px) {
+    .bi-plan-desk {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .bi-plan-card {
+      padding: 16px;
+    }
+  }
+  @media (max-width: 560px) {
+    .bi-plan-evidence > div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 3px;
+    }
+    .bi-plan-desk .bi-plan-tools .bi-input {
+      flex-basis: 100%;
+    }
+  }
+}

@@ -24,6 +24,7 @@ const purpose: Record<string, string> = {
   ANALYSIS: '归因',
   CLASSIFY: '意图识别',
   TABLE: '单表推理',
+  MODELING: '建模语义推断',
   EMBEDDING: '向量检索',
   TEST: '连接测试',
 }

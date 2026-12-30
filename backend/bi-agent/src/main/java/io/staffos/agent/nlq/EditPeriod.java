@@ -1,30 +1,18 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** 追问必须完整消费一个日期范围，与首问共用单日、区间和中文日期的校验。 */
 public final class EditPeriod {
-    private static final Map<String, String> RELATIVE =
-            Map.ofEntries(
-                    Map.entry("今天", "today"),
-                    Map.entry("今日", "today"),
-                    Map.entry("昨天", "yesterday"),
-                    Map.entry("昨日", "yesterday"),
-                    Map.entry("本周", "this_week"),
-                    Map.entry("这周", "this_week"),
-                    Map.entry("上周", "last_week"),
-                    Map.entry("上星期", "last_week"),
-                    Map.entry("本月", "this_month"),
-                    Map.entry("这个月", "this_month"),
-                    Map.entry("上月", "last_month"),
-                    Map.entry("上个月", "last_month"),
-                    Map.entry("上一个月", "last_month"));
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
+    private static final Vocabulary TIME = Vocabulary.of("time");
     public static final String NUMBER =
             "(?:[1-9][0-9]{0,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
     private static final Pattern MONTH = Pattern.compile("^(?:(20[0-9]{2})年)?(" + NUMBER + ")月份?$");
@@ -33,7 +21,8 @@ public final class EditPeriod {
     private static final Pattern MOVING = Pattern.compile("^(?:最近|近|过去)(" + NUMBER + ")(天|周|个?月)$");
     private static final Pattern PREFIX =
             Pattern.compile(
-                    "^(?:(?:只)?(?:把|将)?(?:时间范围|统计日期|统计时间|查询时间|时间段|日期|时间)(?:往前|向前)?)?(?:改为|改到|改成|改看|调至|换到|换为|换成|换|切到|切换到|调整为|调整到|用|那)");
+                    LEXICON.expand(
+                            "^(?:(?:只)?(?:把|将)?(?:{{period.role}})(?:往前|向前)?)?(?:{{period.edit}})"));
     private static final Pattern EXACT =
             Pattern.compile(
                     "^(?:从|自|在)?(?:20[0-9]{2}年|去年|今年)?"
@@ -73,15 +62,15 @@ public final class EditPeriod {
                 || PART.matcher(period).matches()
                 || EXACT.matcher(period).matches()
                 || MOVING.matcher(period).matches()
-                || RELATIVE.containsKey(period)
+                || !TIME.meaning("period", period).isEmpty()
                 || period.matches("(?:上周末|上上周|本月第一天到昨天)");
     }
 
     public static @Nullable TimeRange read(String text, Day day) {
         String term = PREFIX.matcher(text).replaceFirst("");
-        String period = RELATIVE.get(term);
+        var period = LanguageWindow.relative(term, day.date());
         if (period != null) {
-            return TimeRange.relative(period, null);
+            return period;
         }
         var rolling = MOVING.matcher(term);
         if (rolling.matches()) {
@@ -139,9 +128,9 @@ public final class EditPeriod {
                     YearMonth.of(
                             m.group(1) == null ? today.getYear() : Integer.parseInt(m.group(1)),
                             month);
-        } else if ("last_month".equals(RELATIVE.get(text))) {
+        } else if ("last_month".equals(TIME.meaning("period", text))) {
             selected = current.minusMonths(1);
-        } else if ("this_month".equals(RELATIVE.get(text))) {
+        } else if ("this_month".equals(TIME.meaning("period", text))) {
             selected = current;
         } else {
             return null;
