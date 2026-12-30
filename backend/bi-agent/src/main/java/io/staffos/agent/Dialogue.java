@@ -169,13 +169,15 @@ record Dialogue(
         return e;
     }
 
-    private Intent classify(String text, SemanticModel model, Scope scope, Ask how) {
+    private Intent classify(
+            String text, SemanticModel model, Scope scope, Ask how, boolean hasPrevious) {
         return io.staffos.common.OperationContext.measure(
                 io.staffos.common.OperationContext.Stage.ROUTE,
-                () -> classifyIntent(text, model, scope, how));
+                () -> classifyIntent(text, model, scope, how, hasPrevious));
     }
 
-    private Intent classifyIntent(String text, SemanticModel model, Scope scope, Ask how) {
+    private Intent classifyIntent(
+            String text, SemanticModel model, Scope scope, Ask how, boolean hasPrevious) {
         if (how.choice() != null) {
             return router.dataRoute(text);
         }
@@ -196,10 +198,10 @@ record Dialogue(
         if (intent == Intent.ANALYSIS
                 && !IntentRouter.dataCue(text)
                 && new SemanticSearch().mentions(model, text, scope).isEmpty()) {
-            return predictIntent(text, model, scope, how);
+            return predictIntent(text, model, scope, how, hasPrevious);
         }
         if (intent == Intent.UNKNOWN && !router.forbidsQuery(text)) {
-            return predictIntent(text, model, scope, how);
+            return predictIntent(text, model, scope, how, hasPrevious);
         }
         if (intent != Intent.QUERY || IntentRouter.dataCue(text)) {
             return intent;
@@ -209,10 +211,14 @@ record Dialogue(
                         .anyMatch(v -> v.question().equalsIgnoreCase(text.strip()))) {
             return Intent.QUERY;
         }
-        return predictIntent(text, model, scope, how);
+        return predictIntent(text, model, scope, how, hasPrevious);
     }
 
-    private Intent predictIntent(String text, SemanticModel model, Scope scope, Ask how) {
+    private Intent predictIntent(
+            String text, SemanticModel model, Scope scope, Ask how, boolean hasPrevious) {
+        if (hasPrevious && router.isFollowUpCue(text)) {
+            return Intent.UNKNOWN;
+        }
         try {
             var predicted = parser.classify(text, scope, how.modelId());
             if (predicted == Intent.CHAT
@@ -341,8 +347,11 @@ record Dialogue(
 
         events.routedVersion(model.version());
         var parts = how.choice() == null ? router.mixed(text).orElse(null) : null;
-        Intent intent = parts == null ? classify(text, model, scope, how) : Intent.METADATA;
         Context context = context(sid, scope, how);
+        Intent intent =
+                parts == null
+                        ? classify(text, model, scope, how, context.previous() != null)
+                        : Intent.METADATA;
         if (intent == Intent.UNKNOWN && context.previous() != null && router.isFollowUpCue(text)) {
             // 「国网呢」里的简称要到取数时才能核对，认不出时仍会追问。
             intent = Intent.QUERY;

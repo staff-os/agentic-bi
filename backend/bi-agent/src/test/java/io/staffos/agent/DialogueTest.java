@@ -432,4 +432,40 @@ class DialogueTest {
         assertThat(fixture.events.after(id, afterDef).get(2).payload().toString())
                 .contains("建议先了解", "订单数");
     }
+
+    @Test
+    void contextualFollowUpBeatsRecommendationBasedDiscovery() {
+        var rules = new io.staffos.agent.nlq.RuleBasedQuestionParser(() -> AgentFixture.ANCHOR);
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(
+                                    String q,
+                                    SemanticModel model,
+                                    Scope scope,
+                                    io.staffos.agent.nlq.Turn turn) {
+                                return rules.parse(q, model, scope, turn);
+                            }
+
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                return rules.parse(q, model, scope);
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                return List.of("gmv");
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "追问优先").id();
+        fixture.agent.ask(id, "上周GMV", alice);
+        long afterFirst = fixture.events.after(id, 0).size();
+        fixture.agent.ask(id, "不分工作日", alice);
+
+        var second = fixture.events.after(id, afterFirst);
+        assertThat(second.get(1).payload()).containsEntry("intent", "QUERY");
+        assertThat(second).extracting(SessionEvent::type).doesNotContain(EventType.DIALOGUE);
+    }
 }
