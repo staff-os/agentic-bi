@@ -404,4 +404,32 @@ class DialogueTest {
                 .contains("没有找到")
                 .doesNotContain("支付金额");
     }
+
+    @Test
+    void discoveryFallbackResolvesPronounReferenceToFocusedMetric() {
+        var seen = new java.util.ArrayList<String>();
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("目录发现不能进入查询");
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                seen.add(text);
+                                return "GMV".equals(text) ? List.of("order_cnt") : List.of();
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "指代推荐").id();
+        fixture.agent.ask(id, "GMV怎么计算", alice);
+        long afterDef = fixture.events.after(id, 0).size();
+        fixture.agent.ask(id, "它有哪些相关指标", alice);
+
+        assertThat(seen).containsExactly("GMV");
+        assertThat(fixture.events.after(id, afterDef).get(2).payload().toString())
+                .contains("建议先了解", "订单数");
+    }
 }

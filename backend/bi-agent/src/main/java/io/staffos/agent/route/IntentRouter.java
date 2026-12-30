@@ -169,6 +169,12 @@ public final class IntentRouter {
         return ASKS_ABOUT.matcher(text).matches() || DAY_KIND.matcher(text).find();
     }
 
+    /** 未配置目录模型时的目录发现兜底：识别指代上文焦点的推荐追问。 */
+    public static CatalogCue fallbackDiscoveryCue(String text) {
+        return new CatalogCue(
+                CatalogCue.Action.RECOMMEND, text, META_PRONOUN.matcher(text).matches());
+    }
+
     /** 未配置目录模型时的元数据意图兜底：区分维度询问、目录列表和需有指代证据的焦点复用。 */
     public static CatalogCue fallbackMetadataCue(String text) {
         boolean dims = META_DIMS.matcher(text).matches();
