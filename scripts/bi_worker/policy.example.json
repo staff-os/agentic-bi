@@ -1,0 +1,12 @@
+{
+  "host": "bi-test",
+  "deployment": "/path/to/bi",
+  "jdk": "/path/to/jdk21",
+  "maven": "/path/to/apache-maven",
+  "cache": "/path/to/maven/repository",
+  "model": false,
+  "allowCandidates": false,
+  "dailyCalls": 0,
+  "readinessLimitMs": 250,
+  "nightlyHourUTC": null
+}

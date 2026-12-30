@@ -1,0 +1,154 @@
+{
+  "precision": {
+    "area": "answer",
+    "match": [
+      "小比例",
+      "小百分比",
+      "小数精度",
+      "百分比精度",
+      "0.0113%",
+      "百分比四舍五入",
+      "9/80000",
+      "百分比舍入"
+    ],
+    "module": "bi-agent",
+    "test": "io.staffos.agent.ChartAdvisorTest",
+    "method": "smallPercentagesKeepPrecision",
+    "control": "picksChartsFromTheResultShape",
+    "source": "backend/bi-agent/src/main/java/io/staffos/agent/tool/Fmt.java",
+    "symbol": "number(",
+    "expected": "9/80000 应显示 0.0113%，极小非零值保留精度",
+    "related": ["ranking"],
+    "adjacent": [
+      "frontend/src/lib/format.ts",
+      "frontend/src/components/ResultTable.tsx",
+      "frontend/src/components/chat/ResearchArtifactPane.tsx"
+    ]
+  },
+  "ranking": {
+    "area": "answer",
+    "match": [
+      "排名摘要",
+      "前两名",
+      "前2名",
+      "共2个渠道",
+      "共两个渠道",
+      "截断摘要",
+      "排名总数",
+      "前N名"
+    ],
+    "module": "bi-agent",
+    "test": "io.staffos.agent.ChartAdvisorTest",
+    "method": "rankingDoesNotClaimTheLimitIsTheGroupCount",
+    "control": "picksChartsFromTheResultShape",
+    "source": "backend/bi-agent/src/main/java/io/staffos/agent/chart/AnswerWriter.java",
+    "symbol": "truncated()",
+    "expected": "截断结果说明当前展示的 2 个渠道，不声称总共 2 个",
+    "related": ["precision"],
+    "adjacent": ["frontend/src/components/chat/ResearchArtifactPane.tsx"]
+  },
+  "stream": {
+    "area": "workspace",
+    "match": [
+      "推送断线",
+      "模型切换后",
+      "换模型后",
+      "旧连接",
+      "切换模型后",
+      "切模型后",
+      "会话卡住",
+      "收不到回复",
+      "SSE断线",
+      "推送中断",
+      "切换模型卡住"
+    ],
+    "module": "bi-app",
+    "test": "io.staffos.app.store.OperationsTest",
+    "method": "brokenSubscriberCannotBreakTheNextTurnOrHideItFromOtherTabs",
+    "control": "liveProgressFollowsTheWorkerAcrossNodes",
+    "source": "backend/bi-app/src/main/java/io/staffos/app/store/JdbcSessionEventStore.java",
+    "symbol": "client.accept(",
+    "expected": "旧订阅在序号 6 失败，新订阅仍收到 5、6、7、8，回放一致",
+    "related": [],
+    "adjacent": [
+      "backend/bi-app/src/main/java/io/staffos/app/web/SessionController.java",
+      "e2e/features/step-definitions/models.steps.ts"
+    ]
+  },
+  "choice": {
+    "area": "choice",
+    "match": [
+      "重复澄清",
+      "选过",
+      "选择了还",
+      "选了又问",
+      "选了还问",
+      "验收压仓量",
+      "期末库存",
+      "上周GMV下降的省份",
+      "比较期追问"
+    ],
+    "source": "backend/bi-agent/src/main/java/io/staffos/agent/OutputRequirements.java",
+    "symbol": "replace",
+    "expected": "只选一次库存并保留时间与品类，独立歧义继续询问",
+    "related": [],
+    "adjacent": [
+      "backend/bi-agent/src/main/java/io/staffos/agent/DatasetPicker.java",
+      "backend/bi-agent/src/main/java/io/staffos/agent/nlq/SpokenScope.java"
+    ]
+  },
+  "roles": {
+    "area": "roles",
+    "match": ["运行诊断", "诊断入口", "门户权限", "门户角色"],
+    "source": "frontend/src/App.tsx",
+    "symbol": "setRoles(",
+    "expected": "管理员能打开诊断概览，分析师不见入口且概览接口为 403",
+    "related": [],
+    "adjacent": [
+      "e2e/features/chat/diagnostics.feature",
+      "backend/bi-app/src/main/java/io/staffos/app/web/OperationDeskController.java"
+    ]
+  },
+  "projection": {
+    "area": "roles",
+    "match": ["诊断编号", "诊断号", "查号", "诊断记录", "查诊断", "提交后查不到"],
+    "module": "bi-app",
+    "test": "io.staffos.app.diagnostics.OperationTest",
+    "method": "failedProjectionOverridesRunningInitialRow",
+    "control": "resultClassificationNeverCopiesTextOrTreatsBlockedAnswersAsData",
+    "source": "backend/bi-app/src/main/java/io/staffos/app/diagnostics/Operation.java",
+    "symbol": "void response(",
+    "expected": "受理后立即能查到 RUNNING，失败时转为 FAILED 并保留原因",
+    "related": [],
+    "adjacent": [
+      "backend/bi-app/src/main/java/io/staffos/app/diagnostics/Diagnostics.java",
+      "backend/bi-app/src/main/java/io/staffos/app/diagnostics/OperationResponseAdvice.java"
+    ]
+  },
+  "dispatch": {
+    "area": "workspace",
+    "match": ["异步派发", "异步分派", "断线权限", "断流后报403", "异步回调"],
+    "module": "bi-app",
+    "test": "io.staffos.app.AgentApiTest",
+    "method": "sseAsyncDispatchCompletesWithoutAuthExceptionAndDirectRequestsStayProtected",
+    "control": "eventStreamsResumeAfterTheLastEventId",
+    "source": "backend/bi-app/src/main/java/io/staffos/governance/security/SecurityConfig.java",
+    "symbol": "dispatcherTypeMatchers(",
+    "expected": "已认证事件流的异步派发不应被拒绝，未认证的直接请求仍受保护",
+    "related": [],
+    "adjacent": ["backend/bi-app/src/main/java/io/staffos/app/web/SessionController.java"]
+  },
+  "formula": {
+    "area": "upload",
+    "match": ["公式缓存", "公式结果", "公式没有保存", "公式空值"],
+    "module": "bi-app",
+    "test": "io.staffos.app.store.FileParserTest",
+    "method": "emptyNumericFormulaCacheIsNotZeroButSavedZeroAndEmptyTextAreValid",
+    "control": "namesTheCellThatCannotBeRead",
+    "source": "backend/bi-app/src/main/java/io/staffos/app/store/FileParser.java",
+    "symbol": "getCachedFormulaResultType",
+    "expected": "未保存的数值公式提示单元格，已保存的零和文本空串仍有效",
+    "related": [],
+    "adjacent": ["backend/bi-app/src/main/java/io/staffos/app/store/FileSources.java"]
+  }
+}

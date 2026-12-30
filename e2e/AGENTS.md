@@ -14,6 +14,14 @@ Cucumber scenarios with Playwright as the browser layer.
 - Validate Gherkin and step bindings without a browser: `npm run check:scenarios`
 - 修改服务启动或就绪检查时，运行 `node --test support/test-server.test.ts`，再连续启动两轮真实回归。自动启动只接受本轮 JVM 的健康响应，端口被占用时停止；显式复用不关闭目标服务。
 
+## 验收
+
+评测诊断规则和实际会话见 [Agent 评测](../docs/design/bi-agent-eval.md)。agent-eval/regression 是封存输入，禁止直接编辑旧题或通过格式化刷新摘要。
+
+[自主诊断](../docs/design/bi-triage.md) 的 triage 配置只使用地图内的测试文件，单独通过 exercise.mjs 执行。新增失败特征须覆盖错版、无关错误及正常对照，保留默认回归与分片范围。
+
+从仓库根运行 `node e2e/verify/map.mjs` 查询功能入口。验收专用场景在 verify 下，按[手册](../docs/design/bi-verify.md)通过原有编排器单独启动，避免混入常规分片。check:scenarios 同时检查功能地图和证据判定。真实门户验证仅限获授权的测试站点。
+
 ## Rules
 
 - `scripts/run-cucumber.ts` is the only orchestrator: server lifetime, Cucumber, teardown. It fails a

@@ -1,0 +1,21 @@
+{
+  "method": {
+    "name": "sseAsyncDispatchCompletesWithoutAuthExceptionAndDirectRequestsStayProtected",
+    "digest": "89ef700fa9af5d929fca3e4133d48613c0a54fd53a0fa7ab2469e8d26b893dbf",
+    "signal": "pass"
+  },
+  "control": {
+    "name": "eventStreamsResumeAfterTheLastEventId",
+    "digest": "c753dc15f780b29ddf781cb04ea6734154ff4e6d03772d3afd695e72899de3d8",
+    "signal": "pass"
+  },
+  "suite": "dispatch",
+  "layer": "backend",
+  "exit": 0,
+  "xml": "89b2f70449c3abafe9c4a29be2f732b888ceeeaa2053e8af43ae04cdff1c17d1",
+  "source": "8a1b435bd71d2c48b8d9302cd4ed303da61c93c033438d768c9579dce88175e9",
+  "finished": 1798549264211,
+  "siblings": {
+    "dispatch": "pass"
+  }
+}

@@ -421,6 +421,53 @@ class QuestionParserTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "12月截至昨天GMV, 2026-12-01, this_month, mom, 2026-11-01, 2026-11-14",
+        "本周截至昨天GMV, 2026-12-14, this_week, wow, 2026-12-07, 2026-12-07",
+        "12月1日至12月14日GMV, 2026-12-01, , pop, 2026-11-17, 2026-11-30"
+    })
+    void acceptedModelDatesRetainTheUsersComparisonPeriod(
+            String question, String start, String cutoff, String kind, String from, String to) {
+        var model = F.semantics.current();
+        String query =
+                """
+                {"version":"semq/v1","metrics":["gmv"],"time":{"range":{"start":"%s","end":"2026-12-14"}}}
+                """
+                        .formatted(start);
+        var llm = new LlmQuestionParser((system, input) -> query, F.queries, parser);
+        var first = (ParseOutcome.Understood) llm.parse(question, model, alice);
+        assertThat(first.source()).isEqualTo("model");
+        var saved = QuestionFrame.fromMap(first.frame().toMap());
+        assertThat(saved.extra().cutoffPeriod()).isEqualTo(cutoff);
+        var next =
+                (ParseOutcome.Understood) parser.parse("看环比", model, alice, new Turn(saved, null));
+        assertThat(next.frame().compare()).isEqualTo(kind);
+        var dates =
+                F.queries.compile(next.query(), model, alice).resolvedTime().compare().get(kind);
+        assertThat(dates.start()).hasToString(from);
+        assertThat(dates.end()).hasToString(to);
+    }
+
+    @Test
+    void completedMeasureKeepsCutoffOnlyWhenTheDatesMatch() {
+        var model = F.semantics.current();
+        String question = "本月截至昨天退了多少钱";
+        String query =
+                """
+                {"version":"semq/v1","metrics":["refund_amount"],"time":{"range":{"start":"2026-12-01","end":"2026-12-14"}}}
+                """;
+        var llm = new LlmQuestionParser((system, input) -> query, F.queries, parser);
+        var accepted = (ParseOutcome.Understood) llm.parse(question, model, alice);
+        assertThat(accepted.source()).isEqualTo("model");
+        assertThat(accepted.frame().extra().cutoffPeriod()).isEqualTo("this_month");
+        var different =
+                new LlmQuestionParser(
+                        (system, input) -> query.replace("12-14", "12-15"), F.queries, parser);
+        assertThat(different.parse(question, model, alice))
+                .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+
     @Test
     void contextualChangeKeepsFiltersAndTime() {
         var model = F.semantics.current();
