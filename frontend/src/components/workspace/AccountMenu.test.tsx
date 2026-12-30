@@ -38,12 +38,12 @@ const press = (key: string) => {
 }
 
 describe('账户菜单', () => {
-  const account = { name: '王敏', role: '分析师', theme: 'light' as const, onSignOut: vi.fn() }
+  const account = { name: '王敏', theme: 'light' as const, onSignOut: vi.fn() }
 
   it('直接选择主题，并标出当前主题', () => {
     const onTheme = vi.fn()
     show(<AccountMenu {...account} onTheme={onTheme} />)
-    click('账户：王敏，分析师')
+    click('账户：王敏')
     expect(button('浅色')?.getAttribute('aria-pressed')).toBe('true')
     click('企业蓝')
     expect(onTheme).toHaveBeenCalledWith('blue-nssa')
@@ -51,18 +51,29 @@ describe('账户菜单', () => {
 
   it('没有本地密码的账号不显示修改密码', () => {
     show(<AccountMenu {...account} onTheme={vi.fn()} />)
-    click('账户：王敏，分析师')
+    click('账户：王敏')
     expect(button('修改密码')).toBeUndefined()
     expect(button('退出登录')).toBeDefined()
   })
 
   it('Esc 先关闭菜单并交还焦点，不同时关闭外层抽屉', () => {
     show(<AccountMenu {...account} onTheme={vi.fn()} />)
-    click('账户：王敏，分析师')
+    click('账户：王敏')
     expect(press('Escape').defaultPrevented).toBe(true)
     expect(button('退出登录')).toBeUndefined()
-    expect(document.activeElement).toBe(button('账户：王敏，分析师'))
+    expect(document.activeElement).toBe(button('账户：王敏'))
     expect(press('Escape').defaultPrevented).toBe(false)
+  })
+
+  it('仅展示账号名称，收起态弹层同样只显示名称', () => {
+    show(<AccountMenu {...account} onTheme={vi.fn()} />)
+    const trigger = button('账户：王敏')
+    expect(trigger?.getAttribute('title')).toBe('王敏')
+    expect(trigger?.querySelector('.user')?.textContent).toBe('王敏')
+
+    show(<AccountMenu {...account} onTheme={vi.fn()} collapsed />)
+    click('账户：王敏')
+    expect(host.querySelector('.popover .user')?.textContent).toBe('王敏')
   })
 
   it('多个角色时先写权限最大的一个', () => {
