@@ -25,7 +25,6 @@ import { StewardView } from './components/StewardView'
 import { PageShell } from './components/ui'
 import { BrandMark } from './components/workspace/BrandMark'
 import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
-import { roleSummary } from './lib/accounts'
 import { api, auth, type LoginResult, type SignInOptions } from './lib/api'
 import { setDiagnosticsCacheScope } from './lib/diagnosticsCache'
 import { currentTheme } from './lib/chartTheme'
@@ -934,7 +933,6 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
           ? undefined
           : {
               name: userLabel,
-              role: roleSummary(roles),
               theme,
               onTheme: chooseTheme,
               onChangePassword:
