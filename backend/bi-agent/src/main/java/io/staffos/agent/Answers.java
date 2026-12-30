@@ -119,7 +119,9 @@ final class Answers {
             Scope scope,
             boolean needBaseline,
             boolean needSuggestions) {
-        if (needBaseline && needSuggestions) {
+        boolean fileBound =
+                model.datasets().stream().anyMatch(io.staffos.semantic.model.Dataset::questionFile);
+        if (needBaseline && needSuggestions && !fileBound) {
             try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
                 Future<String> baseFuture =
                         pool.submit(

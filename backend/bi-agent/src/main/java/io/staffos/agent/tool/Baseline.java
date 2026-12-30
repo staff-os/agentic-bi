@@ -72,6 +72,8 @@ public final class Baseline {
                 : new Gap(period + "没有数据", false);
     }
 
+    private record Check(String compare, String metric) {}
+
     /** 对比期缺数据时，变化率没有意义或算不出来，必须和数字一起说明。对比期完整时为空文本。 */
     public static String note(
             QueryService queries,
@@ -83,7 +85,6 @@ public final class Baseline {
         if (time == null || time.compare().isEmpty()) {
             return "";
         }
-        record Check(String compare, String metric) {}
         List<Check> checks = new ArrayList<>();
         for (String compare : time.compare().keySet()) {
             for (MetricRef m : query.metrics()) {
@@ -96,38 +97,7 @@ public final class Baseline {
         if (checks.isEmpty()) {
             return "";
         }
-        Map<Check, @Nullable Gap> results = new LinkedHashMap<>();
-        if (checks.size() == 1) {
-            Check c = checks.getFirst();
-            results.put(c, gap(queries, query, c.metric(), c.compare(), r, scope));
-        } else {
-            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-                List<Future<Gap>> futures = new ArrayList<>(checks.size());
-                for (Check c : checks) {
-                    futures.add(
-                            pool.submit(
-                                    OperationContext.callable(() ->
-                                            gap(
-                                                    queries,
-                                                    query,
-                                                    c.metric(),
-                                                    c.compare(),
-                                                    r,
-                                                    scope))));
-                }
-                for (int i = 0; i < checks.size(); i++) {
-                    results.put(checks.get(i), futures.get(i).get());
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("对比期检查被中断", e);
-            } catch (ExecutionException e) {
-                if (e.getCause() instanceof RuntimeException re) {
-                    throw re;
-                }
-                throw new IllegalStateException("对比期检查失败", e.getCause());
-            }
-        }
+        Map<Check, @Nullable Gap> results = evaluateChecks(queries, query, r, model, scope, checks);
         StringBuilder note = new StringBuilder();
         for (String compare : time.compare().keySet()) {
             Map<Gap, List<String>> gaps = new LinkedHashMap<>();
@@ -146,6 +116,45 @@ public final class Baseline {
                             .append(gap.partial() ? "，" + label + "仅供参考。" : "，无法计算" + label + "。"));
         }
         return note.toString();
+    }
+
+    private static Map<Check, @Nullable Gap> evaluateChecks(
+            QueryService queries,
+            SemanticQuery query,
+            QueryResult r,
+            SemanticModel model,
+            Scope scope,
+            List<Check> checks) {
+        Map<Check, @Nullable Gap> results = new LinkedHashMap<>();
+        boolean fileBound =
+                model.datasets().stream().anyMatch(io.staffos.semantic.model.Dataset::questionFile);
+        if (checks.size() == 1 || fileBound) {
+            for (Check c : checks) {
+                results.put(c, gap(queries, query, c.metric(), c.compare(), r, scope));
+            }
+            return results;
+        }
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Gap>> futures = new ArrayList<>(checks.size());
+            for (Check c : checks) {
+                futures.add(
+                        pool.submit(
+                                OperationContext.callable(() ->
+                                        gap(queries, query, c.metric(), c.compare(), r, scope))));
+            }
+            for (int i = 0; i < checks.size(); i++) {
+                results.put(checks.get(i), futures.get(i).get());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("对比期检查被中断", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new IllegalStateException("对比期检查失败", e.getCause());
+        }
+        return results;
     }
 
     /** 只看到部分分组时，没列出的分组可能有对比期数值，不下结论。 */

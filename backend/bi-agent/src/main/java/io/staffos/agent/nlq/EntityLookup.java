@@ -125,6 +125,8 @@ public final class EntityLookup {
 
     // ------------------------------------------------------------------ values
 
+    private record LookupTarget(Dataset ds, String dimension) {}
+
     private Map<String, EntityNames> names(
             List<SemanticSearch.Hit> hits,
             List<Leftover.Word> unread,
@@ -132,8 +134,7 @@ public final class EntityLookup {
             List<String> datasets,
             Scope scope,
             Turn turn) {
-        record Target(Dataset ds, String dimension) {}
-        List<Target> targets = new ArrayList<>();
+        List<LookupTarget> targets = new ArrayList<>();
         for (Dataset ds : sources(hits, model, datasets, scope, turn)) {
             for (var field : ds.fields()) {
                 String key = field.dimension();
@@ -144,56 +145,18 @@ public final class EntityLookup {
                         || !SemanticSearch.visible(model, d.domain(), scope)) {
                     continue;
                 }
-                targets.add(new Target(ds, d.key()));
+                targets.add(new LookupTarget(ds, d.key()));
             }
         }
         if (targets.isEmpty()) {
             return Map.of();
         }
         Map<String, Set<String>> values = new LinkedHashMap<>();
-        if (targets.size() == 1) {
-            Target t = targets.getFirst();
-            values.computeIfAbsent(t.dimension(), k -> new LinkedHashSet<>())
-                    .addAll(read(t.dimension(), t.ds(), model, scope, unread));
+        boolean fileBound = targets.stream().anyMatch(t -> t.ds().questionFile());
+        if (targets.size() == 1 || fileBound) {
+            readSequential(targets, model, scope, unread, values);
         } else {
-            long deadline = System.nanoTime() + BUDGET;
-            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-                List<Future<List<String>>> futures = new ArrayList<>(targets.size());
-                for (Target t : targets) {
-                    futures.add(
-                            pool.submit(
-                                    OperationContext.callable(() ->
-                                            read(t.dimension(), t.ds(), model, scope, unread))));
-                }
-                for (int i = 0; i < targets.size(); i++) {
-                    long remaining = deadline - System.nanoTime();
-                    if (remaining <= 0) {
-                        for (int j = i; j < futures.size(); j++) {
-                            futures.get(j).cancel(true);
-                        }
-                        break;
-                    }
-                    try {
-                        List<String> found = futures.get(i).get(remaining, TimeUnit.NANOSECONDS);
-                        if (!found.isEmpty()) {
-                            values.computeIfAbsent(
-                                            targets.get(i).dimension(), k -> new LinkedHashSet<>())
-                                    .addAll(found);
-                        }
-                    } catch (java.util.concurrent.TimeoutException e) {
-                        futures.get(i).cancel(true);
-                        for (int j = i + 1; j < futures.size(); j++) {
-                            futures.get(j).cancel(true);
-                        }
-                        break;
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    } catch (java.util.concurrent.ExecutionException ignored) {
-                        // 单个维度的取值读取失败不影响其他维度。
-                    }
-                }
-            }
+            readParallel(targets, model, scope, unread, values);
         }
         Map<String, EntityNames> out = new LinkedHashMap<>();
         values.forEach((key, found) -> {
@@ -203,6 +166,69 @@ public final class EntityLookup {
             }
         });
         return out;
+    }
+
+    private void readSequential(
+            List<LookupTarget> targets,
+            SemanticModel model,
+            Scope scope,
+            List<Leftover.Word> unread,
+            Map<String, Set<String>> values) {
+        long start = System.nanoTime();
+        for (LookupTarget t : targets) {
+            if (System.nanoTime() - start > BUDGET) {
+                break;
+            }
+            values.computeIfAbsent(t.dimension(), k -> new LinkedHashSet<>())
+                    .addAll(read(t.dimension(), t.ds(), model, scope, unread));
+        }
+    }
+
+    private void readParallel(
+            List<LookupTarget> targets,
+            SemanticModel model,
+            Scope scope,
+            List<Leftover.Word> unread,
+            Map<String, Set<String>> values) {
+        long deadline = System.nanoTime() + BUDGET;
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<List<String>>> futures = new ArrayList<>(targets.size());
+            for (LookupTarget t : targets) {
+                futures.add(
+                        pool.submit(
+                                OperationContext.callable(
+                                        () -> read(t.dimension(), t.ds(), model, scope, unread))));
+            }
+            for (int i = 0; i < targets.size(); i++) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) {
+                    cancelFrom(futures, i);
+                    break;
+                }
+                try {
+                    List<String> found = futures.get(i).get(remaining, TimeUnit.NANOSECONDS);
+                    if (!found.isEmpty()) {
+                        values.computeIfAbsent(
+                                        targets.get(i).dimension(), k -> new LinkedHashSet<>())
+                                .addAll(found);
+                    }
+                } catch (java.util.concurrent.TimeoutException e) {
+                    cancelFrom(futures, i);
+                    break;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (java.util.concurrent.ExecutionException ignored) {
+                    // 单个维度的取值读取失败不影响其他维度。
+                }
+            }
+        }
+    }
+
+    private static void cancelFrom(List<Future<List<String>>> futures, int from) {
+        for (int j = from; j < futures.size(); j++) {
+            futures.get(j).cancel(true);
+        }
     }
 
     private List<String> read(
