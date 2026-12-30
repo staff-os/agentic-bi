@@ -153,7 +153,7 @@ public final class NonAdditiveSql {
                 new Sql()
                         .add("(SELECT ")
                         .add(ds.baseAlias())
-                        .add(".*, ROW_NUMBER() OVER (")
+                        .add(".*, DENSE_RANK() OVER (")
                         .add(
                                 partitionExprs.isEmpty()
                                         ? ""

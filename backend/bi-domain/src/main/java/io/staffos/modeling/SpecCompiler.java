@@ -133,7 +133,12 @@ public final class SpecCompiler {
                     .filter(x -> !x.calculated() && x.alias().equals(alias))
                     .forEach(x -> out.add(x.column()));
         }
-        spec.joins().forEach(j -> j.keys().forEach(k -> out.add(k.baseColumn())));
+        spec.joins().stream()
+                .filter(j -> {
+                    String p = j.parentAlias();
+                    return p == null || p.isBlank() || alias.equals(p);
+                })
+                .forEach(j -> j.keys().forEach(k -> out.add(k.baseColumn())));
         try {
             FreshnessRule.parse(spec.freshnessSla())
                     .map(FreshnessRule::column)

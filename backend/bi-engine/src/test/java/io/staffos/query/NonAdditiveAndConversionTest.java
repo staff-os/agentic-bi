@@ -88,7 +88,7 @@ class NonAdditiveAndConversionTest {
                         ROOT,
                         new SemanticCompiler.Limits(1000, 10000, false));
         assertThat(compiled.sql())
-                .contains("ROW_NUMBER() OVER (PARTITION BY ")
+                .contains("DENSE_RANK() OVER (PARTITION BY ")
                 .contains("ORDER BY i.dt DESC) AS bi_na_rn")
                 .contains("WHERE bi_na_win.bi_na_rn = 1");
     }

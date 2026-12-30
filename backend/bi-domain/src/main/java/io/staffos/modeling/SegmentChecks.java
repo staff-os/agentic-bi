@@ -191,7 +191,12 @@ final class SegmentChecks {
             JoinSpec join,
             List<Issue> out) {
         boolean broken = out.stream().anyMatch(i -> i.blocking() && i.target().equals(TARGET));
-        if (draft.segments().isEmpty() || broken) {
+        String parentAlias = join.parentAlias();
+        boolean snowflakeChild =
+                parentAlias != null
+                        && !parentAlias.isBlank()
+                        && !draft.base().alias().equals(parentAlias);
+        if (draft.segments().isEmpty() || broken || snowflakeChild) {
             return;
         }
         for (String table : draft.baseTables()) {
