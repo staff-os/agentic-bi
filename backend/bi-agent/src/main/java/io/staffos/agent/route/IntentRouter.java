@@ -17,18 +17,18 @@ public final class IntentRouter {
 
     private static final Pattern PICKS =
             Pattern.compile(
-                    "(?:上涨|下滑|下跌|暴跌|波动)了?[^，,。的]{0,5}[0-9.]+\\s*(?:[%％]|个?百分点)"
-                            + "|(?:环比|同比)(?:上涨|下滑|下跌)了?的"
-                            + "|连续\\s*[0-9一二两三四五六七八九十]+\\s*(?:个?月|个?季度|周|个?星期|天|日)");
+                    LEXICON.expand(
+                            "(?:{{intent.picks_trend}})了?[^，,。的]{0,5}[0-9.]+\\s*(?:[%％]|个?百分点)"
+                                    + "|(?:{{intent.picks_compare}})了?的"
+                                    + "|连续\\s*[0-9一二两三四五六七八九十]+\\s*(?:个?月|个?季度|周|个?星期|天|日)"));
     private static final Pattern WHY = Pattern.compile(LEXICON.alternatives("intent.reason"));
 
     private static final Pattern SOCIAL =
-            Pattern.compile(
-                    LEXICON.expand("(?:{{intent.greeting}}|谢谢你?|{{intent.response}})[呀啊啦哦呢吗]*"));
+            Pattern.compile(LEXICON.expand("(?:{{intent.greeting}}|{{intent.response}})[呀啊啦哦呢吗]*"));
     private static final Pattern HELP =
             Pattern.compile(
                     LEXICON.expand(
-                            "你(都)?(能|会|可以)(做|干|帮|提供)什么|你能帮我什么|有什么功能|怎么({{intent.help}})|如何(使用|提问|问数|生成周报|生成报告)|使用帮助|^帮助$|^help$|介绍一下你"));
+                            "你(都)?(能|会|可以)(做|干|帮|提供)什么|{{intent.help_phrase}}|怎么({{intent.help}})|如何({{intent.help_how}})|^帮助$|^help$"));
 
     private static Pattern forms(String... parts) {
         return Pattern.compile(LEXICON.expand(String.join("|", parts)));
@@ -44,12 +44,12 @@ public final class IntentRouter {
     private static final Pattern DEFINITION =
             forms(
                     "{{intent.definition}}|{{intent.provenance}}",
-                    "怎么(?:{{intent.calculation}})|如何(?:计算|统计|定义)|计算(?:{{definition.method}})",
+                    "怎么(?:{{intent.calculation}})|如何(?:{{intent.definition_how}})|计算(?:{{definition.method}})",
                     "单位(?:是什么|呢|是啥)?$|是什么(?:意思)?[呀呢啊]?$|是啥|^什么是",
-                    "(?:介绍|解释)(?:一下|下)",
+                    "(?:{{intent.definition_intro}})",
                     "(?:哪些|什么)(?:可用的?|可以用的?)?(?:{{definition.object}})|{{definition.list}}",
-                    "支持.{0,6}(?:拆分|分组|维度)|能(?:否|不能).{0,8}(?:分组|拆分)",
-                    "可以?按.{0,8}(?:分析|拆分|分组)(?:吗|么)$");
+                    "支持.{0,6}(?:{{intent.group_noun}})|能(?:否|不能).{0,8}(?:{{intent.group_noun}})",
+                    "可以?按.{0,8}(?:{{intent.group_verb}})(?:吗|么)$");
 
     /** 句尾「是什么」多在问口径，带时间、排名或原因时问的是数。 */
     private static final Pattern WHAT = Pattern.compile("是(?:什么|啥)[呀呢啊]?$");
@@ -60,7 +60,7 @@ public final class IntentRouter {
             forms(
                     WINDOW,
                     "本月|这个?月|{{intent.relative}}",
-                    "最[高低多少大小好差快慢](?:的|.{0,5}[个名大家])|[前后]" + NUMBER + "|排名|排行",
+                    "最[高低多少大小好差快慢](?:的|.{0,5}[个名大家])|[前后]" + NUMBER + "|{{intent.figure_rank}}",
                     "(?:{{intent.change}}).{0,3}原因$");
 
     /** 问指标说明的名词，带时间也不是在取数。 */
@@ -92,7 +92,7 @@ public final class IntentRouter {
                     "{{intent.period}}|{{intent.aggregate}}|{{query.quantity}}",
                     "[一二三四五六七八九十]{1,3}月份?.{1,48}(?:几[一-龥]|比重|百分比|按.{1,20}去重|去重计数|加权求和|逐行计算)",
                     "前" + NUMBER + "|前[几多少]|按.{1,10}(看|拆|分)|按变化[量率]",
-                    "^(?:顺序|排序)(?:反过来|倒过来|反转)[。？?]?$",
+                    "^(?:{{intent.order_reverse}})[。？?]?$",
                     "{{query.action}}|{{intent.edit}}|只[看要]|逐[条笔]|^那.+呢");
     private static final Pattern SPLIT =
             Pattern.compile(
@@ -100,7 +100,17 @@ public final class IntentRouter {
     private static final Pattern NO_QUERY =
             Pattern.compile(
                     LEXICON.expand(
-                            "(不要|不用|不需要|(?<!性|类|级|分|区|差)别|不想|先不|无需)(再|帮我)?({{intent.execute}})|只(想|要)?(解释|介绍|了解|看口径)"));
+                            "({{intent.forbid_prefix}}|(?<!性|类|级|分|区|差)别)(再|帮我)?({{intent.execute}})|只(想|要)?({{intent.only_explain}})"));
+    private static final Pattern KEEP_CALIBER =
+            Pattern.compile(LEXICON.expand(".*(?:{{intent.keep_caliber}}).*"));
+    private static final Pattern GROUPING_CLAUSE =
+            Pattern.compile(LEXICON.expand("按照?[^，,。！？?\\s]{1,16}?(?:{{intent.group_clause}})"));
+    private static final Pattern ASKS_ABOUT =
+            Pattern.compile(
+                    LEXICON.expand(
+                            "(?!.*(?:{{followup.pronoun}}))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*"));
+    private static final Pattern DAY_KIND =
+            Pattern.compile(LEXICON.alternatives("followup.day_kind"));
 
     private final List<String> analysis;
     private final List<String> report;
@@ -130,8 +140,19 @@ public final class IntentRouter {
         return DATA.matcher(text).find();
     }
 
-    boolean forbidsQuery(String text) {
+    public boolean forbidsQuery(String text) {
         return NO_QUERY.matcher(text.replaceAll("[\\s，,。！？!?~～]+", "")).find();
+    }
+
+    /** 去掉分组子句后的文本；用于避免分组名本身触发闲聊误判。 */
+    public Optional<String> withoutGroupingClause(String text) {
+        String replaced = GROUPING_CLAUSE.matcher(text).replaceFirst("按字段分组");
+        return replaced.equals(text) ? Optional.empty() : Optional.of(replaced);
+    }
+
+    /** 已有上文查询时，识别简短追问或工作日/节假日限定。 */
+    public boolean isFollowUpCue(String text) {
+        return ASKS_ABOUT.matcher(text).matches() || DAY_KIND.matcher(text).find();
     }
 
     /** 仅拆分明确的口径说明和取数请求，保留原始筛选、时间和排序条件。 */
@@ -145,8 +166,7 @@ public final class IntentRouter {
         if (NO_QUERY.matcher(message).find() || !DEFINITION.matcher(message).find()) {
             return Optional.empty();
         }
-        if (explicitValues(message)
-                && message.matches(".*(?:沿用|按|使用|采用|保留)(?:原有|原|现行|默认|之前的)口径.*")) {
+        if (explicitValues(message) && KEEP_CALIBER.matcher(message).matches()) {
             return Optional.empty();
         }
         var split = SPLIT.matcher(message);
@@ -181,7 +201,7 @@ public final class IntentRouter {
     public Intent route(String message) {
         String m = message.toLowerCase(Locale.ROOT).replaceAll("[\\s，,。！？!?~～]+", "");
         if (SOCIAL.matcher(m).matches()
-                || m.matches(LEXICON.expand("(你好|您好|嗨|哈喽)({{intent.identity}})"))) {
+                || m.matches(LEXICON.expand("({{intent.hello}})({{intent.identity}})"))) {
             return Intent.CHAT;
         }
         if (HELP.matcher(m).find()) {
@@ -193,23 +213,24 @@ public final class IntentRouter {
         if (DEFINITION.matcher(m).find() && explicitValues(m)) {
             return dataRoute(message);
         }
-        if (m.matches(LEXICON.expand(".*({{intent.related}}).*(指标|数据集|数据源).*"))) {
+        if (m.matches(LEXICON.expand(".*({{intent.related}}).*({{intent.catalog_target}}).*"))) {
             return Intent.DISCOVERY;
         }
-        if (m.matches("(有哪些|有什么|能看哪些|可用的?)?(指标|维度|字段)(有哪些|都有什么|呢)?")
+        if (m.matches(LEXICON.expand("(有哪些|有什么|能看哪些|可用的?)?({{definition.object}})(有哪些|都有什么|呢)?"))
                 || DEFINITION.matcher(m).find()
                         && !asksForFigure(m)
-                        && !m.matches(".*(推荐|相关指标|关联指标|有哪些数据集).*")) {
+                        && !m.matches(LEXICON.expand(".*({{intent.definition_exclude}}).*"))) {
             return Intent.METADATA;
         }
         if (CATALOG.matcher(m).find()
-                && !m.matches(LEXICON.expand(".*({{intent.search}}).*(多少|趋势|排名).*"))) {
+                && !m.matches(
+                        LEXICON.expand(".*({{intent.search}}).*({{intent.search_value}}).*"))) {
             return Intent.DISCOVERY;
         }
         if (NO_QUERY.matcher(m).find()) {
             return Intent.UNKNOWN;
         }
-        if (m.matches(LEXICON.expand("(帮我|请|麻烦)?({{intent.trial}})"))) {
+        if (m.matches(LEXICON.expand("({{intent.polite_prefix}})?({{intent.trial}})"))) {
             return Intent.UNKNOWN;
         }
         return dataRoute(message);

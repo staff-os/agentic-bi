@@ -368,9 +368,9 @@ class AgentApiTest extends ApiTestSupport {
     void discoveryListsAllDatasetsAndRecommendsRelatedMetricsWithoutHardcodedRules()
             throws Exception {
         String sam = token("sam");
-        String sid = newSession(sam);
-        say(sid, sam, "有哪些可用的数据集");
-        var first = waitTurns(sid, sam, 1);
+        String firstSession = newSession(sam);
+        say(firstSession, sam, "有哪些可用的数据集");
+        var first = waitTurns(firstSession, sam, 1);
         var listReply =
                 first.stream()
                         .filter(e -> "dialogue".equals(e.get("type")))
@@ -378,8 +378,9 @@ class AgentApiTest extends ApiTestSupport {
                         .orElseThrow();
         assertThat(listReply.get("payload").toString()).contains("交易渠道日汇总", "库存日快照");
 
-        say(sid, sam, "我想了解公司的销售情况，有什么数据可以看");
-        var second = waitTurns(sid, sam, 2);
+        String secondSession = newSession(sam);
+        say(secondSession, sam, "我想了解公司的销售情况，有什么数据可以看");
+        var second = waitTurns(secondSession, sam, 1);
         var recReply =
                 second.stream()
                         .filter(e -> "dialogue".equals(e.get("type")))
@@ -389,8 +390,9 @@ class AgentApiTest extends ApiTestSupport {
                 .contains("建议先了解", "GMV")
                 .doesNotContain("期末库存");
 
-        say(sid, sam, "和GMV相关的指标有哪些");
-        var third = waitTurns(sid, sam, 3);
+        String thirdSession = newSession(sam);
+        say(thirdSession, sam, "和GMV相关的指标有哪些");
+        var third = waitTurns(thirdSession, sam, 1);
         var relatedReply =
                 third.stream()
                         .filter(e -> "dialogue".equals(e.get("type")))

@@ -310,4 +310,60 @@ class DialogueTest {
         assertThat(reply.payload().get("text").toString()).contains("智析助手");
         assertThat(reply.payload()).containsKey("prompts");
     }
+
+    @Test
+    void unknownTurnUsesClassifierWhileExplicitRefusalStaysBlocked() {
+        var calls = new AtomicInteger();
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("非取数请求不能进入查询");
+                            }
+
+                            @Override
+                            public Intent classify(String q, Scope scope, String id) {
+                                calls.incrementAndGet();
+                                return q.contains("help") ? Intent.HELP : Intent.DISCOVERY;
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "未识别分流").id();
+        fixture.agent.ask(id, "不要查上周GMV", alice);
+        fixture.agent.ask(id, "Can you help me explore?", alice);
+        fixture.agent.ask(id, "为什么天空是蓝色的", alice);
+
+        assertThat(calls).hasValue(2);
+        assertThat(
+                        fixture.events.after(id, 0).stream()
+                                .filter(e -> e.type().equals(EventType.INTENT))
+                                .map(e -> e.payload().get("intent")))
+                .containsExactly("UNKNOWN", "HELP", "DISCOVERY");
+    }
+
+    @Test
+    void catalogRecommendationDrivesDiscoveryWithoutHardcodedInterestWords() {
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("目录发现不能进入查询");
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                return text.contains("营收") ? List.of("gmv") : List.of();
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "目录推荐分流").id();
+        fixture.agent.ask(id, "营收表现", alice);
+        var events = fixture.events.after(id, 0);
+        assertThat(events)
+                .extracting(SessionEvent::type)
+                .containsExactly("user_message", "intent", "dialogue", "turn_done");
+        assertThat(events.get(1).payload()).containsEntry("intent", "DISCOVERY");
+        assertThat(events.get(2).payload().toString()).contains("GMV");
+    }
 }
