@@ -195,7 +195,7 @@ export function LineageCenter() {
     )
   }
   return (
-    <PageShell>
+    <PageShell className="bi-lineage-page">
       <PageHeader
         title="数据血缘"
         subtitle="从数据源追踪到看板和订阅，或选择一项资产查看它的来源与影响。"
