@@ -177,6 +177,22 @@ final class DefinitionCheck {
             }
             return;
         }
+        var conv = d.conversion();
+        if (conv != null) {
+            if (d.expression() != null
+                    || d.aggregation() != null
+                    || d.numerator() != null
+                    || d.denominator() != null) {
+                throw invalid("转化指标不能同时设置表达式、聚合或比率");
+            }
+            if (m.metric(conv.baseMetric()).isEmpty()) {
+                throw invalid("转化基准指标 " + conv.baseMetric() + " 不存在");
+            }
+            if (m.metric(conv.conversionMetric()).isEmpty()) {
+                throw invalid("转化目标指标 " + conv.conversionMetric() + " 不存在");
+            }
+            return;
+        }
         Dataset ds = m.dataset(dataset).orElseThrow(() -> invalid("指标的来源数据集 " + dataset + " 不存在"));
         atomic(d, ds);
     }

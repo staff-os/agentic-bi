@@ -192,6 +192,10 @@ public record MetricCaliber(
                 + "|"
                 + additivity
                 + "|"
-                + expression;
+                + expression
+                + "|"
+                + nonAdditive
+                + "|"
+                + conversion;
     }
 }
