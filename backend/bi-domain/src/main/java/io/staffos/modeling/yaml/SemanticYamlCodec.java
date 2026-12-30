@@ -107,21 +107,23 @@ public final class SemanticYamlCodec {
                                         ds.name(),
                                         ds.domain(),
                                         ds.dataSource(),
-                                        ds.baseTable(),
-                                        ds.baseAlias(),
+                                        canSeeSql ? ds.baseTable() : "",
+                                        canSeeSql ? ds.baseAlias() : "",
                                         ds.timeField(),
                                         canSeeSql ? ds.baseSql() : null,
                                         ds.baseFilters(),
-                                        ds.joins().stream()
-                                                .map(j ->
-                                                        new JoinEntry(
-                                                                j.table(),
-                                                                j.alias(),
-                                                                j.on(),
-                                                                j.cardinality().name(),
-                                                                j.type().name(),
-                                                                j.filters()))
-                                                .toList()))
+                                        canSeeSql
+                                                ? ds.joins().stream()
+                                                        .map(j ->
+                                                                new JoinEntry(
+                                                                        j.table(),
+                                                                        j.alias(),
+                                                                        j.on(),
+                                                                        j.cardinality().name(),
+                                                                        j.type().name(),
+                                                                        j.filters()))
+                                                        .toList()
+                                                : List.of()))
                         .toList();
 
         List<DimensionEntry> dimensions =

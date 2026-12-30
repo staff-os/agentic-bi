@@ -89,8 +89,194 @@ class NonAdditiveAndConversionTest {
                         new SemanticCompiler.Limits(1000, 10000, false));
         assertThat(compiled.sql())
                 .contains("ROW_NUMBER() OVER (PARTITION BY ")
-                .contains("ORDER BY dt DESC) AS bi_na_rn")
+                .contains("ORDER BY i.dt DESC) AS bi_na_rn")
                 .contains("WHERE bi_na_win.bi_na_rn = 1");
+    }
+
+    @Test
+    void separatesDifferentNonAdditiveWindowsAndPreservesTimeBucketsAndRowFilters() {
+        QueryFixture f =
+                new QueryFixture(
+                        DatasetPolicies.NONE,
+                        model -> {
+                            MetricCaliber orig = model.caliber("stock_qty@v1").orElseThrow();
+                            var ds = model.dataset(orig.dataset()).orElseThrow();
+                            String groupField =
+                                    ds.fields().stream()
+                                            .filter(fld ->
+                                                    !fld.calculated()
+                                                            && ds.baseAlias().equals(fld.alias())
+                                                            && !fld.key().equals("dt"))
+                                            .findFirst()
+                                            .orElseThrow()
+                                            .key();
+                            MetricCaliber closing =
+                                    new MetricCaliber(
+                                            orig.id(),
+                                            orig.metric(),
+                                            orig.version(),
+                                            orig.dataset(),
+                                            orig.aggregation(),
+                                            orig.numerator(),
+                                            orig.denominator(),
+                                            orig.filters(),
+                                            orig.timeField(),
+                                            Additivity.SEMI_ADDITIVE,
+                                            orig.scenario(),
+                                            orig.effectiveFrom(),
+                                            orig.effectiveTo(),
+                                            orig.status(),
+                                            orig.approver(),
+                                            orig.expression(),
+                                            orig.replaces(),
+                                            new NonAdditiveSpec(
+                                                    "dt", WindowChoice.MAX, List.of(groupField)),
+                                            null);
+                            var baseStock = model.metric("stock_qty").orElseThrow();
+                            var openingMetric =
+                                    new io.staffos.semantic.model.Metric(
+                                            "opening_stock_qty",
+                                            "期初库存",
+                                            List.of(),
+                                            "期初库存",
+                                            baseStock.domain(),
+                                            baseStock.type(),
+                                            baseStock.unit(),
+                                            baseStock.format(),
+                                            baseStock.polarity(),
+                                            "opening_stock_qty@v1",
+                                            "admin",
+                                            List.of(),
+                                            false);
+                            MetricCaliber opening =
+                                    new MetricCaliber(
+                                            "opening_stock_qty@v1",
+                                            "opening_stock_qty",
+                                            1,
+                                            orig.dataset(),
+                                            orig.aggregation(),
+                                            null,
+                                            null,
+                                            orig.filters(),
+                                            orig.timeField(),
+                                            Additivity.SEMI_ADDITIVE,
+                                            "期初",
+                                            orig.effectiveFrom(),
+                                            orig.effectiveTo(),
+                                            CaliberStatus.ACTIVE,
+                                            "admin",
+                                            null,
+                                            null,
+                                            new NonAdditiveSpec(
+                                                    "dt", WindowChoice.MIN, List.of(groupField)),
+                                            null);
+                            return model.toBuilder()
+                                    .putCaliber(closing)
+                                    .putMetric(openingMetric)
+                                    .putCaliber(opening)
+                                    .build();
+                        });
+
+        SemanticQuery q =
+                new QueryParser()
+                        .parse(
+                                """
+                                {
+                                  "version": "semq/v1",
+                                  "metrics": [{"metric": "stock_qty"}, {"metric": "opening_stock_qty"}],
+                                  "time": {"range": {"relative": "last_quarter"}, "grain": "month"}
+                                }
+                                """);
+        CompiledQuery compiled =
+                f.compiler.compile(
+                        q,
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        new SemanticCompiler.Limits(1000, 10000, false));
+        assertThat(compiled.sql())
+                .contains("ORDER BY i.dt DESC) AS bi_na_rn")
+                .contains("ORDER BY i.dt ASC) AS bi_na_rn")
+                .contains("UNION ALL");
+    }
+
+    @Test
+    void compilesConversionMetricThroughNormalSemQPipeline() {
+        QueryFixture f =
+                new QueryFixture(
+                        DatasetPolicies.NONE,
+                        model -> {
+                            var baseOrd = model.metric("order_cnt").orElseThrow();
+                            var convMetric =
+                                    new io.staffos.semantic.model.Metric(
+                                            "order_to_refund_rate",
+                                            "下单退款转化率",
+                                            List.of(),
+                                            "7日转化率",
+                                            baseOrd.domain(),
+                                            baseOrd.type(),
+                                            "%",
+                                            "0.0%",
+                                            baseOrd.polarity(),
+                                            "order_to_refund_rate@v1",
+                                            "admin",
+                                            List.of(),
+                                            false);
+                            MetricCaliber convCaliber =
+                                    new MetricCaliber(
+                                            "order_to_refund_rate@v1",
+                                            "order_to_refund_rate",
+                                            1,
+                                            "ds_trade",
+                                            null,
+                                            null,
+                                            null,
+                                            List.of(),
+                                            "dt",
+                                            Additivity.NON_ADDITIVE,
+                                            "7日转化率",
+                                            null,
+                                            null,
+                                            CaliberStatus.ACTIVE,
+                                            "admin",
+                                            null,
+                                            null,
+                                            null,
+                                            new ConversionSpec(
+                                                    "order_cnt",
+                                                    "refund_amount",
+                                                    MatchMode.DIMENSION,
+                                                    "channel",
+                                                    null,
+                                                    CalcMode.RATE,
+                                                    WindowType.WINDOW,
+                                                    7,
+                                                    "day"));
+                            return model.toBuilder()
+                                    .putMetric(convMetric)
+                                    .putCaliber(convCaliber)
+                                    .build();
+                        });
+
+        SemanticQuery q =
+                new QueryParser()
+                        .parse(
+                                """
+                                {
+                                  "version": "semq/v1",
+                                  "metrics": [{"metric": "order_to_refund_rate"}],
+                                  "time": {"range": {"relative": "last_week"}}
+                                }
+                                """);
+        CompiledQuery compiled =
+                f.compiler.compile(
+                        q,
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        new SemanticCompiler.Limits(1000, 10000, false));
+        assertThat(compiled.sql())
+                .contains("WITH bi_base AS (")
+                .contains("bi_conv AS (")
+                .contains("COUNT(DISTINCT c.bi_conv_key)");
     }
 
     @Test

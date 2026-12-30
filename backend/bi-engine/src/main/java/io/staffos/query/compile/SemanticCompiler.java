@@ -22,6 +22,7 @@ import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.model.NonAdditiveSpec;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.CaliberResolver;
 import java.util.ArrayList;
@@ -122,6 +123,7 @@ public final class SemanticCompiler {
             Dataset dataset,
             String timeField,
             boolean lastValue,
+            @Nullable NonAdditiveSpec nonAdditive,
             Period period,
             String suffix,
             List<BoundMetric> metrics) {}
@@ -195,7 +197,11 @@ public final class SemanticCompiler {
         if (q.detailRows()) {
             DetailQueries.validate(q, branches, metrics, masks);
         }
-        Sql sql = assemble(ctx, branches, cols, metrics, dims, limit, total, out);
+        var conv = ConversionCompiler.tryCompile(ctx, metrics, dims, permissions);
+        Sql sql =
+                ConversionCompiler.CompiledConversion.sqlOr(
+                        conv,
+                        () -> assemble(ctx, branches, cols, metrics, dims, limit, total, out));
         for (BoundMetric m : metrics) {
             if (total && m.caliber().additivity() == Additivity.NON_ADDITIVE) {
                 warnings.add(m.metric().key() + " 为不可加指标，合计行已按口径重新计算");
@@ -239,7 +245,7 @@ public final class SemanticCompiler {
                 sql.params(),
                 out,
                 caliberIds,
-                applied.datasets(),
+                ConversionCompiler.CompiledConversion.datasetsOr(conv, applied.datasets()),
                 lineageTime,
                 limit,
                 total,
@@ -447,22 +453,26 @@ public final class SemanticCompiler {
             Map<String, List<BoundMetric>> groups = new LinkedHashMap<>();
             for (BoundMetric m : metrics) {
                 String timeField = spec.field() == null ? m.caliber().timeField() : spec.field();
-                boolean last = m.caliber().additivity() == Additivity.SEMI_ADDITIVE;
+                boolean last =
+                        m.caliber().nonAdditive() == null
+                                && m.caliber().additivity() == Additivity.SEMI_ADDITIVE;
                 groups.computeIfAbsent(
-                                m.dataset().key() + "|" + timeField + "|" + last,
-                                k -> new ArrayList<>())
+                                NonAdditiveSql.groupKey(m, timeField, last), k -> new ArrayList<>())
                         .add(m);
             }
             for (List<BoundMetric> g : groups.values()) {
                 BoundMetric first = g.get(0);
                 String timeField =
                         spec.field() == null ? first.caliber().timeField() : spec.field();
-                boolean last = first.caliber().additivity() == Additivity.SEMI_ADDITIVE;
+                var na = first.caliber().nonAdditive();
+                boolean last =
+                        na == null && first.caliber().additivity() == Additivity.SEMI_ADDITIVE;
                 out.add(
                         new Branch(
                                 first.dataset(),
                                 timeField,
                                 last,
+                                na,
                                 period.getValue(),
                                 period.getKey(),
                                 g));
@@ -647,17 +657,9 @@ public final class SemanticCompiler {
                                     ctx, ds, timeField, br.period(), switched, grain, rowFilters));
         }
         String usedIn = select.text() + where.text() + String.join(", ", groupBy);
-        Sql from =
-                NonAdditiveSql.from(
-                        ds,
-                        aliases,
-                        nonAdditive,
-                        timeField,
-                        br.period(),
-                        switched,
-                        usedIn,
-                        ctx.dialect());
-        Sql sql = select.add(" FROM ").add(from).add(where);
+        Sql sql =
+                NonAdditiveSql.attach(
+                        ctx, br, select, aliases, timeField, switched, dims, where, usedIn);
         if (!groupBy.isEmpty() && !ctx.query().detailRows()) {
             sql.add(" GROUP BY " + String.join(", ", groupBy));
         }

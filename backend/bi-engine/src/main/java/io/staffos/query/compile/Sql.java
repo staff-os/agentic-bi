@@ -36,6 +36,13 @@ final class Sql {
         return this;
     }
 
+    static Sql of(String rawSql, List<Object> boundParams) {
+        Sql s = new Sql();
+        s.text.append(rawSql);
+        s.params.addAll(boundParams);
+        return s;
+    }
+
     boolean isEmpty() {
         return text.length() == 0;
     }

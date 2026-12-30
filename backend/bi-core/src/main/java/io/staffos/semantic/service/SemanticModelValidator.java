@@ -193,6 +193,20 @@ public final class SemanticModelValidator {
             checkComposite(model, c, expression, problems);
             return;
         }
+        var conversion = c.conversion();
+        if (conversion != null) {
+            if (model.metric(conversion.baseMetric()).isEmpty()) {
+                problems.add(what + ": base metric " + conversion.baseMetric() + " does not exist");
+            }
+            if (model.metric(conversion.conversionMetric()).isEmpty()) {
+                problems.add(
+                        what
+                                + ": conversion metric "
+                                + conversion.conversionMetric()
+                                + " does not exist");
+            }
+            return;
+        }
         var ds = model.dataset(c.dataset());
         if (ds.isEmpty()) {
             problems.add(what + ": dataset " + c.dataset() + " does not exist");

@@ -142,8 +142,8 @@ public record MetricCaliber(
                 null,
                 expression,
                 null,
-                null,
-                null);
+                nonAdditive,
+                conversion);
     }
 
     /**
@@ -169,8 +169,8 @@ public record MetricCaliber(
                 approver,
                 expression,
                 replaces,
-                null,
-                null);
+                nonAdditive,
+                conversion);
     }
 
     /**

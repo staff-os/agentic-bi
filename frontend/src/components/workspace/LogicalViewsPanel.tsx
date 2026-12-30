@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import type { DomainCard, LogicalView } from '../../lib/workbench'
 import { BiSelect } from '../ui'
+import { DeleteDialog } from '../ui/DeleteDialog'
 
 export function LogicalViewsPanel({
   isSteward,
@@ -25,6 +26,7 @@ export function LogicalViewsPanel({
   const [sql, setSql] = useState('')
   const [colsText, setColsText] = useState('id:STRING, dt:TIME')
   const [busy, setBusy] = useState(false)
+  const [deleting, setDeleting] = useState<LogicalView | null>(null)
 
   const reload = () => {
     setLoading(true)
@@ -99,13 +101,9 @@ export function LogicalViewsPanel({
 
   const remove = async (viewKey: string) => {
     setError(null)
-    try {
-      await api.logicalViews.remove(viewKey)
-      reload()
-      onChanged()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
+    await api.logicalViews.remove(viewKey)
+    reload()
+    onChanged()
   }
 
   return (
@@ -272,7 +270,7 @@ export function LogicalViewsPanel({
                       type="button"
                       className="danger"
                       aria-label={`删除逻辑视图 ${v.key}`}
-                      onClick={() => void remove(v.key)}
+                      onClick={() => setDeleting(v)}
                     >
                       <Trash2 size={13} aria-hidden="true" />
                     </button>
@@ -282,6 +280,17 @@ export function LogicalViewsPanel({
             ))}
           </tbody>
         </table>
+      )}
+      {deleting && (
+        <DeleteDialog
+          title="删除逻辑视图"
+          name={deleting.name}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => remove(deleting.key)}
+        >
+          确认删除逻辑视图「{deleting.name}」（{deleting.key}
+          ）？删除后引用该视图的数据集或语义包将无法解析。
+        </DeleteDialog>
       )}
     </section>
   )

@@ -76,8 +76,8 @@ public class LogicalViewService {
     public LogicalView create(Scope scope, LogicalViewRequest req) {
         SemanticModel current = semantics.current(scope);
         validate(req, current);
-        if (current.logicalView(req.key()).isPresent()) {
-            throw new BiException(ErrorCode.CONFLICT, "逻辑视图标识已存在：" + req.key());
+        if (semantics.current().logicalView(req.key()).isPresent()) {
+            throw new BiException(ErrorCode.CONFLICT, "逻辑视图标识已存在或已被占用：" + req.key());
         }
         LogicalView view =
                 new LogicalView(

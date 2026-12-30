@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 漏斗转化指标（{@link ConversionSpec}）确定性编译器。
@@ -36,6 +37,44 @@ public final class ConversionCompiler {
         public CompiledConversion {
             params = List.copyOf(params);
         }
+
+        List<String> datasets() {
+            return baseDataset.equals(conversionDataset)
+                    ? List.of(baseDataset)
+                    : List.of(baseDataset, conversionDataset);
+        }
+
+        static Sql sqlOr(
+                @Nullable CompiledConversion conv, java.util.function.Supplier<Sql> fallback) {
+            return conv != null ? Sql.of(conv.sql(), conv.params()) : fallback.get();
+        }
+
+        static List<String> datasetsOr(@Nullable CompiledConversion conv, List<String> fallback) {
+            return conv != null ? conv.datasets() : fallback;
+        }
+    }
+
+    static @Nullable CompiledConversion tryCompile(
+            SemanticCompiler.Ctx ctx,
+            List<SemanticCompiler.BoundMetric> metrics,
+            List<SemanticCompiler.BoundDim> dims,
+            PermissionEngine permissions) {
+        if (metrics.stream().noneMatch(m -> m.caliber().isConversion())) {
+            return null;
+        }
+        if (metrics.size() != 1
+                || !dims.isEmpty()
+                || ctx.grain() != null
+                || !ctx.spec().compare().isEmpty()) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "转化指标需单独查询且暂不支持维度拆解、时间粒度分组或同环比对比");
+        }
+        return compile(
+                ctx.model(),
+                ctx.scope(),
+                metrics.getFirst().caliber(),
+                ctx.time().period(),
+                permissions,
+                ctx.dialect());
     }
 
     public static CompiledConversion compile(
