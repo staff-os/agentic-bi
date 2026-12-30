@@ -661,7 +661,9 @@ public final class SemanticCompiler {
         String usedIn = select.text() + where.text() + String.join(", ", groupBy);
         Sql sql =
                 NonAdditiveSql.attach(
-                        ctx, br, select, aliases, timeField, switched, dims, where, usedIn);
+                        new NonAdditiveSql.AttachArgs(
+                                ctx, br, select, aliases, timeField, switched, dims, grain, where,
+                                usedIn));
         if (!groupBy.isEmpty() && !ctx.query().detailRows()) {
             sql.add(" GROUP BY " + String.join(", ", groupBy));
         }

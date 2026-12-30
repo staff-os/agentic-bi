@@ -59,7 +59,7 @@ public final class NonAdditiveSql {
                 + branchKey(m.caliber().nonAdditive());
     }
 
-    static Sql attach(
+    record AttachArgs(
             SemanticCompiler.Ctx ctx,
             SemanticCompiler.Branch br,
             Sql select,
@@ -67,31 +67,36 @@ public final class NonAdditiveSql {
             @Nullable DatasetField timeField,
             @Nullable Period switched,
             List<SemanticCompiler.BoundDim> dims,
+            @Nullable String grain,
             Sql where,
-            String usedIn) {
-        NonAdditiveSpec spec = br.nonAdditive();
+            String usedIn) {}
+
+    static Sql attach(AttachArgs args) {
+        NonAdditiveSpec spec = args.br().nonAdditive();
         if (spec == null) {
-            Sql from = BaseTables.from(br.dataset(), aliases, switched, usedIn, ctx.dialect());
-            return select.add(" FROM ").add(from).add(where);
+            Sql from =
+                    BaseTables.from(
+                            args.br().dataset(),
+                            args.aliases(),
+                            args.switched(),
+                            args.usedIn(),
+                            args.ctx().dialect());
+            return args.select().add(" FROM ").add(from).add(args.where());
         }
-        Sql from =
-                windowedFrom(
-                        ctx, br.dataset(), aliases, spec, timeField, switched, dims, where, usedIn);
-        return select.add(" FROM ").add(from);
+        Sql from = windowedFrom(args, spec);
+        return args.select().add(" FROM ").add(from);
     }
 
-    private static Sql windowedFrom(
-            SemanticCompiler.Ctx ctx,
-            Dataset ds,
-            Set<String> aliases,
-            NonAdditiveSpec spec,
-            @Nullable DatasetField timeField,
-            @Nullable Period switched,
-            List<SemanticCompiler.BoundDim> dims,
-            Sql where,
-            String usedIn) {
-        String grain = ctx.grain();
-        Dialect dialect = ctx.dialect();
+    private static Sql windowedFrom(AttachArgs args, NonAdditiveSpec spec) {
+        Dataset ds = args.br().dataset();
+        Set<String> aliases = args.aliases();
+        DatasetField timeField = args.timeField();
+        Period switched = args.switched();
+        List<SemanticCompiler.BoundDim> dims = args.dims();
+        String grain = args.grain();
+        Sql where = args.where();
+        String usedIn = args.usedIn();
+        Dialect dialect = args.ctx().dialect();
         DatasetField orderField =
                 ds.field(spec.dimension())
                         .orElseThrow(() ->

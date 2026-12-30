@@ -144,6 +144,16 @@ public final class SqlDatasets {
             JoinSpec join) {
         List<String> baseCols = join.keys().stream().map(KeyPair::baseColumn).toList();
         List<String> lookupCols = join.keys().stream().map(KeyPair::lookupColumn).toList();
+        String parentAlias = join.parentAlias();
+        boolean snowflakeChild =
+                parentAlias != null
+                        && !parentAlias.isBlank()
+                        && !draft.base().alias().equals(parentAlias);
+        if (snowflakeChild) {
+            String parentTable = draft.tableOf(parentAlias).orElse(draft.base().table());
+            return dataSources.checkJoin(
+                    tenant, source.key(), parentTable, join.table(), baseCols, lookupCols);
+        }
         if (draft.base().customSql()) {
             return dataSources.checkJoinSql(
                     tenant,
