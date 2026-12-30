@@ -15,7 +15,6 @@ import io.staffos.agent.route.IntentPolicy;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
-import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -23,7 +22,6 @@ import io.staffos.semantic.service.SemanticSearch;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** 会话分流只结束非取数轮次。混合请求先解释口径，再交由原有问数引擎完成。 */
@@ -34,8 +32,6 @@ record Dialogue(
         SessionEventStore events,
         io.staffos.query.QueryService queries,
         LanguageRouting languages) {
-    private static final Vocabulary LEXICON = Vocabulary.of("dialogue");
-
     Dialogue(
             SemanticRepository semantics,
             QuestionParser parser,
@@ -72,14 +68,6 @@ record Dialogue(
             String dataset,
             boolean lost,
             @Nullable EditHistory history) {}
-
-    private static final Pattern ASKS_ABOUT =
-            Pattern.compile(
-                    LEXICON.expand(
-                            "(?!.*(?:{{chat.pronoun}}))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*"));
-
-    /** 「不分工作日」「只看休息日」只改日期范围，没有别的取数字眼。 */
-    private static final Pattern KIND_OF_DAY = Pattern.compile("工作日|休息日|节假日|法定假日");
 
     private Context context(String sessionId, Scope scope, Ask how) {
         if (how.fresh()) {
@@ -181,24 +169,26 @@ record Dialogue(
         return e;
     }
 
-    private Intent classify(String text, SemanticModel model, Scope scope, Ask how) {
+    private Intent classify(
+            String text, SemanticModel model, Scope scope, Ask how, boolean hasPrevious) {
         return io.staffos.common.OperationContext.measure(
                 io.staffos.common.OperationContext.Stage.ROUTE,
-                () -> classifyIntent(text, model, scope, how));
+                () -> classifyIntent(text, model, scope, how, hasPrevious));
     }
 
-    private Intent classifyIntent(String text, SemanticModel model, Scope scope, Ask how) {
+    private Intent classifyIntent(
+            String text, SemanticModel model, Scope scope, Ask how, boolean hasPrevious) {
         if (how.choice() != null) {
             return router.dataRoute(text);
         }
         Intent intent = router.route(text);
         // 分组名可能也是日常话题。仅在分组以外明确提及授权指标时重判，原文仍交给解析器核验。
         if (intent == Intent.CHAT) {
-            String outside = text.replaceFirst("按照?[^，,。！？?\\s]{1,16}?(?:分组|拆分|汇总)", "按字段分组");
-            if (!outside.equals(text)
-                    && router.route(outside) == Intent.QUERY
+            var outside = router.withoutGroupingClause(text);
+            if (outside.isPresent()
+                    && router.route(outside.get()) == Intent.QUERY
                     && new SemanticSearch()
-                            .mentions(model, outside, scope).stream()
+                            .mentions(model, outside.get(), scope).stream()
                                     .filter(h -> h.kind() == SemanticSearch.Kind.METRIC)
                                     .map(h -> model.metric(h.key()).orElseThrow())
                                     .anyMatch(m -> SemanticSearch.queryable(model, m, scope))) {
@@ -207,9 +197,11 @@ record Dialogue(
         }
         if (intent == Intent.ANALYSIS
                 && !IntentRouter.dataCue(text)
-                && new SemanticSearch().mentions(model, text, scope).isEmpty()
-                && !text.matches(LEXICON.expand(".*({{chat.business}}).*"))) {
-            return Intent.UNKNOWN;
+                && new SemanticSearch().mentions(model, text, scope).isEmpty()) {
+            return predictIntent(text, model, scope, how, hasPrevious);
+        }
+        if (intent == Intent.UNKNOWN && !router.forbidsQuery(text)) {
+            return predictIntent(text, model, scope, how, hasPrevious);
         }
         if (intent != Intent.QUERY || IntentRouter.dataCue(text)) {
             return intent;
@@ -219,10 +211,14 @@ record Dialogue(
                         .anyMatch(v -> v.question().equalsIgnoreCase(text.strip()))) {
             return Intent.QUERY;
         }
-        return predictIntent(text, scope, how);
+        return predictIntent(text, model, scope, how, hasPrevious);
     }
 
-    private Intent predictIntent(String text, Scope scope, Ask how) {
+    private Intent predictIntent(
+            String text, SemanticModel model, Scope scope, Ask how, boolean hasPrevious) {
+        if (hasPrevious && router.isFollowUpCue(text)) {
+            return Intent.UNKNOWN;
+        }
         try {
             var predicted = parser.classify(text, scope, how.modelId());
             if (predicted == Intent.CHAT
@@ -236,7 +232,8 @@ record Dialogue(
         } catch (RuntimeException ignored) {
             // 模型不可用或返回非约定标签时，继续使用本地引导，禁止自动执行模型给出的指令。
         }
-        if (text.matches(LEXICON.expand(".*({{chat.interest}}).*"))) {
+        var limited = DatasetLimits.limitTo(model, how.datasets());
+        if (!parser.recommend(text, limited, scope, how.modelId()).isEmpty()) {
             return Intent.DISCOVERY;
         }
         return Intent.UNKNOWN;
@@ -350,11 +347,12 @@ record Dialogue(
 
         events.routedVersion(model.version());
         var parts = how.choice() == null ? router.mixed(text).orElse(null) : null;
-        Intent intent = parts == null ? classify(text, model, scope, how) : Intent.METADATA;
         Context context = context(sid, scope, how);
-        if (intent == Intent.UNKNOWN
-                && context.previous() != null
-                && (ASKS_ABOUT.matcher(text).matches() || KIND_OF_DAY.matcher(text).find())) {
+        Intent intent =
+                parts == null
+                        ? classify(text, model, scope, how, context.previous() != null)
+                        : Intent.METADATA;
+        if (intent == Intent.UNKNOWN && context.previous() != null && router.isFollowUpCue(text)) {
             // 「国网呢」里的简称要到取数时才能核对，认不出时仍会追问。
             intent = Intent.QUERY;
         }
@@ -375,7 +373,10 @@ record Dialogue(
             return new Result(intent, text, null);
         }
         if (intent == Intent.CHAT) {
-            events.append(sid, EventType.DIALOGUE, ConversationCatalog.chat(text));
+            events.append(
+                    sid,
+                    EventType.DIALOGUE,
+                    ConversationCatalog.chat(text, parser, scope, how.modelId()));
             events.append(sid, EventType.TURN_DONE, Map.of());
             return new Result(intent, text, null);
         }

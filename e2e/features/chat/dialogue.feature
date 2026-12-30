@@ -65,7 +65,7 @@ Feature: Discover data and understand a metric in the same conversation
     When I ask "解释一下GMV口径，再看看上周是多少"
     Then the same reply should include the definition and data for "GMV"
     When I ask "谢谢你"
-    Then the assistant should reply without querying "不客气"
+    Then the assistant should reply without querying "智析助手"
     When I ask "那华东呢"
     Then the answer should be understood as "大区：华东"
     And the answer should say it kept "GMV、上周" from the previous question

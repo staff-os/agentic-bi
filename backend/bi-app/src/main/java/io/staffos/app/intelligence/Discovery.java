@@ -265,6 +265,7 @@ public class Discovery {
                         .orElse(new GraphIndex.Links(List.of(), "", false));
         var related = new HashSet<String>();
         links.edges().forEach(e -> related.add(e.source()));
+        String stemMatch = vectors.uniqueLabel(graph, text);
         List<MetricMatch> matches = new ArrayList<>();
         for (var doc : graph.documents()) {
             double score = scores.values().getOrDefault(doc.key(), 0.0);
@@ -279,6 +280,9 @@ public class Discovery {
             } else if (terms.stream()
                     .anyMatch(s -> s.contains(q) || (!s.isBlank() && q.contains(s)))) {
                 score += 2;
+                reason = "名称或同义词";
+            } else if (!stemMatch.isEmpty() && doc.key().equals(stemMatch)) {
+                score += 1.5;
                 reason = "名称或同义词";
             } else if (related.contains("metric:" + doc.key())) {
                 score += 1;

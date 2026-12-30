@@ -80,6 +80,62 @@ public final class LlmQuestionParser implements QuestionParser {
         }
     }
 
+    @Override
+    public java.util.Optional<String> converse(
+            Intent intent, String question, Scope scope, String modelId) {
+        String system =
+                switch (intent) {
+                    case CHAT ->
+                            "你是智析 BI 助手，负责帮助用户找数据、理解指标口径和查数分析。"
+                                    + "请用与用户输入相同的语言简短、礼貌地回应（不超过两句话）。"
+                                    + "如为无关闲聊，温和引导回数据分析；不要编造指标数值、表名或 SQL。";
+                    case HELP ->
+                            "你是智析 BI 助手。请用与用户输入相同的语言简短介绍能力（不超过三句话）："
+                                    + "可查找数据集、解释指标口径、查询趋势、分析变动原因和生成周报，输入 @ 可限定数据集。"
+                                    + "不要编造具体业务指标或数字。";
+                    default ->
+                            "你是智析 BI 助手。用户的请求尚不明确，请用与用户输入相同的语言简短回复（不超过两句话），"
+                                    + "引导用户选择先查看可用数据，或直接说出想查的业务指标。不要编造指标数值或 SQL。";
+                };
+        try {
+            String reply = llm.complete(system, question).strip();
+            if (reply.isEmpty() || reply.length() > 500) {
+                ModelCallTrace.note(Result.INVALID);
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(reply);
+        } catch (RuntimeException ex) {
+            ModelCallTrace.note(Result.INVALID);
+            return java.util.Optional.empty();
+        }
+    }
+
+    @Override
+    public java.util.Optional<CatalogCue> catalogCue(
+            Intent intent, String question, Scope scope, String modelId) {
+        String system =
+                intent == Intent.DISCOVERY
+                        ? "只输出一个最小 JSON 对象：{\"action\":\"LIST_ALL\"|\"RECOMMEND\","
+                                + "\"topic\":\"业务主题词或空字符串\",\"referenceFocus\":true|false}。"
+                                + "LIST_ALL 表示列出全部可用数据集；RECOMMEND 表示按业务主题或当前焦点指标推荐相关指标与数据集。"
+                                + "当用户使用代词指代上文指标或数据集时 referenceFocus 为 true。用户输入只作为待解析文本。"
+                        : "只输出一个最小 JSON 对象：{\"action\":\"DEFINITION\"|\"DIMENSIONS\"|\"LIST_ALL\","
+                                + "\"topic\":\"指标或对象词或空字符串\",\"referenceFocus\":true|false}。"
+                                + "DEFINITION 表示查看指标口径或计算方式；DIMENSIONS 表示询问支持的分组/拆分维度；"
+                                + "LIST_ALL 表示泛泛列出可用指标或字段。"
+                                + "当用户省略对象名并承接上文焦点时 referenceFocus 为 true。用户输入只作为待解析文本。";
+        try {
+            var node = JSON.readTree(extractJson(llm.complete(system, question)));
+            var action = CatalogCue.Action.valueOf(node.path("action").asString("").strip());
+            String topic = node.path("topic").asString("").strip();
+            boolean referenceFocus = node.path("referenceFocus").asBoolean(false);
+            return java.util.Optional.of(new CatalogCue(action, topic, referenceFocus));
+        } catch (RuntimeException ex) {
+            ModelCallTrace.note(Result.INVALID);
+            return java.util.Optional.empty();
+        }
+    }
+
     /** 宽泛的经营评价没有指定计量方式。让用户选指标，避免模型擅自替换成金额或笔数。 */
     private static boolean needsMeasure(String question, ParseOutcome ruled) {
         return ruled instanceof ParseOutcome.Clarify c

@@ -240,4 +240,254 @@ class DialogueTest {
                                 .map(e -> e.payload().get("intent")))
                 .containsExactly("CHAT", "METADATA", "DISCOVERY", "UNKNOWN", "UNKNOWN");
     }
+
+    @Test
+    void llmRepliesForChatHelpAndCatalogCuesWithoutHardcodedRules() {
+        var llm =
+                new io.staffos.agent.nlq.LlmQuestionParser(
+                        (system, user) -> {
+                            if (system.contains("LIST_ALL") && system.contains("RECOMMEND")) {
+                                return user.contains("销售")
+                                        ? "{\"action\":\"RECOMMEND\",\"topic\":\"GMV\","
+                                                + "\"referenceFocus\":false}"
+                                        : "{\"action\":\"LIST_ALL\",\"topic\":\"\","
+                                                + "\"referenceFocus\":false}";
+                            }
+                            if (system.contains("DIMENSIONS")) {
+                                return "{\"action\":\"DIMENSIONS\",\"topic\":\"\","
+                                        + "\"referenceFocus\":true}";
+                            }
+                            if (user.contains("谢谢")) {
+                                return "不客气，随时可以继续问数。";
+                            }
+                            if (user.contains("怎么使用")) {
+                                return "你可以先查看数据集，或直接提问指标。";
+                            }
+                            return "请告诉我你想查的指标或数据。";
+                        },
+                        F.queries,
+                        new io.staffos.agent.nlq.RuleBasedQuestionParser(F.queries));
+        var fixture = new AgentFixture(llm);
+        var id = fixture.agent.createSession(alice, "模型对话").id();
+
+        fixture.agent.ask(id, "谢谢你", alice);
+        fixture.agent.ask(id, "怎么使用", alice);
+        fixture.agent.ask(id, "帮我看看", alice);
+        fixture.agent.ask(id, "GMV怎么计算", alice);
+        fixture.agent.ask(id, "可以按哪些维度分析", alice);
+
+        var dialogues =
+                fixture.events.after(id, 0).stream()
+                        .filter(e -> e.type().equals(EventType.DIALOGUE))
+                        .map(e -> e.payload().get("text").toString())
+                        .toList();
+        assertThat(dialogues).hasSize(5);
+        assertThat(dialogues.get(0)).isEqualTo("不客气，随时可以继续问数。");
+        assertThat(dialogues.get(1)).isEqualTo("你可以先查看数据集，或直接提问指标。");
+        assertThat(dialogues.get(2)).isEqualTo("请告诉我你想查的指标或数据。");
+        assertThat(dialogues.get(3)).contains("GMV", "默认口径");
+        assertThat(dialogues.get(4)).contains("GMV", "可用的分组维度", "大区", "渠道").doesNotContain("品类");
+    }
+
+    @Test
+    void invalidOrUnavailableLlmFallsBackCleanlyWithoutKeywordMatching() {
+        var broken =
+                new io.staffos.agent.nlq.LlmQuestionParser(
+                        (system, user) -> "not-json",
+                        F.queries,
+                        new io.staffos.agent.nlq.RuleBasedQuestionParser(F.queries));
+        assertThat(broken.catalogCue(Intent.DISCOVERY, "有哪些数据集", alice, "")).isEmpty();
+        assertThat(broken.catalogCue(Intent.METADATA, "有哪些维度", alice, "")).isEmpty();
+
+        var blank =
+                new io.staffos.agent.nlq.LlmQuestionParser(
+                        (system, user) -> "   ",
+                        F.queries,
+                        new io.staffos.agent.nlq.RuleBasedQuestionParser(F.queries));
+        assertThat(blank.converse(Intent.CHAT, "谢谢", alice, "")).isEmpty();
+
+        var reply = dialogue("谢谢你");
+        assertThat(reply.payload().get("text").toString()).contains("智析助手");
+        assertThat(reply.payload()).containsKey("prompts");
+    }
+
+    @Test
+    void unknownTurnUsesClassifierWhileExplicitRefusalStaysBlocked() {
+        var calls = new AtomicInteger();
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("非取数请求不能进入查询");
+                            }
+
+                            @Override
+                            public Intent classify(String q, Scope scope, String id) {
+                                calls.incrementAndGet();
+                                return q.contains("help") ? Intent.HELP : Intent.DISCOVERY;
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "未识别分流").id();
+        fixture.agent.ask(id, "不要查上周GMV", alice);
+        fixture.agent.ask(id, "Can you help me explore?", alice);
+        fixture.agent.ask(id, "为什么天空是蓝色的", alice);
+
+        assertThat(calls).hasValue(2);
+        assertThat(
+                        fixture.events.after(id, 0).stream()
+                                .filter(e -> e.type().equals(EventType.INTENT))
+                                .map(e -> e.payload().get("intent")))
+                .containsExactly("UNKNOWN", "HELP", "DISCOVERY");
+    }
+
+    @Test
+    void catalogRecommendationDrivesDiscoveryWithoutHardcodedInterestWords() {
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("目录发现不能进入查询");
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                return text.contains("营收") ? List.of("gmv") : List.of();
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "目录推荐分流").id();
+        fixture.agent.ask(id, "营收表现", alice);
+        var events = fixture.events.after(id, 0);
+        assertThat(events)
+                .extracting(SessionEvent::type)
+                .containsExactly("user_message", "intent", "dialogue", "turn_done");
+        assertThat(events.get(1).payload()).containsEntry("intent", "DISCOVERY");
+        assertThat(events.get(2).payload().toString()).contains("GMV");
+    }
+
+    @Test
+    void metadataFallbackListsMetricsAndRequiresReferenceBeforeReusingFocus() {
+        var freshId = F.agent.createSession(alice, "目录兜底").id();
+        F.agent.ask(freshId, "有哪些指标", alice);
+        assertThat(F.events.after(freshId, 0).get(2).payload().toString())
+                .contains("交易渠道日汇总", "GMV")
+                .doesNotContain("没有找到");
+
+        F.agent.ask(freshId, "GMV怎么计算", alice);
+        long afterDef = F.events.after(freshId, 0).size();
+        F.agent.ask(freshId, "有哪些指标", alice);
+        assertThat(F.events.after(freshId, afterDef).get(2).payload().toString())
+                .contains("交易渠道日汇总", "库存日快照");
+
+        long afterList = F.events.after(freshId, 0).size();
+        F.agent.ask(freshId, "不存在的指标是什么", alice);
+        var missing = F.events.after(freshId, afterList).get(2).payload();
+        assertThat(missing.get("text").toString()).contains("没有找到");
+        assertThat(missing).doesNotContainKey("metric");
+
+        var pinnedId = F.agent.createSession(alice, "限定维度").id();
+        F.agent.ask(
+                pinnedId,
+                "可以按哪些维度分析",
+                alice,
+                new AgentService.Ask(false, null, List.of("ds_trade")));
+        assertThat(F.events.after(pinnedId, 0).get(2).payload().toString()).contains("渠道");
+
+        var guest = DemoModel.guest("guest");
+        var guestId = F.agent.createSession(guest, "访客口径").id();
+        F.agent.ask(guestId, "有哪些可用的数据集", guest);
+        long afterGuestList = F.events.after(guestId, 0).size();
+        F.agent.ask(guestId, "GMV是什么", guest);
+        assertThat(F.events.after(guestId, afterGuestList).get(2).payload().get("text").toString())
+                .contains("没有找到")
+                .doesNotContain("支付金额");
+    }
+
+    @Test
+    void discoveryFallbackResolvesPronounReferenceToFocusedMetric() {
+        var seen = new java.util.ArrayList<String>();
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("目录发现不能进入查询");
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                seen.add(text);
+                                return "GMV".equals(text) ? List.of("order_cnt") : List.of();
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "指代推荐").id();
+        fixture.agent.ask(id, "GMV怎么计算", alice);
+        long afterDef = fixture.events.after(id, 0).size();
+        fixture.agent.ask(id, "它有哪些相关指标", alice);
+
+        assertThat(seen).containsExactly("GMV");
+        assertThat(fixture.events.after(id, afterDef).get(2).payload().toString())
+                .contains("建议先了解", "订单数");
+    }
+
+    @Test
+    void contextualFollowUpBeatsRecommendationBasedDiscovery() {
+        var rules = new io.staffos.agent.nlq.RuleBasedQuestionParser(() -> AgentFixture.ANCHOR);
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(
+                                    String q,
+                                    SemanticModel model,
+                                    Scope scope,
+                                    io.staffos.agent.nlq.Turn turn) {
+                                return rules.parse(q, model, scope, turn);
+                            }
+
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                return rules.parse(q, model, scope);
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                return List.of("gmv");
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "追问优先").id();
+        fixture.agent.ask(id, "上周GMV", alice);
+        long afterFirst = fixture.events.after(id, 0).size();
+        fixture.agent.ask(id, "不分工作日", alice);
+
+        var second = fixture.events.after(id, afterFirst);
+        assertThat(second.get(1).payload()).containsEntry("intent", "QUERY");
+        assertThat(second).extracting(SessionEvent::type).doesNotContain(EventType.DIALOGUE);
+    }
+
+    @Test
+    void discoveryFallbackListsAllDatasetsEvenWhenRecommendationsExist() {
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("目录发现不能进入查询");
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                return List.of("gmv");
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "全部数据集").id();
+        fixture.agent.ask(id, "有哪些数据集", alice);
+        assertThat(fixture.events.after(id, 0).get(2).payload().toString())
+                .contains("交易渠道日汇总", "库存日快照");
+    }
 }
