@@ -120,18 +120,27 @@ export function ChatView({
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<SavedQuestion | null>(null)
   const [businessChat, setBusinessChat] = useState(false)
+  // 试点设置只控制菜单。收到服务端可操作的卡片时，作废更早发出的菜单请求。
+  const menuVersion = useRef(0)
   useEffect(() => {
-    let current = true
-    api.business.settings().then(
-      (settings) => {
-        if (current) setBusinessChat(settings.businessChatMode === 'ACTIVE')
-      },
-      () => {
-        if (current) setBusinessChat(false)
-      },
-    )
+    let mounted = true
+    function refresh() {
+      const version = ++menuVersion.current
+      api.business.settings().then(
+        (settings) => {
+          if (mounted && menuVersion.current === version)
+            setBusinessChat(settings.businessChatMode === 'ACTIVE')
+        },
+        () => {
+          // 读取失败时保留上一次确认的菜单状态。
+        },
+      )
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
     return () => {
-      current = false
+      mounted = false
+      window.removeEventListener('focus', refresh)
     }
   }, [])
   const [saved, setSaved] = useState<SavedQuestion[]>([])
@@ -198,6 +207,13 @@ export function ChatView({
       current,
       (e) => {
         delivery.received(e)
+        if (
+          (e.type === 'business_clarification' || e.type === 'business_preview') &&
+          e.payload.actionable === true
+        ) {
+          menuVersion.current++
+          setBusinessChat(true)
+        }
         if (e.type === 'user_message') setDelayed(false)
         // 接口返回 202 时任务可能还在排队，等提问事件接手执行状态。
         const request = pending.current
@@ -316,7 +332,7 @@ export function ChatView({
     activeArtifact !== null &&
     (artifactPref.sid === current ? artifactPref.open : !compact)
 
-  const activeCard = businessChat && !filePin ? activeBusinessCard(turns.at(-1), pinned) : undefined
+  const activeCard = filePin ? undefined : activeBusinessCard(turns.at(-1), pinned)
   const send = useCallback(
     async (
       message: string | { cardSeq: number; choice: BusinessAction },

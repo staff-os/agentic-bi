@@ -628,4 +628,86 @@ class BusinessTurnApiTest extends IsolatedApiTestSupport {
             }
         }
     }
+
+    @Test
+    void expiredAfterAcceptanceFinishesExactlyOneTurn(
+            @Autowired io.staffos.common.ScopeResolver resolver) throws Exception {
+        mode("ACTIVE");
+        var path = session();
+        var preview = select(path, ask(path), "回款时片区");
+        var scope = resolver.resolve(io.staffos.query.demo.DemoModel.analyst("alice", "华东"));
+        var accepted =
+                business.action(
+                        path.substring(path.lastIndexOf('/') + 1),
+                        scope,
+                        new BusinessTurnService.Action(
+                                preview.path("seq").asLong(), "confirm", null, null, List.of()),
+                        java.util.function.UnaryOperator.identity());
+        business.expireAt(Instant.now().plusSeconds(301));
+        accepted.run();
+        var log = call(as(get(path + "/history"), user));
+        assertThat(log.size()).isEqualTo(12);
+        assertThat(log.at("/8/type").asString()).isEqualTo("user_message");
+        assertThat(log.at("/10/type").asString()).isEqualTo("error");
+        assertThat(log.at("/11/type").asString()).isEqualTo("turn_done");
+        assertThat(log.toString()).doesNotContain("resultId");
+    }
+
+    @Test
+    void aManualQueryBreaksThePendingChoice() throws Exception {
+        mode("ACTIVE");
+        var path = session();
+        var card = ask(path);
+        var id = path.substring(path.lastIndexOf('/') + 1);
+        var input =
+                Map.of(
+                        "session",
+                        id,
+                        "datasets",
+                        List.of(),
+                        "text",
+                        QUESTION.replace("按归属片区", "按发生时归属 按归属片区"));
+        var plan =
+                call(
+                        json(
+                                post(ROOT + "/explore/interpret"),
+                                user,
+                                mapper.writeValueAsString(input)));
+        var request =
+                Map.of("session", id, "datasets", List.of(), "id", plan.path("id").asString());
+        mvc.perform(json(post(ROOT + "/explore/execute"), user, mapper.writeValueAsString(request)))
+                .andExpect(status().isNoContent());
+        conflict(path, action(card, "cancel"));
+        var follow = message(path, "按发生时");
+        assertThat(follow.path("type").asString()).isNotIn("answer", "business_preview");
+    }
+
+    @Test
+    void acceptedChoiceSurvivesPilotRevocationAsAnError(
+            @Autowired io.staffos.common.ScopeResolver resolver) throws Exception {
+        mode("ACTIVE");
+        var path = session();
+        var card = ask(path);
+        var scope = resolver.resolve(io.staffos.query.demo.DemoModel.analyst("alice", "华东"));
+        var accepted =
+                business.action(
+                        path.substring(path.lastIndexOf('/') + 1),
+                        scope,
+                        new BusinessTurnService.Action(
+                                card.path("seq").asLong(),
+                                "select",
+                                card.at("/payload/options/0/id").asString(),
+                                null,
+                                List.of()),
+                        java.util.function.UnaryOperator.identity());
+        mode("OFF");
+        accepted.run();
+        var log = call(as(get(path + "/history"), user));
+        assertThat(log.size()).isEqualTo(8);
+        assertThat(log.at("/4/type").asString()).isEqualTo("user_message");
+        assertThat(log.at("/6/type").asString()).isEqualTo("error");
+        assertThat(log.at("/6/payload/code").asString()).isEqualTo("CONFLICT");
+        assertThat(log.at("/7/type").asString()).isEqualTo("turn_done");
+        assertThat(log.toString()).doesNotContain("resultId", "business_preview");
+    }
 }

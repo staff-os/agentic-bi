@@ -146,8 +146,9 @@ public class BusinessTurnService {
                             BusinessRouting.acknowledgement(text)
                                     ? card.result()
                                     : card.result().reply(text);
-                    if (reply != null) {
-                        task = () -> continueTurn(card, scope, text, reply);
+                    long seq = latest(card);
+                    if (seq > 0 && reply != null) {
+                        task = () -> replace(card, seq, scope, text, reply);
                         return;
                     }
                 }
@@ -277,10 +278,15 @@ public class BusinessTurnService {
 
     private SessionEvent user(
             String id, Scope who, List<String> datasets, String text, long parent) {
+        return userMessage(id, text, parent, agent.limitedTo(datasets, who));
+    }
+
+    private SessionEvent userMessage(
+            String id, String text, long parent, List<Map<String, String>> datasets) {
         var message = new LinkedHashMap<String, Object>();
         message.put("text", text);
         message.put("fresh", true);
-        message.put("datasets", agent.limitedTo(datasets, who));
+        message.put("datasets", datasets);
         if (parent > 0) {
             message.put("parentCardSeq", parent);
         }
@@ -306,17 +312,35 @@ public class BusinessTurnService {
         run(c.session(), () -> present(c, message.seq(), 0, result, result, false));
     }
 
-    private void continueTurn(Card card, Scope scope, String text, Result reply) {
-        replace(card, latest(card), scope, text, reply);
+    /** 接收前已核对来源序号。排队期间卡片可能过期，仍要给已接收的请求一个完整轮次。 */
+    private void resume(Card card, long seq, Scope scope, String text, Runnable task) {
+        var c = card.context();
+        var id = c.session();
+        run(
+                id,
+                () -> {
+                    List<Map<String, String>> datasets;
+                    try {
+                        datasets = agent.limitedTo(c.datasets(), scope);
+                    } catch (BiException changed) {
+                        // 排队期间限定范围可能失效。只记录本次操作，不再展示旧范围的名称。
+                        userMessage(id, text, seq, List.of());
+                        throw stale();
+                    }
+                    userMessage(id, text, seq, datasets);
+                    if (!valid(card, scope, c.datasets()) || !active.remove(id, card)) {
+                        throw stale();
+                    }
+                    try {
+                        task.run();
+                    } finally {
+                        discard(card);
+                    }
+                });
     }
 
     private void replace(Card card, long seq, Scope scope, String text, Result next) {
         var c = card.context();
-        if (!valid(card, scope, c.datasets()) || !active.remove(c.session(), card)) {
-            throw stale();
-        }
-        discard(card);
-        user(c.session(), scope, c.datasets(), text, seq);
         var renewed =
                 new Context(
                         c.session(),
@@ -326,7 +350,12 @@ public class BusinessTurnService {
                         c.version(),
                         c.access(),
                         c.batches());
-        run(c.session(), () -> present(renewed, card.origin(), seq, next, card.initial(), true));
+        resume(
+                card,
+                seq,
+                scope,
+                text,
+                () -> present(renewed, card.origin(), seq, next, card.initial(), true));
     }
 
     private void present(
@@ -380,9 +409,6 @@ public class BusinessTurnService {
                 found = 0;
             }
         }
-        if (found == 0) {
-            throw stale();
-        }
         return found;
     }
 
@@ -434,27 +460,25 @@ public class BusinessTurnService {
 
     private void end(Card card, Scope scope, Action action, String text, String reason) {
         String id = card.context().session();
-        if (!active.remove(id, card)) {
-            throw stale();
-        }
-        discard(card);
-        count(Mode.ACTIVE, "cancel".equals(action.action()) ? "CANCEL" : "ADJUST");
-        user(id, scope, action.datasets(), text, action.cardSeq());
-        finish(id, reason);
+        resume(
+                card,
+                action.cardSeq(),
+                scope,
+                text,
+                () -> {
+                    count(Mode.ACTIVE, "cancel".equals(action.action()) ? "CANCEL" : "ADJUST");
+                    finish(id, reason);
+                });
     }
 
     private void confirm(Card card, Scope scope, Action action, UnaryOperator<QueryResult> mask) {
         String id = card.context().session();
-        if (!active.remove(id, card)) {
-            throw stale();
-        }
-        user(id, scope, action.datasets(), "确认取数", action.cardSeq());
-        run(
-                id,
+        resume(
+                card,
+                action.cardSeq(),
+                scope,
+                "确认取数",
                 () -> {
-                    if (!valid(card, scope, action.datasets())) {
-                        throw stale();
-                    }
                     var request =
                             new BusinessExplorer.Execute(
                                     id,
@@ -470,11 +494,19 @@ public class BusinessTurnService {
             task.run();
         } catch (RuntimeException ex) {
             clear(id);
+            boolean expired =
+                    ex instanceof BiException conflict && conflict.code() == ErrorCode.CONFLICT;
             String message =
-                    ex instanceof BiException failure && failure.code() == ErrorCode.INVALID_QUERY
-                            ? failure.getMessage()
-                            : "当前可用范围内无法核对条件，请重新提问。";
-            events.append(id, EventType.ERROR, Map.of("message", message, "code", "INVALID_QUERY"));
+                    expired
+                            ? stale().getMessage()
+                            : ex instanceof BiException failure
+                                            && failure.code() == ErrorCode.INVALID_QUERY
+                                    ? failure.getMessage()
+                                    : "当前可用范围内无法核对条件，请重新提问。";
+            events.append(
+                    id,
+                    EventType.ERROR,
+                    Map.of("message", message, "code", expired ? "CONFLICT" : "INVALID_QUERY"));
             events.append(id, EventType.TURN_DONE, Map.of("error", true));
         }
     }
