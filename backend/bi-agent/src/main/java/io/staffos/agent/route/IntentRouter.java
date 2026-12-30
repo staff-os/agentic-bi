@@ -125,6 +125,10 @@ public final class IntentRouter {
             Pattern.compile(
                     LEXICON.expand(
                             ".*({{metadata.list_prefix}}).*({{definition.object}}).*|.*({{definition.object}})({{metadata.list_suffix}})?[？?]?"));
+    private static final Pattern DISCOVERY_SOURCE =
+            Pattern.compile(LEXICON.expand(".*({{catalog.scope}}).*"));
+    private static final Pattern DISCOVERY_RELATED =
+            Pattern.compile(LEXICON.expand(".*({{intent.related}}).*"));
 
     private final List<String> analysis;
     private final List<String> report;
@@ -169,10 +173,15 @@ public final class IntentRouter {
         return ASKS_ABOUT.matcher(text).matches() || DAY_KIND.matcher(text).find();
     }
 
-    /** 未配置目录模型时的目录发现兜底：识别指代上文焦点的推荐追问。 */
+    /** 未配置目录模型时的目录发现兜底：区分列出全部数据集与指代上文焦点的推荐追问。 */
     public static CatalogCue fallbackDiscoveryCue(String text) {
-        return new CatalogCue(
-                CatalogCue.Action.RECOMMEND, text, META_PRONOUN.matcher(text).matches());
+        boolean reference = META_PRONOUN.matcher(text).matches();
+        if (!reference
+                && DISCOVERY_SOURCE.matcher(text).matches()
+                && !DISCOVERY_RELATED.matcher(text).matches()) {
+            return new CatalogCue(CatalogCue.Action.LIST_ALL, "", false);
+        }
+        return new CatalogCue(CatalogCue.Action.RECOMMEND, text, reference);
     }
 
     /** 未配置目录模型时的元数据意图兜底：区分维度询问、目录列表和需有指代证据的焦点复用。 */

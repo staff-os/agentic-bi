@@ -468,4 +468,26 @@ class DialogueTest {
         assertThat(second.get(1).payload()).containsEntry("intent", "QUERY");
         assertThat(second).extracting(SessionEvent::type).doesNotContain(EventType.DIALOGUE);
     }
+
+    @Test
+    void discoveryFallbackListsAllDatasetsEvenWhenRecommendationsExist() {
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("目录发现不能进入查询");
+                            }
+
+                            @Override
+                            public List<String> recommend(
+                                    String text, SemanticModel model, Scope scope, String modelId) {
+                                return List.of("gmv");
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "全部数据集").id();
+        fixture.agent.ask(id, "有哪些数据集", alice);
+        assertThat(fixture.events.after(id, 0).get(2).payload().toString())
+                .contains("交易渠道日汇总", "库存日快照");
+    }
 }
