@@ -329,5 +329,54 @@ class NonAdditiveAndConversionTest {
                 .contains("DATEADD(DAY, 7, b.bi_conv_ts)");
         assertThat(compiled.baseDataset()).isEqualTo("ds_trade");
         assertThat(compiled.conversionDataset()).isEqualTo("ds_trade");
+
+        MetricCaliber monthConv =
+                new MetricCaliber(
+                        convCaliber.id(),
+                        convCaliber.metric(),
+                        1,
+                        "ds_trade",
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        "dt",
+                        Additivity.NON_ADDITIVE,
+                        "月度转化率",
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        "admin",
+                        null,
+                        null,
+                        null,
+                        new ConversionSpec(
+                                "order_cnt",
+                                "refund_amount",
+                                MatchMode.DIMENSION,
+                                "channel",
+                                null,
+                                CalcMode.RATE,
+                                WindowType.WINDOW,
+                                1,
+                                "month"));
+        var pg =
+                ConversionCompiler.compile(
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        monthConv,
+                        new Period(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)),
+                        f.permissions,
+                        Dialect.POSTGRES);
+        assertThat(pg.sql()).contains("INTERVAL '1 month'");
+        var oracle =
+                ConversionCompiler.compile(
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        monthConv,
+                        new Period(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)),
+                        f.permissions,
+                        Dialect.ORACLE);
+        assertThat(oracle.sql()).contains("ADD_MONTHS(b.bi_conv_ts, 1)");
     }
 }

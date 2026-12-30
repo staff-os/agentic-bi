@@ -65,8 +65,9 @@ public final class ConversionCompiler {
         if (metrics.size() != 1
                 || !dims.isEmpty()
                 || ctx.grain() != null
-                || !ctx.spec().compare().isEmpty()) {
-            throw new BiException(ErrorCode.INVALID_QUERY, "转化指标需单独查询且暂不支持维度拆解、时间粒度分组或同环比对比");
+                || !ctx.spec().compare().isEmpty()
+                || ctx.query().filters() != null) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "转化指标需单独查询且暂不支持附加筛选、维度拆解、时间粒度分组或同环比对比");
         }
         return compile(
                 ctx.model(),
@@ -118,6 +119,9 @@ public final class ConversionCompiler {
                     || relationSpec.keyPairs().isEmpty()) {
                 throw new BiException(ErrorCode.INVALID_QUERY, "ENTITY 模式转化指标必须引用已发布且包含键对的本体关系");
             }
+            if (relationSpec.keyPairs().size() != 1) {
+                throw new BiException(ErrorCode.INVALID_QUERY, "ENTITY 模式转化指标暂不支持多字段复合键关系");
+            }
             var pair = relationSpec.keyPairs().getFirst();
             baseJoinField = requireField(baseDs, pair.from());
             convJoinField = requireField(convDs, pair.to());
@@ -141,6 +145,9 @@ public final class ConversionCompiler {
                                             ErrorCode.INCOMPATIBLE_GRAIN,
                                             "转化数据集 " + convDs.key() + " 缺少转化关联维度 " + joinDim));
         }
+
+        permissions.requireField(baseDs, baseJoinField, scope);
+        permissions.requireField(convDs, convJoinField, scope);
 
         DatasetField baseTime = SemanticCompiler.timeField(baseDs, baseCal.timeField());
         DatasetField convTime = SemanticCompiler.timeField(convDs, convCal.timeField());
@@ -192,10 +199,10 @@ public final class ConversionCompiler {
         sql.add(" FROM bi_base b LEFT JOIN bi_conv c ON b.bi_conv_key = c.bi_conv_key AND ");
         if (spec.windowType() == WindowType.OFFSET) {
             sql.add("c.bi_conv_ts = ")
-                    .add(dateAdd("b.bi_conv_ts", spec.windowValue(), spec.windowUnit()));
+                    .add(dateAdd("b.bi_conv_ts", spec.windowValue(), spec.windowUnit(), dialect));
         } else {
             sql.add("c.bi_conv_ts >= b.bi_conv_ts AND c.bi_conv_ts <= ")
-                    .add(dateAdd("b.bi_conv_ts", spec.windowValue(), spec.windowUnit()));
+                    .add(dateAdd("b.bi_conv_ts", spec.windowValue(), spec.windowUnit(), dialect));
         }
         return new CompiledConversion(sql.text(), sql.params(), baseDs.key(), convDs.key());
     }
@@ -250,15 +257,52 @@ public final class ConversionCompiler {
         };
     }
 
-    private static String dateAdd(String col, int value, String unit) {
-        int days =
-                switch (unit) {
-                    case "week" -> value * 7;
-                    case "month" -> value * 30;
-                    case "hour" -> Math.max(1, (value + 23) / 24);
-                    default -> value;
-                };
-        return "DATEADD(DAY, " + days + ", " + col + ")";
+    private static String dateAdd(String col, int value, String unit, Dialect dialect) {
+        String normalized = unit == null ? "day" : unit.toLowerCase(java.util.Locale.ROOT);
+        return switch (dialect) {
+            case POSTGRES -> {
+                String pgUnit =
+                        switch (normalized) {
+                            case "hour" -> "hour";
+                            case "week" -> "week";
+                            case "month" -> "month";
+                            default -> "day";
+                        };
+                yield "(" + col + " + INTERVAL '" + value + " " + pgUnit + "')";
+            }
+            case MYSQL, STARROCKS -> {
+                String myUnit =
+                        switch (normalized) {
+                            case "hour" -> "HOUR";
+                            case "week" -> "WEEK";
+                            case "month" -> "MONTH";
+                            default -> "DAY";
+                        };
+                yield "DATE_ADD(" + col + ", INTERVAL " + value + " " + myUnit + ")";
+            }
+            case CLICKHOUSE ->
+                    switch (normalized) {
+                        case "hour" -> "addHours(" + col + ", " + value + ")";
+                        case "week" -> "addWeeks(" + col + ", " + value + ")";
+                        case "month" -> "addMonths(" + col + ", " + value + ")";
+                        default -> "addDays(" + col + ", " + value + ")";
+                    };
+            case ORACLE ->
+                    switch (normalized) {
+                        case "hour" -> "(" + col + " + NUMTODSINTERVAL(" + value + ", 'HOUR'))";
+                        case "week" ->
+                                "(" + col + " + NUMTODSINTERVAL(" + (value * 7) + ", 'DAY'))";
+                        case "month" -> "ADD_MONTHS(" + col + ", " + value + ")";
+                        default -> "(" + col + " + NUMTODSINTERVAL(" + value + ", 'DAY'))";
+                    };
+            case H2, SQLSERVER ->
+                    switch (normalized) {
+                        case "hour" -> "DATEADD(HOUR, " + value + ", " + col + ")";
+                        case "week" -> "DATEADD(DAY, " + (value * 7) + ", " + col + ")";
+                        case "month" -> "DATEADD(MONTH, " + value + ", " + col + ")";
+                        default -> "DATEADD(DAY, " + value + ", " + col + ")";
+                    };
+        };
     }
 
     private static Metric requireMetric(SemanticModel model, Scope scope, String key) {
