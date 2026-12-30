@@ -88,6 +88,7 @@ class CalcSqlTest {
                 fields,
                 List.of(),
                 List.of(),
+                List.of(),
                 List.of());
     }
 

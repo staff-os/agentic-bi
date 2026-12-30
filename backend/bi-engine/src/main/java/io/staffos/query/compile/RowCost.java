@@ -109,7 +109,8 @@ final class RowCost {
                         ds.freshnessSla(),
                         fields,
                         ds.baseSql(),
-                        ds.family());
+                        ds.family(),
+                        List.of());
         var id =
                 c.id()
                         + "~"
@@ -156,6 +157,8 @@ final class RowCost {
                         c.effectiveFrom(),
                         c.effectiveTo(),
                         c.status(),
+                        null,
+                        null,
                         null,
                         null,
                         null);

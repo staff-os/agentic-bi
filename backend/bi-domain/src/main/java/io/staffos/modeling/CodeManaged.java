@@ -97,7 +97,8 @@ final class CodeManaged {
                 fields,
                 List.of(),
                 metrics,
-                family == null ? List.of() : family.segments());
+                family == null ? List.of() : family.segments(),
+                List.of());
     }
 
     private static DatasetSpec.@Nullable AggSpec agg(

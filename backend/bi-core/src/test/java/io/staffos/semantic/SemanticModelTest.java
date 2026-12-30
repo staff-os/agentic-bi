@@ -65,7 +65,8 @@ class SemanticModelTest {
                                 d.freshnessSla(),
                                 fields,
                                 d.baseSql(),
-                                null))
+                                null,
+                                List.of()))
                 .build();
     }
 
@@ -195,7 +196,8 @@ class SemanticModelTest {
                         ds.freshnessSla(),
                         ds.fields(),
                         null,
-                        null);
+                        null,
+                        List.of());
         var repo = new InMemorySemanticRepository(model);
         assertThatThrownBy(() -> repo.update(b -> b.datasets(List.of(fanOut))))
                 .isInstanceOf(SemanticModelException.class)

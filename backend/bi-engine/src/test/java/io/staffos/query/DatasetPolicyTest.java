@@ -88,7 +88,8 @@ class DatasetPolicyTest {
                         ds.freshnessSla(),
                         fields,
                         ds.baseSql(),
-                        null);
+                        null,
+                        List.of());
         List<Dataset> datasets =
                 m.datasets().stream().map(d -> d.key().equals("ds_trade") ? changed : d).toList();
         return m.toBuilder().datasets(datasets).build();
@@ -408,7 +409,8 @@ class DatasetPolicyTest {
                                 ds.freshnessSla(),
                                 ds.fields(),
                                 ds.baseSql(),
-                                null))
+                                null,
+                                List.of()))
                 .putCaliber(
                         new MetricCaliber(
                                 c.id(),
@@ -427,7 +429,9 @@ class DatasetPolicyTest {
                                 c.status(),
                                 c.approver(),
                                 c.expression(),
-                                c.replaces()))
+                                c.replaces(),
+                                null,
+                                null))
                 .build();
     }
 

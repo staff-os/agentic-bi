@@ -303,7 +303,8 @@ class SyncServiceTest {
                                 null,
                                 "")),
                 sql,
-                null);
+                null,
+                List.of());
     }
 
     @Test

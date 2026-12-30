@@ -190,7 +190,8 @@ final class FreshnessFixture implements AutoCloseable {
                                 null,
                                 "")),
                 null,
-                null);
+                null,
+                List.of());
     }
 
     /** 销售数据集，2026-12-01 之前读取 {@code old}。 */
@@ -215,7 +216,8 @@ final class FreshnessFixture implements AutoCloseable {
                         List.of(
                                 new TimePartitionBinding(old, null, cut.minusDays(1), null),
                                 new TimePartitionBinding("fct", cut, null, null)),
-                        List.of("dt", "region_code", "amount")));
+                        List.of("dt", "region_code", "amount")),
+                List.of());
     }
 
     /** Publishes the sales dataset with the given update time, next to the demo datasets. */

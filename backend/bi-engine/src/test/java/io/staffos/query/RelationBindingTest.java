@@ -87,7 +87,8 @@ class RelationBindingTest {
                                 field("pay_amount", "decimal", SemanticType.MEASURE),
                                 field("is_test_account", "integer", SemanticType.IDENTIFIER)),
                         null,
-                        null);
+                        null,
+                        List.of());
         var target =
                 new Dataset(
                         "customer_history",
@@ -108,7 +109,8 @@ class RelationBindingTest {
                                 field("valid_to", "date", SemanticType.TIME),
                                 field("area", "varchar", SemanticType.DIMENSION)),
                         null,
-                        null);
+                        null,
+                        List.of());
         var payment =
                 new OntologyAsset(
                         "p",

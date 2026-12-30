@@ -193,7 +193,8 @@ public record RelationBinding(
                         fact.freshnessSla(),
                         fields,
                         fact.baseSql(),
-                        fact.family());
+                        fact.family(),
+                        List.of());
         return model.toBuilder().version(model.version()).putDataset(ds).build();
     }
 

@@ -127,7 +127,8 @@ class SemanticYamlCodecTest {
                                         null,
                                         "金额")),
                         null,
-                        null);
+                        null,
+                        List.of());
         return SemanticModel.builder()
                 .version(1)
                 .dataSources(List.of(new DataSource("dw", "DW", "h2")))
@@ -174,6 +175,8 @@ class SemanticYamlCodecTest {
                                 null,
                                 CaliberStatus.ACTIVE,
                                 "sam",
+                                null,
+                                null,
                                 null,
                                 null))
                 .build();

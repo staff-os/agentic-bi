@@ -88,7 +88,8 @@ class PreviewMasksTest {
                                         null,
                                         "联系人")),
                         null,
-                        null);
+                        null,
+                        List.of());
         SemanticModel model =
                 DEMO.toBuilder()
                         .putDataset(ds)

@@ -77,7 +77,8 @@ class TenantViewTest {
                                 trade.freshnessSla(),
                                 fields,
                                 null,
-                                null))
+                                null,
+                                List.of()))
                 .own(Owned.DATASET, "our_ds", "ours")
                 .putCaliber(
                         new MetricCaliber(
@@ -95,6 +96,8 @@ class TenantViewTest {
                                 null,
                                 null,
                                 c.status(),
+                                null,
+                                null,
                                 null,
                                 null,
                                 null))

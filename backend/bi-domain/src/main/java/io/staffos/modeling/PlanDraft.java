@@ -246,7 +246,8 @@ final class PlanDraft {
                 spec.fields(),
                 spec.dimensions(),
                 metrics,
-                spec.segments());
+                spec.segments(),
+                List.of());
     }
 
     private boolean compatible(MetricSpec metric) {

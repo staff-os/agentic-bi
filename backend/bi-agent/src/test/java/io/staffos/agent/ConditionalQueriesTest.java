@@ -383,7 +383,8 @@ class ConditionalQueriesTest {
                         original.freshnessSla(),
                         original.fields(),
                         null,
-                        null);
+                        null,
+                        List.of());
         var model = MODEL.toBuilder().putDataset(indexed).build();
         var question = "上周运营数量超过100件的单行程运费合计";
         var result =

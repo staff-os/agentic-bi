@@ -415,7 +415,8 @@ class DashboardPivotTest {
                         ds.freshnessSla(),
                         fields,
                         ds.baseSql(),
-                        null);
+                        null,
+                        List.of());
         return m.toBuilder()
                 .datasets(m.datasets().stream().map(d -> d == ds ? changed : d).toList())
                 .build();

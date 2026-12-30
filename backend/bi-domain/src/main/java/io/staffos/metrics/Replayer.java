@@ -181,7 +181,9 @@ final class Replayer {
                 c.status(),
                 c.approver(),
                 c.expression(),
-                c.replaces());
+                c.replaces(),
+                null,
+                null);
     }
 
     /** 每行一个取值。名称相同的行是不同的取值，不能合并。 */

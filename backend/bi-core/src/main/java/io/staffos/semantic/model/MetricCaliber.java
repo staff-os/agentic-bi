@@ -56,47 +56,6 @@ public record MetricCaliber(
                         com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                 @Nullable ConversionSpec conversion) {
 
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    public MetricCaliber(
-            String id,
-            String metric,
-            int version,
-            String dataset,
-            @Nullable Aggregation aggregation,
-            @Nullable Aggregation numerator,
-            @Nullable Aggregation denominator,
-            List<FieldFilter> filters,
-            String timeField,
-            Additivity additivity,
-            String scenario,
-            @Nullable LocalDate effectiveFrom,
-            @Nullable LocalDate effectiveTo,
-            CaliberStatus status,
-            @Nullable String approver,
-            @Nullable String expression,
-            @Nullable String replaces) {
-        this(
-                id,
-                metric,
-                version,
-                dataset,
-                aggregation,
-                numerator,
-                denominator,
-                filters,
-                timeField,
-                additivity,
-                scenario,
-                effectiveFrom,
-                effectiveTo,
-                status,
-                approver,
-                expression,
-                replaces,
-                null,
-                null);
-    }
-
     public MetricCaliber {
         filters = io.staffos.common.Copies.list(filters);
     }
@@ -182,6 +141,8 @@ public record MetricCaliber(
                 CaliberStatus.DRAFT,
                 null,
                 expression,
+                null,
+                null,
                 null);
     }
 
@@ -207,7 +168,9 @@ public record MetricCaliber(
                 nextStatus,
                 approver,
                 expression,
-                replaces);
+                replaces,
+                null,
+                null);
     }
 
     /**

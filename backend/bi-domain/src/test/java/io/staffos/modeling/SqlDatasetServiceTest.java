@@ -99,6 +99,7 @@ class SqlDatasetServiceTest {
                                         "number",
                                         Polarity.HIGHER_BETTER,
                                         null)),
+                        List.of(),
                         List.of());
 
         DatasetRecord saved =
@@ -175,6 +176,7 @@ class SqlDatasetServiceTest {
                         saved.draft().fields(),
                         saved.draft().dimensions(),
                         saved.draft().metrics(),
+                        List.of(),
                         List.of());
         assertThatThrownBy(() ->
                         fx.service.save(

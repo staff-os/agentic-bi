@@ -145,7 +145,8 @@ class AlternativesTest {
                         d.freshnessSla(),
                         d.fields(),
                         d.baseSql(),
-                        null);
+                        null,
+                        List.of());
         SemanticModel split = model.toBuilder().putDataset(moved).build();
         var u = (ParseOutcome.Understood) parser.parse("上周各大区的GMV和期末库存", split, sam);
         // 编译器拒绝跨数据源查询，单个指标可以查询。

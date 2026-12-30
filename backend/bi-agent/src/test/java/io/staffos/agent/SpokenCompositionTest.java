@@ -334,6 +334,8 @@ class SpokenCompositionTest {
                                 c.status(),
                                 c.approver(),
                                 null,
+                                null,
+                                null,
                                 null)));
     }
 }

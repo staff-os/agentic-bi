@@ -49,40 +49,6 @@ public record Dataset(
                         com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
                 List<FieldFilter> baseFilters) {
 
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    public Dataset(
-            String key,
-            String name,
-            String domain,
-            DatasetType type,
-            String grain,
-            String dataSource,
-            String baseTable,
-            String baseAlias,
-            List<Join> joins,
-            String timeField,
-            String freshnessSla,
-            List<DatasetField> fields,
-            @Nullable String baseSql,
-            @Nullable TableFamily family) {
-        this(
-                key,
-                name,
-                domain,
-                type,
-                grain,
-                dataSource,
-                baseTable,
-                baseAlias,
-                joins,
-                timeField,
-                freshnessSla,
-                fields,
-                baseSql,
-                family,
-                List.of());
-    }
-
     public Dataset {
         baseTable = baseTable == null ? "" : baseTable;
         joins = io.staffos.common.Copies.list(joins);

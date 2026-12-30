@@ -210,7 +210,8 @@ final class MetricFixture {
                                 d.freshnessSla(),
                                 fields,
                                 d.baseSql(),
-                                d.family())));
+                                d.family(),
+                                List.of())));
     }
 
     /** A fresh service over the same store and a freshly loaded model, as after a restart. */

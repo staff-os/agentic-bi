@@ -319,6 +319,7 @@ public class ModelingService {
                         inferred.fields(),
                         inferred.dimensions(),
                         List.of(),
+                        List.of(),
                         List.of());
         var initial = DatasetRecord.initial(tenant, user, spec, clock.instant());
         store.insert(initial);

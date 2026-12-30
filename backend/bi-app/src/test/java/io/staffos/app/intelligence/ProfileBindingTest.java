@@ -62,7 +62,8 @@ class ProfileBindingTest {
                         old.freshnessSla(),
                         fields,
                         null,
-                        null);
+                        null,
+                        List.of());
         var model = base.toBuilder().putDataset(ds).build();
         var source = mock(DataSourceRecord.class);
         when(source.key()).thenReturn(ds.dataSource());

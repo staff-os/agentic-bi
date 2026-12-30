@@ -285,7 +285,8 @@ class DashboardVersionsTest {
                                 ds.freshnessSla(),
                                 fields,
                                 ds.baseSql(),
-                                null));
+                                null,
+                                List.of()));
             }
             return b.removeDimension("channel");
         });

@@ -556,6 +556,7 @@ class PublicTableQaTest {
                         fields,
                         dims,
                         metrics,
+                        List.of(),
                         List.of());
         return new Spec(dataset, hints);
     }
@@ -732,6 +733,7 @@ class PublicTableQaTest {
                             spec.fields(),
                             spec.dimensions(),
                             metrics,
+                            List.of(),
                             List.of());
             var saved = modeling.save("t1", USER, "cinema", ready, 0);
             modeling.publish("t1", USER, "cinema", saved.version());

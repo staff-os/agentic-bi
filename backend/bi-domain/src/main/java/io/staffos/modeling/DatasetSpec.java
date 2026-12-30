@@ -53,40 +53,6 @@ public record DatasetSpec(
         List<TimePartitionBinding> segments,
         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FilterSpec> baseFilters) {
 
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    public DatasetSpec(
-            String key,
-            String name,
-            String description,
-            String domain,
-            String dataSource,
-            String grain,
-            String freshnessSla,
-            TableRef base,
-            List<JoinSpec> joins,
-            @Nullable String timeField,
-            List<FieldSpec> fields,
-            List<DimensionSpec> dimensions,
-            List<MetricSpec> metrics,
-            List<TimePartitionBinding> segments) {
-        this(
-                key,
-                name,
-                description,
-                domain,
-                dataSource,
-                grain,
-                freshnessSla,
-                base,
-                joins,
-                timeField,
-                fields,
-                dimensions,
-                metrics,
-                segments,
-                List.of());
-    }
-
     public @Nullable GrainEvidence grainEvidence() {
         return base.grainEvidence();
     }
@@ -106,7 +72,8 @@ public record DatasetSpec(
                 fields,
                 dimensions,
                 metrics,
-                segments);
+                segments,
+                List.of());
     }
 
     public DatasetSpec {

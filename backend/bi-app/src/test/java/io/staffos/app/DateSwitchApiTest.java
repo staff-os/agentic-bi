@@ -207,6 +207,7 @@ class DateSwitchApiTest extends IsolatedApiTestSupport {
                                 null)),
                 List.of(
                         new TimePartitionBinding("fct_traffic_his_di", null, oldUntil, "旧系统"),
-                        new TimePartitionBinding("fct_traffic_di", CUT, null, "新系统")));
+                        new TimePartitionBinding("fct_traffic_di", CUT, null, "新系统")),
+                List.of());
     }
 }

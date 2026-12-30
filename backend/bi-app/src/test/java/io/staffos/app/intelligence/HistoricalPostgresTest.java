@@ -184,7 +184,8 @@ class HistoricalPostgresTest {
                 "",
                 fields,
                 null,
-                null);
+                null,
+                List.of());
     }
 
     private static Dataset facts(String key, String table, String amount) {
@@ -241,6 +242,8 @@ class HistoricalPostgresTest {
                                         existing.effectiveTo(),
                                         existing.status(),
                                         existing.approver(),
+                                        null,
+                                        null,
                                         null,
                                         null))
                         .putOntologyAsset(HEAD, "t1")

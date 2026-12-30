@@ -112,6 +112,8 @@ public record Definition(
                 status,
                 approver,
                 expression,
+                null,
+                null,
                 null);
     }
 }

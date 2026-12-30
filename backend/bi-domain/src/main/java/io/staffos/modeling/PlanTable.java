@@ -137,6 +137,7 @@ record PlanTable(
                         fields,
                         dimensions,
                         List.of(),
+                        List.of(),
                         List.of());
         var keys =
                 table.columns().stream()

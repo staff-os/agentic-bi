@@ -116,7 +116,8 @@ class TableFamilyTest {
                 d.freshnessSla(),
                 fields,
                 null,
-                d.family());
+                d.family(),
+                List.of());
     }
 
     private static TimePartitionBinding segment(String table, LocalDate from, LocalDate to) {
@@ -147,7 +148,8 @@ class TableFamilyTest {
                 d.freshnessSla(),
                 d.fields(),
                 null,
-                new TableFamily(List.of(segments), List.copyOf(columns)));
+                new TableFamily(List.of(segments), List.copyOf(columns)),
+                List.of());
     }
 
     private static CompiledQuery compile(UnaryOperator<Dataset> change, String query) {
@@ -354,7 +356,8 @@ class TableFamilyTest {
                                             d.freshnessSla(),
                                             fields,
                                             null,
-                                            null),
+                                            null,
+                                            List.of()),
                                     segment("fct_trade_di", null, CUTOVER.minusDays(1)),
                                     segment("fct_trade_di_new", CUTOVER, null));
                         },

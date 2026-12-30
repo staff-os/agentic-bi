@@ -380,6 +380,52 @@
         },
         "type" : "object"
       },
+      "AiDraftRequest" : {
+        "properties" : {
+          "datasetKeys" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "prompt" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AiDraftResponse" : {
+        "properties" : {
+          "matchedDatasets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MatchedDataset"
+            },
+            "type" : "array"
+          },
+          "notices" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "suggestedBaseFilters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SuggestedBaseFilter"
+            },
+            "type" : "array"
+          },
+          "suggestedMetrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SuggestedMetric"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "AnalysisLayout" : {
         "properties" : {
           "calculations" : {
@@ -1665,6 +1711,47 @@
         },
         "type" : "object"
       },
+      "CheckRequest" : {
+        "properties" : {
+          "aggregation" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "denominator" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "excludeKey" : {
+            "type" : "string"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldFilter"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "numerator" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "synonyms" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "timeField" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Choice" : {
         "properties" : {
           "kind" : {
@@ -2052,6 +2139,42 @@
           },
           "username" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ConversionSpec" : {
+        "properties" : {
+          "baseMetric" : {
+            "type" : "string"
+          },
+          "calc" : {
+            "enum" : [ "RATE", "COUNT" ],
+            "type" : "string"
+          },
+          "conversionMetric" : {
+            "type" : "string"
+          },
+          "entityRelationId" : {
+            "type" : "string"
+          },
+          "joinDimension" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "DIMENSION", "ENTITY" ],
+            "type" : "string"
+          },
+          "windowType" : {
+            "enum" : [ "WINDOW", "OFFSET" ],
+            "type" : "string"
+          },
+          "windowUnit" : {
+            "type" : "string"
+          },
+          "windowValue" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2626,6 +2749,47 @@
         },
         "type" : "object"
       },
+      "DatasetEntry" : {
+        "properties" : {
+          "baseAlias" : {
+            "type" : "string"
+          },
+          "baseFilters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldFilter"
+            },
+            "type" : "array"
+          },
+          "baseSql" : {
+            "type" : "string"
+          },
+          "baseTable" : {
+            "type" : "string"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "joins" : {
+            "items" : {
+              "$ref" : "#/components/schemas/JoinEntry"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "timeField" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DatasetFreshness" : {
         "properties" : {
           "changedAt" : {
@@ -2837,6 +3001,12 @@
         "properties" : {
           "base" : {
             "$ref" : "#/components/schemas/TableRef"
+          },
+          "baseFilters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FilterSpec"
+            },
+            "type" : "array"
           },
           "dataSource" : {
             "type" : "string"
@@ -3303,6 +3473,24 @@
         },
         "type" : "object"
       },
+      "DiffEntry" : {
+        "properties" : {
+          "action" : {
+            "enum" : [ "CREATE", "UPDATE", "UNCHANGED" ],
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "summary" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DifferenceItem" : {
         "properties" : {
           "changes" : {
@@ -3409,6 +3597,32 @@
         },
         "type" : "object"
       },
+      "DimensionEntry" : {
+        "properties" : {
+          "domain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "parent" : {
+            "type" : "string"
+          },
+          "synonyms" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DimensionFilter" : {
         "properties" : {
           "default" : {
@@ -3493,6 +3707,43 @@
           "values" : {
             "items" : {
               "$ref" : "#/components/schemas/ValueSpec"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "DomainCard" : {
+        "properties" : {
+          "datasetCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "dimensionCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "metricCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "ontologyObjectCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "ontologyRelationCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "sampleMetrics" : {
+            "items" : {
+              "type" : "string"
             },
             "type" : "array"
           }
@@ -3597,6 +3848,38 @@
             "type" : "string"
           },
           "value" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DuplicateMatch" : {
+        "properties" : {
+          "caliberSummary" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "matchType" : {
+            "enum" : [ "EXACT_CALIBER", "SIMILAR_CALIBER", "SIMILAR_NAME" ],
+            "type" : "string"
+          },
+          "metricKey" : {
+            "type" : "string"
+          },
+          "metricName" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "score" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "suggestion" : {
+            "enum" : [ "REUSE_EXISTING", "NEW_CALIBER_VERSION", "CONFIRM_DISTINCT" ],
             "type" : "string"
           }
         },
@@ -5451,6 +5734,32 @@
         },
         "type" : "object"
       },
+      "JoinEntry" : {
+        "properties" : {
+          "alias" : {
+            "type" : "string"
+          },
+          "cardinality" : {
+            "type" : "string"
+          },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldFilter"
+            },
+            "type" : "array"
+          },
+          "on" : {
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "JoinRuleCandidate" : {
         "properties" : {
           "joinType" : {
@@ -5492,11 +5801,20 @@
           "evidence" : {
             "type" : "string"
           },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FilterSpec"
+            },
+            "type" : "array"
+          },
           "keys" : {
             "items" : {
               "$ref" : "#/components/schemas/KeyPair"
             },
             "type" : "array"
+          },
+          "parentAlias" : {
+            "type" : "string"
           },
           "table" : {
             "type" : "string"
@@ -5789,6 +6107,104 @@
         "required" : [ "key", "kind" ],
         "type" : "object"
       },
+      "LogicalView" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ViewColumn"
+            },
+            "type" : "array"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LogicalViewEntry" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ViewColumn"
+            },
+            "type" : "array"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "sql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LogicalViewRequest" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ViewColumn"
+            },
+            "type" : "array"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "expectedRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "sql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "LoginRequest" : {
         "properties" : {
           "password" : {
@@ -5891,6 +6307,31 @@
           "marked" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "MatchedDataset" : {
+        "properties" : {
+          "baseFilterCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "baseTable" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "fieldCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -6138,6 +6579,9 @@
           "composite" : {
             "type" : "boolean"
           },
+          "conversion" : {
+            "$ref" : "#/components/schemas/ConversionSpec"
+          },
           "dataset" : {
             "type" : "string"
           },
@@ -6166,6 +6610,9 @@
           },
           "metric" : {
             "type" : "string"
+          },
+          "nonAdditive" : {
+            "$ref" : "#/components/schemas/NonAdditiveSpec"
           },
           "numerator" : {
             "$ref" : "#/components/schemas/Aggregation"
@@ -6267,13 +6714,36 @@
         },
         "type" : "object"
       },
+      "MetricDuplicateReport" : {
+        "properties" : {
+          "matches" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DuplicateMatch"
+            },
+            "type" : "array"
+          },
+          "metricKey" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "MetricEntry" : {
         "properties" : {
-          "currentCaliber" : {
+          "additivity" : {
             "type" : "string"
           },
-          "definition" : {
+          "aggregation" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "conversion" : {
+            "$ref" : "#/components/schemas/ConversionSpec"
+          },
+          "dataset" : {
             "type" : "string"
+          },
+          "denominator" : {
+            "$ref" : "#/components/schemas/Aggregation"
           },
           "description" : {
             "type" : "string"
@@ -6281,8 +6751,14 @@
           "domain" : {
             "type" : "string"
           },
-          "domainName" : {
+          "expression" : {
             "type" : "string"
+          },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldFilter"
+            },
+            "type" : "array"
           },
           "format" : {
             "type" : "string"
@@ -6293,14 +6769,11 @@
           "name" : {
             "type" : "string"
           },
-          "offline" : {
-            "type" : "boolean"
+          "nonAdditive" : {
+            "$ref" : "#/components/schemas/NonAdditiveSpec"
           },
-          "pending" : {
-            "type" : "string"
-          },
-          "pendingNew" : {
-            "type" : "boolean"
+          "numerator" : {
+            "$ref" : "#/components/schemas/Aggregation"
           },
           "synonyms" : {
             "items" : {
@@ -6308,7 +6781,7 @@
             },
             "type" : "array"
           },
-          "type" : {
+          "timeField" : {
             "type" : "string"
           },
           "unit" : {
@@ -7259,6 +7732,24 @@
         },
         "type" : "object"
       },
+      "NonAdditiveSpec" : {
+        "properties" : {
+          "choice" : {
+            "enum" : [ "MAX", "MIN" ],
+            "type" : "string"
+          },
+          "dimension" : {
+            "type" : "string"
+          },
+          "windowGroupings" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "NullLimit" : {
         "properties" : {
           "field" : {
@@ -7529,6 +8020,35 @@
           "expectedRev" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyEntry" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "identityFields" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -11148,6 +11668,44 @@
         },
         "type" : "object"
       },
+      "SemanticYamlBundle" : {
+        "properties" : {
+          "datasets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DatasetEntry"
+            },
+            "type" : "array"
+          },
+          "dimensions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DimensionEntry"
+            },
+            "type" : "array"
+          },
+          "logicalViews" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LogicalViewEntry"
+            },
+            "type" : "array"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricEntry"
+            },
+            "type" : "array"
+          },
+          "ontology" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OntologyEntry"
+            },
+            "type" : "array"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SeriesRequest" : {
         "properties" : {
           "filters" : {
@@ -11676,6 +12234,62 @@
             "type" : "string"
           },
           "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SuggestedBaseFilter" : {
+        "properties" : {
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "datasetName" : {
+            "type" : "string"
+          },
+          "fieldKey" : {
+            "type" : "string"
+          },
+          "fieldName" : {
+            "type" : "string"
+          },
+          "rationale" : {
+            "type" : "string"
+          },
+          "recommendedOp" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SuggestedMetric" : {
+        "properties" : {
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "datasetName" : {
+            "type" : "string"
+          },
+          "duplicates" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DuplicateMatch"
+            },
+            "type" : "array"
+          },
+          "fieldKey" : {
+            "type" : "string"
+          },
+          "function" : {
+            "enum" : [ "SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX" ],
+            "type" : "string"
+          },
+          "suggestedKey" : {
+            "type" : "string"
+          },
+          "suggestedName" : {
+            "type" : "string"
+          },
+          "timeField" : {
             "type" : "string"
           }
         },
@@ -12391,6 +13005,58 @@
         },
         "type" : "object"
       },
+      "ValidationIssue" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ValidationResult" : {
+        "properties" : {
+          "diffs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DiffEntry"
+            },
+            "type" : "array"
+          },
+          "duplicates" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricDuplicateReport"
+            },
+            "type" : "array"
+          },
+          "issues" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ValidationIssue"
+            },
+            "type" : "array"
+          },
+          "parsed" : {
+            "$ref" : "#/components/schemas/SemanticYamlBundle"
+          },
+          "topologicalOrder" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "valid" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ValidationView" : {
         "properties" : {
           "changes" : {
@@ -12679,6 +13345,23 @@
         },
         "type" : "object"
       },
+      "ViewColumn" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "visible" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "VisibilityRequest" : {
         "properties" : {
           "visibility" : {
@@ -12825,6 +13508,61 @@
         },
         "type" : "object"
       },
+      "WorkbenchSummary" : {
+        "properties" : {
+          "datasetCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "dimensionCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "domainCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "logicalViewCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "metricCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "ontologyObjectCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "ontologyRelationCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "pendingReviewCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "WorkbenchView" : {
+        "properties" : {
+          "domains" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DomainCard"
+            },
+            "type" : "array"
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/WorkbenchSummary"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Workspace" : {
         "properties" : {
           "active" : {
@@ -12864,6 +13602,59 @@
           }
         },
         "type" : "object"
+      },
+      "YamlExportResponse" : {
+        "properties" : {
+          "schemaVersion" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "YamlImportResponse" : {
+        "properties" : {
+          "duplicates" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricDuplicateReport"
+            },
+            "type" : "array"
+          },
+          "logicalViewsApplied" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "notices" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "pendingGovernanceDiffs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DiffEntry"
+            },
+            "type" : "array"
+          },
+          "valid" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "YamlRequest" : {
+        "properties" : {
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
       }
     }
   },
@@ -12875,7 +13666,7 @@
   "paths" : {
     "/api/v1/accounts" : {
       "get" : {
-        "operationId" : "list_3",
+        "operationId" : "list_4",
         "responses" : {
           "200" : {
             "content" : {
@@ -12894,7 +13685,7 @@
         "tags" : [ "account-controller" ]
       },
       "post" : {
-        "operationId" : "create_3",
+        "operationId" : "create_4",
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -12940,7 +13731,7 @@
     },
     "/api/v1/accounts/{username}" : {
       "put" : {
-        "operationId" : "update_1",
+        "operationId" : "update_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "username",
@@ -17479,6 +18270,130 @@
         "tags" : [ "inbox-controller" ]
       }
     },
+    "/api/v1/logical-views" : {
+      "get" : {
+        "operationId" : "list_3",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/LogicalView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "logical-view-controller" ]
+      },
+      "post" : {
+        "operationId" : "create_3",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LogicalViewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LogicalView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "logical-view-controller" ]
+      }
+    },
+    "/api/v1/logical-views/{key}" : {
+      "delete" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "logical-view-controller" ]
+      },
+      "get" : {
+        "operationId" : "get",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LogicalView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "logical-view-controller" ]
+      },
+      "put" : {
+        "operationId" : "update_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LogicalViewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LogicalView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "logical-view-controller" ]
+      }
+    },
     "/api/v1/mcp" : {
       "get" : {
         "operationId" : "mcpStream",
@@ -17628,6 +18543,37 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/Replay"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/check-duplicates" : {
+      "post" : {
+        "operationId" : "checkDuplicates",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DuplicateMatch"
+                  },
+                  "type" : "array"
                 }
               }
             },
@@ -21519,7 +22465,7 @@
     },
     "/api/v1/questions/saved/{id}" : {
       "delete" : {
-        "operationId" : "delete_1",
+        "operationId" : "delete_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -22099,7 +23045,7 @@
     },
     "/api/v1/schedules/{id}" : {
       "delete" : {
-        "operationId" : "delete",
+        "operationId" : "delete_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -22311,6 +23257,34 @@
           }
         },
         "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/api/v1/semantic/ai-draft" : {
+      "post" : {
+        "operationId" : "aiDraft",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AiDraftRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AiDraftResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "semantic-controller" ]
       }
     },
     "/api/v1/semantic/catalog" : {
@@ -23134,6 +24108,113 @@
                     "$ref" : "#/components/schemas/Hit"
                   },
                   "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/workbench" : {
+      "get" : {
+        "operationId" : "workbench",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WorkbenchView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/yaml/export" : {
+      "get" : {
+        "operationId" : "exportYaml",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "domain",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "dataset",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/YamlExportResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/yaml/import" : {
+      "post" : {
+        "operationId" : "importYaml",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/YamlRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/YamlImportResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/yaml/validate" : {
+      "post" : {
+        "operationId" : "validateYaml",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/YamlRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ValidationResult"
                 }
               }
             },

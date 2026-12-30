@@ -119,7 +119,8 @@ public class LogicalViewService {
         LogicalView existing =
                 current.logicalView(key)
                         .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "逻辑视图不存在：" + key));
-        if (req.expectedRevision() != null && req.expectedRevision() != existing.revision()) {
+        Long expectedRev = req.expectedRevision();
+        if (expectedRev != null && expectedRev != existing.revision()) {
             throw new BiException(ErrorCode.CONFLICT, "逻辑视图已被其他人修改，请刷新后重试");
         }
         LogicalViewRequest normalized =

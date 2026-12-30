@@ -190,7 +190,9 @@ class DrilldownTest {
                             c.status(),
                             c.approver(),
                             null,
-                            c.replaces()));
+                            c.replaces(),
+                            null,
+                            null));
         });
         AnalysisReport report = explain(f, Map.of());
         assertThat(evidence(report, "drill:channel").columns()).doesNotContain("contribution");

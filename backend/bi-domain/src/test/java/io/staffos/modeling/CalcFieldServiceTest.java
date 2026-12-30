@@ -141,6 +141,7 @@ class CalcFieldServiceTest {
                         draft.fields(),
                         draft.dimensions(),
                         List.of(ENGAGED_TOTAL),
+                        List.of(),
                         List.of());
         return fx.service.save(ModelingFixture.TENANT, "sam", "traffic_daily", draft, r.version());
     }

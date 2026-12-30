@@ -68,6 +68,8 @@ class CaliberTextTest {
                         CaliberStatus.DRAFT,
                         null,
                         null,
+                        null,
+                        null,
                         null);
         assertThat(CaliberText.diff(v2, avg, model))
                 .containsExactly("计算：支付金额（元） 求和 → 支付金额（元） 平均值", "可加性：可加 → 不可加（合计按口径重新计算）");
@@ -130,6 +132,8 @@ class CaliberTextTest {
                 CaliberStatus.ACTIVE,
                 "ada",
                 expr,
+                null,
+                null,
                 null);
     }
 

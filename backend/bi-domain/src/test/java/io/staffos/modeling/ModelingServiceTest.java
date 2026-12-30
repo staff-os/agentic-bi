@@ -105,6 +105,7 @@ class ModelingServiceTest {
                         draft.fields(),
                         draft.dimensions(),
                         List.of(sum("page_view_total", "浏览量", "page_view"), bounceRate()),
+                        List.of(),
                         List.of());
         return fx.service.save(ModelingFixture.TENANT, "sam", "traffic_daily", draft, r.version());
     }
@@ -516,6 +517,7 @@ class ModelingServiceTest {
                         d.fields(),
                         d.dimensions(),
                         d.metrics(),
+                        List.of(),
                         List.of());
         return fx.service.validate(ModelingFixture.TENANT, "traffic_daily", draft).issues().stream()
                 .filter(i -> i.target().equals("freshness"))
@@ -548,6 +550,7 @@ class ModelingServiceTest {
                         new DatasetSpec.TableRef("fct_trade_di", "f"),
                         List.of(),
                         "dt",
+                        List.of(),
                         List.of(),
                         List.of(),
                         List.of(),
@@ -669,6 +672,7 @@ class ModelingServiceTest {
                         spec.fields(),
                         spec.dimensions(),
                         spec.metrics(),
+                        List.of(),
                         List.of());
         fx.store.records.put(
                 "traffic_daily",
@@ -719,6 +723,7 @@ class ModelingServiceTest {
                 d.fields(),
                 d.dimensions(),
                 metrics,
+                List.of(),
                 List.of());
     }
 }

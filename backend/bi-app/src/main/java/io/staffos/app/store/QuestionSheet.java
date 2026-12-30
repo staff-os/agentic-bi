@@ -172,6 +172,7 @@ record QuestionSheet(
                 fields,
                 inferred.dimensions(),
                 metrics,
+                List.of(),
                 List.of());
     }
 

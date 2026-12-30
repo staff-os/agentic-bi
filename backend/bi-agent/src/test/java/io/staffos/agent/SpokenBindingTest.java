@@ -102,6 +102,8 @@ class SpokenBindingTest {
                         CaliberStatus.ACTIVE,
                         null,
                         null,
+                        null,
+                        null,
                         null));
     }
 
@@ -141,7 +143,8 @@ class SpokenBindingTest {
                 ds.freshnessSla(),
                 fields,
                 ds.baseSql(),
-                ds.family());
+                ds.family(),
+                List.of());
     }
 
     private static ParseOutcome.Understood parse(String text) {

@@ -148,6 +148,7 @@ class TabularQuestionTest extends IsolatedApiTestSupport {
                         fields,
                         List.of(dim),
                         metrics,
+                        List.of(),
                         List.of());
         var saved = modeling.save("t1", "ada", KEY, spec, 0);
         modeling.publish("t1", "ada", KEY, saved.version());

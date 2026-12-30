@@ -310,6 +310,8 @@ class AttributionGraphTest {
                                         CaliberStatus.ACTIVE,
                                         "bob",
                                         "gmv / order_cnt",
+                                        null,
+                                        null,
                                         null)));
     }
 

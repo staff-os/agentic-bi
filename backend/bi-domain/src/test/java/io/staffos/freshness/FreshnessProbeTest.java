@@ -115,6 +115,7 @@ class FreshnessProbeTest {
                 ds.freshnessSla(),
                 fields,
                 ds.baseSql(),
-                null);
+                null,
+                List.of());
     }
 }

@@ -127,7 +127,8 @@ class SegmentedTablesTest {
                                 "number",
                                 Polarity.HIGHER_BETTER,
                                 null)),
-                segments);
+                segments,
+                List.of());
     }
 
     private void publish(DatasetRecord r) {
@@ -417,7 +418,8 @@ class SegmentedTablesTest {
                         d.fields(),
                         d.dimensions(),
                         d.metrics(),
-                        d.segments());
+                        d.segments(),
+                        List.of());
         List<Issue> out = new ArrayList<>();
         SegmentChecks.check(
                 sql,

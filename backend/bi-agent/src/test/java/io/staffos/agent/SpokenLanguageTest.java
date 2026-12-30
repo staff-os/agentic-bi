@@ -224,7 +224,8 @@ class SpokenLanguageTest {
                                     TRADE.freshnessSla(),
                                     TRADE.fields(),
                                     null,
-                                    null)));
+                                    null,
+                                    List.of())));
             b.metrics(
                     List.of(
                             new Metric(
@@ -259,6 +260,8 @@ class SpokenLanguageTest {
                                     null,
                                     cal.status(),
                                     cal.approver(),
+                                    null,
+                                    null,
                                     null,
                                     null)));
         }

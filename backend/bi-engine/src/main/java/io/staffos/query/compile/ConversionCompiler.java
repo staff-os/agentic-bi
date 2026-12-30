@@ -69,43 +69,38 @@ public final class ConversionCompiler {
         DatasetField baseJoinField;
         DatasetField convJoinField;
         if (spec.mode() == MatchMode.ENTITY) {
+            String entityRelId = spec.entityRelationId();
             OntologyAsset rel =
-                    spec.entityRelationId() == null
-                            ? null
-                            : model.ontologyAsset(spec.entityRelationId()).orElse(null);
+                    entityRelId == null ? null : model.ontologyAsset(entityRelId).orElse(null);
+            var relationSpec = rel == null ? null : rel.relation();
             if (rel == null
                     || rel.kind() != OntologyAsset.Kind.RELATION
-                    || rel.relation() == null
-                    || rel.relation().keyPairs().isEmpty()) {
+                    || relationSpec == null
+                    || relationSpec.keyPairs().isEmpty()) {
                 throw new BiException(ErrorCode.INVALID_QUERY, "ENTITY 模式转化指标必须引用已发布且包含键对的本体关系");
             }
-            var pair = rel.relation().keyPairs().getFirst();
+            var pair = relationSpec.keyPairs().getFirst();
             baseJoinField = requireField(baseDs, pair.from());
             convJoinField = requireField(convDs, pair.to());
         } else {
-            if (spec.joinDimension() == null || spec.joinDimension().isBlank()) {
+            String joinDim = spec.joinDimension();
+            if (joinDim == null || joinDim.isBlank()) {
                 throw new BiException(ErrorCode.INVALID_QUERY, "DIMENSION 模式转化指标必须指定关联维度");
             }
             baseJoinField =
-                    baseDs.fieldForDimension(spec.joinDimension())
-                            .or(() -> baseDs.field(spec.joinDimension()))
+                    baseDs.fieldForDimension(joinDim)
+                            .or(() -> baseDs.field(joinDim))
                             .orElseThrow(() ->
                                     new BiException(
                                             ErrorCode.INCOMPATIBLE_GRAIN,
-                                            "基准数据集 "
-                                                    + baseDs.key()
-                                                    + " 缺少转化关联维度 "
-                                                    + spec.joinDimension()));
+                                            "基准数据集 " + baseDs.key() + " 缺少转化关联维度 " + joinDim));
             convJoinField =
-                    convDs.fieldForDimension(spec.joinDimension())
-                            .or(() -> convDs.field(spec.joinDimension()))
+                    convDs.fieldForDimension(joinDim)
+                            .or(() -> convDs.field(joinDim))
                             .orElseThrow(() ->
                                     new BiException(
                                             ErrorCode.INCOMPATIBLE_GRAIN,
-                                            "转化数据集 "
-                                                    + convDs.key()
-                                                    + " 缺少转化关联维度 "
-                                                    + spec.joinDimension()));
+                                            "转化数据集 " + convDs.key() + " 缺少转化关联维度 " + joinDim));
         }
 
         DatasetField baseTime = SemanticCompiler.timeField(baseDs, baseCal.timeField());

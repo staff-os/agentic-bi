@@ -256,10 +256,9 @@ public final class SpecCompiler {
 
     /** The join condition, e.g. {@code f.region_code = r.region_code} or 2-level {@code r.area_code = a.area_code}. */
     public static String on(DatasetSpec spec, JoinSpec j) {
+        String parentAlias = j.parentAlias();
         String leftAlias =
-                j.parentAlias() == null || j.parentAlias().isBlank()
-                        ? spec.base().alias()
-                        : j.parentAlias();
+                parentAlias == null || parentAlias.isBlank() ? spec.base().alias() : parentAlias;
         StringJoiner on = new StringJoiner(" AND ");
         for (var k : j.keys()) {
             on.add(leftAlias + "." + k.baseColumn() + " = " + j.alias() + "." + k.lookupColumn());
@@ -468,6 +467,8 @@ public final class SpecCompiler {
                             null,
                             CaliberStatus.ACTIVE,
                             owner,
+                            null,
+                            null,
                             null,
                             null));
         }

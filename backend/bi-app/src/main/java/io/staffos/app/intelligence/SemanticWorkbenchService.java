@@ -230,7 +230,8 @@ public class SemanticWorkbenchService {
     public YamlImportResponse importYaml(Scope scope, String yaml) {
         SemanticModel current = semantics.current(scope);
         ValidationResult res = SemanticYamlCodec.validateYaml(yaml, current, scope);
-        if (!res.valid() || res.parsed() == null) {
+        var parsed = res.parsed();
+        if (!res.valid() || parsed == null) {
             throw new BiException(
                     ErrorCode.INVALID_QUERY,
                     "YAML 校验未通过："
@@ -239,7 +240,8 @@ public class SemanticWorkbenchService {
                                     .collect(Collectors.joining("；")));
         }
         int appliedViews = 0;
-        for (var v : res.parsed().logicalViews()) {
+        for (var v : parsed.logicalViews()) {
+            String sql = v.sql();
             var req =
                     new LogicalViewRequest(
                             v.key(),
@@ -247,7 +249,7 @@ public class SemanticWorkbenchService {
                             v.description(),
                             v.domain(),
                             v.dataSource(),
-                            v.sql() == null ? "" : v.sql(),
+                            sql == null ? "" : sql,
                             v.columns(),
                             null);
             if (current.logicalView(v.key()).isPresent()) {
@@ -271,14 +273,15 @@ public class SemanticWorkbenchService {
 
     public AiDraftResponse aiDraft(Scope scope, AiDraftRequest req) {
         SemanticModel m = semantics.current(scope);
+        String filterDomain = req.domain();
         List<Dataset> visibleDatasets =
                 m.datasets().stream()
                         .filter(ds -> !ds.questionFile())
                         .filter(ds -> SemanticSearch.visible(m, ds.domain(), scope))
                         .filter(ds ->
-                                req.domain() == null
-                                        || req.domain().isBlank()
-                                        || req.domain().equals(ds.domain()))
+                                filterDomain == null
+                                        || filterDomain.isBlank()
+                                        || filterDomain.equals(ds.domain()))
                         .sorted(Comparator.comparing(Dataset::key))
                         .toList();
 
@@ -365,8 +368,9 @@ public class SemanticWorkbenchService {
     }
 
     private static List<Dataset> selectDatasets(List<Dataset> visible, AiDraftRequest req) {
-        if (!req.datasetKeys().isEmpty()) {
-            Set<String> wanted = Set.copyOf(req.datasetKeys());
+        List<String> keys = req.datasetKeys();
+        if (keys != null && !keys.isEmpty()) {
+            Set<String> wanted = Set.copyOf(keys);
             return visible.stream().filter(ds -> wanted.contains(ds.key())).toList();
         }
         String p = req.prompt().toLowerCase(Locale.ROOT);

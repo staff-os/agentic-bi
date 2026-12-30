@@ -148,6 +148,8 @@ class TableWordingTest {
                                 CaliberStatus.ACTIVE,
                                 "ada",
                                 null,
+                                null,
+                                null,
                                 null));
             }
         }
@@ -166,7 +168,8 @@ class TableWordingTest {
                         "",
                         fields,
                         null,
-                        null));
+                        null,
+                        List.of()));
     }
 
     private static ParseOutcome ask(String question, String table) {

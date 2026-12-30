@@ -396,7 +396,8 @@ public final class AutoModeler {
                         next.fields(),
                         next.dimensions(),
                         metrics,
-                        next.segments());
+                        next.segments(),
+                        List.of());
         return adopted.withGrainEvidence(
                 adoptingGrain
                         ? GrainEvidence.capture(

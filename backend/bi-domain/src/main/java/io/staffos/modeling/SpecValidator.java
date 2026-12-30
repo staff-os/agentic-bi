@@ -258,13 +258,14 @@ public final class SpecValidator {
                 out.add(Issue.error(target, "请至少设置一对关联键"));
             }
             String leftAlias = spec.base().alias();
-            if (j.parentAlias() != null) {
-                if (j.parentAlias().equals(j.alias())) {
+            String parentAlias = j.parentAlias();
+            if (parentAlias != null) {
+                if (parentAlias.equals(j.alias())) {
                     out.add(Issue.error(target, "关联表不能以自身作为上级关联表"));
-                } else if (!j.parentAlias().equals(spec.base().alias())) {
-                    JoinSpec parent = byJoinAlias.get(j.parentAlias());
+                } else if (!parentAlias.equals(spec.base().alias())) {
+                    JoinSpec parent = byJoinAlias.get(parentAlias);
                     if (parent == null) {
-                        out.add(Issue.error(target, "上级关联表别名 " + j.parentAlias() + " 不存在"));
+                        out.add(Issue.error(target, "上级关联表别名 " + parentAlias + " 不存在"));
                     } else if (parent.parentAlias() != null) {
                         out.add(Issue.error(target, "受控雪花维表关联最多支持 2 级，不支持更深层级关联"));
                     } else {

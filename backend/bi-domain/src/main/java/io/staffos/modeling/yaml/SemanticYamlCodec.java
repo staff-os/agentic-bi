@@ -233,10 +233,11 @@ public final class SemanticYamlCodec {
         for (LogicalViewEntry v : views) {
             checkKey("logicalView", v.key(), seen, issues);
             checkDomain("logicalView", v.key(), v.domain(), current, issues);
-            if (v.sql() == null || v.sql().isBlank()) {
+            String viewSql = v.sql();
+            if (viewSql == null || viewSql.isBlank()) {
                 issues.add(new ValidationIssue("logicalView", v.key(), "ERROR", "逻辑视图缺少 SQL 定义"));
             } else {
-                String upper = v.sql().strip().toUpperCase(Locale.ROOT);
+                String upper = viewSql.strip().toUpperCase(Locale.ROOT);
                 if (!upper.startsWith("SELECT") && !upper.startsWith("WITH")) {
                     issues.add(
                             new ValidationIssue(
@@ -311,17 +312,19 @@ public final class SemanticYamlCodec {
         for (MetricEntry m : metrics) {
             checkKey("metric", m.key(), seen, issues);
             checkDomain("metric", m.key(), m.domain(), current, issues);
-            if ((m.expression() == null || m.expression().isBlank())
+            String metricExpr = m.expression();
+            String metricDataset = m.dataset();
+            if ((metricExpr == null || metricExpr.isBlank())
                     && m.conversion() == null
-                    && (m.dataset() == null
-                            || (!datasetKeys.contains(m.dataset())
-                                    && current.dataset(m.dataset()).isEmpty()))) {
+                    && (metricDataset == null
+                            || (!datasetKeys.contains(metricDataset)
+                                    && current.dataset(metricDataset).isEmpty()))) {
                 issues.add(
                         new ValidationIssue(
                                 "metric",
                                 m.key(),
                                 "ERROR",
-                                "原子指标引用的数据集 " + m.dataset() + " 不存在于当前空间或本 YAML 文件中"));
+                                "原子指标引用的数据集 " + metricDataset + " 不存在于当前空间或本 YAML 文件中"));
             }
             boolean exists = current.metric(m.key()).isPresent();
             diffs.add(

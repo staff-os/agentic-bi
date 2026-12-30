@@ -69,14 +69,22 @@ public final class SemanticDeduplicator {
 
     public static List<DuplicateMatch> check(SemanticModel model, Scope scope, CheckRequest req) {
         List<DuplicateMatch> hits = new ArrayList<>();
-        String exclude = req.excludeKey() == null ? "" : req.excludeKey().strip();
-        List<String> candidateNames = collectNames(req.name(), req.synonyms());
-        String candidateExpr = normalizeExpr(req.expression());
+        String rawExclude = req.excludeKey();
+        String exclude = rawExclude == null ? "" : rawExclude.strip();
+        String reqName = req.name();
+        List<String> reqSynonyms = req.synonyms();
+        List<String> candidateNames =
+                collectNames(
+                        reqName == null ? "" : reqName,
+                        reqSynonyms == null ? List.of() : reqSynonyms);
+        String reqExpr = req.expression();
+        String candidateExpr = normalizeExpr(reqExpr == null ? "" : reqExpr);
         Set<String> candidateDeps =
                 candidateExpr.isEmpty()
                         ? Set.of()
                         : Set.copyOf(MetricExpression.metrics(candidateExpr));
-        String candidateFilterSig = filterSignature(req.filters());
+        List<FieldFilter> reqFilters = req.filters();
+        String candidateFilterSig = filterSignature(reqFilters == null ? List.of() : reqFilters);
 
         for (Metric m : model.metrics()) {
             if (!exclude.isEmpty() && m.key().equalsIgnoreCase(exclude)) {
@@ -162,10 +170,11 @@ public final class SemanticDeduplicator {
             return null;
         }
         // Atomic / ratio metric comparison
-        if (req.dataset() == null || req.dataset().isBlank() || c.isComposite()) {
+        String reqDataset = req.dataset();
+        if (reqDataset == null || reqDataset.isBlank() || c.isComposite()) {
             return null;
         }
-        if (!req.dataset().equals(c.dataset())) {
+        if (!reqDataset.equals(c.dataset())) {
             return null;
         }
         boolean sameCore = sameCoreMeasure(req, c);
@@ -173,10 +182,11 @@ public final class SemanticDeduplicator {
             return null;
         }
         boolean sameFilters = candidateFilterSig.equals(filterSignature(c.filters()));
+        String reqTimeField = req.timeField();
         boolean sameTime =
-                req.timeField() == null
-                        || req.timeField().isBlank()
-                        || req.timeField().equals(c.timeField());
+                reqTimeField == null
+                        || reqTimeField.isBlank()
+                        || reqTimeField.equals(c.timeField());
         if (sameFilters && sameTime) {
             return new DuplicateMatch(
                     m.key(),

@@ -46,6 +46,8 @@ class CaliberTimelineTest {
                         CaliberStatus.RETIRED,
                         "sam",
                         null,
+                        null,
+                        null,
                         null);
         MetricCaliber v2 =
                 new MetricCaliber(
@@ -64,6 +66,8 @@ class CaliberTimelineTest {
                         null,
                         CaliberStatus.ACTIVE,
                         "ada",
+                        null,
+                        null,
                         null,
                         null);
         SemanticModel model = base.toBuilder().putCaliber(v1).putCaliber(v2).build();
@@ -105,6 +109,8 @@ class CaliberTimelineTest {
                         null,
                         CaliberStatus.ACTIVE,
                         "ada",
+                        null,
+                        null,
                         null,
                         null)
                 .effective(from, replaces);

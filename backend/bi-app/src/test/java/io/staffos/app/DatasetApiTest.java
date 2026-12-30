@@ -127,6 +127,7 @@ class DatasetApiTest extends ApiTestSupport {
                                         "number",
                                         Polarity.HIGHER_BETTER,
                                         null)),
+                        List.of(),
                         List.of());
         body(
                 json(
@@ -283,6 +284,7 @@ class DatasetApiTest extends ApiTestSupport {
                                 "number",
                                 Polarity.HIGHER_BETTER,
                                 null)),
+                List.of(),
                 List.of());
     }
 

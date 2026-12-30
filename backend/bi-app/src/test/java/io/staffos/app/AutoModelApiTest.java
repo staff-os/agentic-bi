@@ -1097,7 +1097,8 @@ class AutoModelApiTest extends IsolatedApiTestSupport {
                 raw.fields(),
                 raw.dimensions(),
                 metrics,
-                raw.segments());
+                raw.segments(),
+                List.of());
     }
 
     private static DatasetSpec.MetricSpec manualAggregate(

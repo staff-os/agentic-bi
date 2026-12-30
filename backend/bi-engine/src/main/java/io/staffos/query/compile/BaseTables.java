@@ -148,8 +148,9 @@ final class BaseTables {
     static List<Dataset.Join> orderedJoins(Dataset ds, Set<String> aliases) {
         Set<String> needed = new LinkedHashSet<>(aliases);
         for (Dataset.Join j : ds.joins()) {
-            if (needed.contains(j.alias()) && j.parentAlias() != null) {
-                needed.add(j.parentAlias());
+            String parent = j.parentAlias();
+            if (needed.contains(j.alias()) && parent != null) {
+                needed.add(parent);
             }
         }
         List<Dataset.Join> depth1 = new ArrayList<>();
@@ -158,7 +159,8 @@ final class BaseTables {
             if (!needed.contains(j.alias())) {
                 continue;
             }
-            if (j.parentAlias() == null || j.parentAlias().equals(ds.baseAlias())) {
+            String parent = j.parentAlias();
+            if (parent == null || parent.equals(ds.baseAlias())) {
                 depth1.add(j);
             } else {
                 depth2.add(j);
