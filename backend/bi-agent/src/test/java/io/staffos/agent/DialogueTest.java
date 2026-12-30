@@ -240,4 +240,74 @@ class DialogueTest {
                                 .map(e -> e.payload().get("intent")))
                 .containsExactly("CHAT", "METADATA", "DISCOVERY", "UNKNOWN", "UNKNOWN");
     }
+
+    @Test
+    void llmRepliesForChatHelpAndCatalogCuesWithoutHardcodedRules() {
+        var llm =
+                new io.staffos.agent.nlq.LlmQuestionParser(
+                        (system, user) -> {
+                            if (system.contains("LIST_ALL") && system.contains("RECOMMEND")) {
+                                return user.contains("销售")
+                                        ? "{\"action\":\"RECOMMEND\",\"topic\":\"GMV\","
+                                                + "\"referenceFocus\":false}"
+                                        : "{\"action\":\"LIST_ALL\",\"topic\":\"\","
+                                                + "\"referenceFocus\":false}";
+                            }
+                            if (system.contains("DIMENSIONS")) {
+                                return "{\"action\":\"DIMENSIONS\",\"topic\":\"\","
+                                        + "\"referenceFocus\":true}";
+                            }
+                            if (user.contains("谢谢")) {
+                                return "不客气，随时可以继续问数。";
+                            }
+                            if (user.contains("怎么使用")) {
+                                return "你可以先查看数据集，或直接提问指标。";
+                            }
+                            return "请告诉我你想查的指标或数据。";
+                        },
+                        F.queries,
+                        new io.staffos.agent.nlq.RuleBasedQuestionParser(F.queries));
+        var fixture = new AgentFixture(llm);
+        var id = fixture.agent.createSession(alice, "模型对话").id();
+
+        fixture.agent.ask(id, "谢谢你", alice);
+        fixture.agent.ask(id, "怎么使用", alice);
+        fixture.agent.ask(id, "帮我看看", alice);
+        fixture.agent.ask(id, "GMV怎么计算", alice);
+        fixture.agent.ask(id, "可以按哪些维度分析", alice);
+
+        var dialogues =
+                fixture.events.after(id, 0).stream()
+                        .filter(e -> e.type().equals(EventType.DIALOGUE))
+                        .map(e -> e.payload().get("text").toString())
+                        .toList();
+        assertThat(dialogues).hasSize(5);
+        assertThat(dialogues.get(0)).isEqualTo("不客气，随时可以继续问数。");
+        assertThat(dialogues.get(1)).isEqualTo("你可以先查看数据集，或直接提问指标。");
+        assertThat(dialogues.get(2)).isEqualTo("请告诉我你想查的指标或数据。");
+        assertThat(dialogues.get(3)).contains("GMV", "默认口径");
+        assertThat(dialogues.get(4)).contains("GMV", "可用的分组维度", "大区", "渠道").doesNotContain("品类");
+    }
+
+    @Test
+    void invalidOrUnavailableLlmFallsBackCleanlyWithoutKeywordMatching() {
+        var broken =
+                new io.staffos.agent.nlq.LlmQuestionParser(
+                        (system, user) -> "not-json",
+                        F.queries,
+                        new io.staffos.agent.nlq.RuleBasedQuestionParser(F.queries));
+        assertThat(broken.catalogCue(Intent.DISCOVERY, "有哪些数据集", alice, "")).isEmpty();
+        assertThat(broken.catalogCue(Intent.METADATA, "有哪些维度", alice, "")).isEmpty();
+
+        var blank =
+                new io.staffos.agent.nlq.LlmQuestionParser(
+                        (system, user) -> "   ",
+                        F.queries,
+                        new io.staffos.agent.nlq.RuleBasedQuestionParser(F.queries));
+        assertThat(blank.converse(Intent.CHAT, "谢谢", alice, "")).isEmpty();
+
+        var reply = dialogue("谢谢你");
+        assertThat(reply.payload().get("text").toString()).contains("智析助手");
+        assertThat(reply.payload()).containsKey("prompts");
+    }
 }

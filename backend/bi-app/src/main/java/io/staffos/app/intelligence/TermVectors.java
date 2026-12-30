@@ -91,6 +91,49 @@ final class TermVectors {
         return vector(words);
     }
 
+    /** 若问句中包含当前授权目录里唯一归属的指标词干，返回该指标键；存在歧义时返回空串。 */
+    String uniqueLabel(String text) {
+        String request = clean(text).strip();
+        if (request.isEmpty()) {
+            return "";
+        }
+        String found = "";
+        for (var entry : labels.entrySet()) {
+            String term = entry.getKey();
+            String metric = entry.getValue();
+            if (metric.isEmpty() || !containsTerm(request, term)) {
+                continue;
+            }
+            found = found.isEmpty() ? metric : unique(found, metric);
+            if (found.isEmpty()) {
+                return "";
+            }
+        }
+        return found;
+    }
+
+    private static boolean containsTerm(String request, String term) {
+        int index = request.indexOf(term);
+        if (index < 0) {
+            return false;
+        }
+        boolean ascii = term.chars().allMatch(c -> c < 128);
+        if (!ascii) {
+            return true;
+        }
+        while (index >= 0) {
+            boolean left = index == 0 || !Character.isLetterOrDigit(request.charAt(index - 1));
+            int end = index + term.length();
+            boolean right =
+                    end == request.length() || !Character.isLetterOrDigit(request.charAt(end));
+            if (left && right) {
+                return true;
+            }
+            index = request.indexOf(term, index + 1);
+        }
+        return false;
+    }
+
     double[] document(CatalogGraph.Document doc) {
         var words = terms(doc.text());
         terms(doc.name()).forEach((term, count) -> words.merge(term, count, Double::sum));

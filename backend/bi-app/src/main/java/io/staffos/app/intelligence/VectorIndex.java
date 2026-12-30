@@ -56,6 +56,12 @@ public class VectorIndex {
         return local(index, index.local().encode(query), "ngram", false);
     }
 
+    String uniqueLabel(CatalogGraph graph, String query) {
+        String ns = Hashing.sha256(graph.namespace() + "local-v2");
+        var index = cache.computeIfAbsent(ns, k -> build(graph, null));
+        return index.local().uniqueLabel(query);
+    }
+
     private Scores calculate(CatalogGraph graph, String query, @Nullable EmbeddingClient client) {
         String ns =
                 Hashing.sha256(

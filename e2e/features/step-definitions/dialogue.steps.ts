@@ -366,5 +366,5 @@ Then('the replay should retain the dialogue and its definition', async function 
   const replies = this.page.getByRole('region', { name: '对话回复' })
   await expect(replies).toHaveCount(2)
   await expect(replies.first()).toContainText('剔除测试账号')
-  await expect(replies.last()).toContainText('不客气')
+  await expect(replies.last()).toContainText('智析助手')
 })

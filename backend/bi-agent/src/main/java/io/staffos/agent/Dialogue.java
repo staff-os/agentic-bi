@@ -375,7 +375,10 @@ record Dialogue(
             return new Result(intent, text, null);
         }
         if (intent == Intent.CHAT) {
-            events.append(sid, EventType.DIALOGUE, ConversationCatalog.chat(text));
+            events.append(
+                    sid,
+                    EventType.DIALOGUE,
+                    ConversationCatalog.chat(text, parser, scope, how.modelId()));
             events.append(sid, EventType.TURN_DONE, Map.of());
             return new Result(intent, text, null);
         }

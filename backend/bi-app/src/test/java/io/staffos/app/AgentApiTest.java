@@ -363,4 +363,39 @@ class AgentApiTest extends ApiTestSupport {
         List<Map<String, Object>> events = waitTurns(sid, sam, 1);
         assertThat(types(events)).contains("out_of_scope").doesNotContain("answer");
     }
+
+    @Test
+    void discoveryListsAllDatasetsAndRecommendsRelatedMetricsWithoutHardcodedRules()
+            throws Exception {
+        String sam = token("sam");
+        String sid = newSession(sam);
+        say(sid, sam, "有哪些可用的数据集");
+        var first = waitTurns(sid, sam, 1);
+        var listReply =
+                first.stream()
+                        .filter(e -> "dialogue".equals(e.get("type")))
+                        .reduce((a, b) -> b)
+                        .orElseThrow();
+        assertThat(listReply.get("payload").toString()).contains("交易渠道日汇总", "库存日快照");
+
+        say(sid, sam, "我想了解公司的销售情况，有什么数据可以看");
+        var second = waitTurns(sid, sam, 2);
+        var recReply =
+                second.stream()
+                        .filter(e -> "dialogue".equals(e.get("type")))
+                        .reduce((a, b) -> b)
+                        .orElseThrow();
+        assertThat(recReply.get("payload").toString())
+                .contains("建议先了解", "GMV")
+                .doesNotContain("期末库存");
+
+        say(sid, sam, "和GMV相关的指标有哪些");
+        var third = waitTurns(sid, sam, 3);
+        var relatedReply =
+                third.stream()
+                        .filter(e -> "dialogue".equals(e.get("type")))
+                        .reduce((a, b) -> b)
+                        .orElseThrow();
+        assertThat(relatedReply.get("payload").toString()).contains("订单数");
+    }
 }

@@ -1,10 +1,10 @@
 package io.staffos.agent;
 
 import io.staffos.agent.nlq.QuestionParser;
+import io.staffos.agent.nlq.QuestionParser.CatalogCue;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentPolicy;
 import io.staffos.common.Scope;
-import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 
 /** 只投影本轮能使用的业务名称和口径。目录问答不编译查询，也不读取业务行。 */
 final class ConversationCatalog {
-    private static final Vocabulary LEXICON = Vocabulary.of("dialogue");
+    private static final String DEFAULT_CHAT = "你好，我是智析助手。可以帮你找数据、解释指标口径，也可以直接查数。";
 
     private final SemanticModel model;
     private final Scope scope;
@@ -251,20 +251,12 @@ final class ConversationCatalog {
         }
     }
 
-    static Map<String, Object> chat(String q) {
+    static Map<String, Object> chat(String q, QuestionParser parser, Scope scope, String modelId) {
         Map<String, Object> out = new LinkedHashMap<>();
-        String text =
-                q.matches(".*(谢谢|多谢|辛苦).*")
-                        ? "不客气！"
-                        : q.matches(".*(再见|拜拜).*")
-                                ? "再见，随时可以回来接着分析。"
-                                : q.matches(LEXICON.expand(".*({{chat.social}}).*"))
-                                        ? "我主要帮你找数据、理解指标和分析业务。想看看有哪些可用数据吗？"
-                                        : q.matches(".*(好的|明白了|知道了).*")
-                                                ? "好的，有需要可以继续问我。"
-                                                : "你好，我是智析助手。可以帮你找数据、解释指标口径，也可以直接查数。";
+        var generated = parser.converse(Intent.CHAT, q, scope, modelId);
+        String text = generated.orElse(DEFAULT_CHAT);
         out.put("text", text);
-        if (text.length() > 20) {
+        if (generated.isEmpty()) {
             out.put("prompts", List.of("有哪些可用的数据集？", "你能做什么？"));
         }
         return out;
@@ -285,11 +277,11 @@ final class ConversationCatalog {
                 examples.add(name + "是怎么算的？");
                 examples.add("上周" + name + "是多少？");
             }
-            out.put(
-                    "text",
+            String fallback =
                     intent == Intent.HELP
                             ? "我能帮你找数据、解释口径、查询趋势、分析变动原因和生成周报。输入 @ 可以限定数据集。"
-                            : "你想先了解有哪些数据，还是直接查一个数字？也可以说说你关心的业务。");
+                            : "你想先了解有哪些数据，还是直接查一个数字？也可以说说你关心的业务。";
+            out.put("text", parser.converse(intent, q, scope, modelId).orElse(fallback));
             out.put("prompts", examples);
             return out;
         }
@@ -317,9 +309,9 @@ final class ConversationCatalog {
                                                         && h.key().equals(m.key())))
                         .toList();
         if (intent == Intent.DISCOVERY) {
-            return discover(q, focus, parser, modelId, named, mentioned, !hits.isEmpty());
+            return discover(q, focus, parser, modelId, named, mentioned);
         }
-        return describe(q, focus, dataset, named, mentioned);
+        return describe(q, focus, dataset, parser, modelId, named, mentioned);
     }
 
     private Map<String, Object> discover(
@@ -328,88 +320,83 @@ final class ConversationCatalog {
             QuestionParser parser,
             String modelId,
             List<Dataset> named,
-            List<Metric> mentioned,
-            boolean matched) {
+            List<Metric> mentioned) {
         Map<String, Object> out = new LinkedHashMap<>();
         if (!named.isEmpty()) {
             list(out, named, "这些数据集可用于问数。");
             return out;
         }
-        boolean related = q.matches(LEXICON.expand(".*({{description.context}}).*"));
-        if (related
-                || !mentioned.isEmpty()
-                || matched
-                || !q.matches(LEXICON.expand(".*({{description.source}}).*"))) {
-            String term =
-                    LEXICON.pattern("catalog.filler")
-                            .matcher(q)
-                            .replaceAll("")
-                            .replaceAll("[，。？? ]", "")
-                            .strip();
-            if (!mentioned.isEmpty()) {
-                term = mentioned.getFirst().name();
-            }
-            if ((term.isBlank() || q.matches(".*(它|这个指标|该指标).*")) && !focus.isBlank()) {
+        var cue = parser.catalogCue(Intent.DISCOVERY, q, scope, modelId);
+        if (cue.isPresent() && cue.get().action() == CatalogCue.Action.LIST_ALL) {
+            list(out, datasets, "当前范围有 " + datasets.size() + " 个可用数据集。选择后，后续提问会限定在所选数据里。");
+            return out;
+        }
+        String term = "";
+        if (!mentioned.isEmpty()) {
+            term = mentioned.getFirst().name();
+        } else if (cue.isPresent()) {
+            var c = cue.get();
+            if (c.referenceFocus() && !focus.isBlank()) {
                 term = model.metric(focus).map(Metric::name).orElse("");
+            } else {
+                term = c.topic().isBlank() ? q : c.topic();
             }
-            List<String> ranked = parser.recommend(term, model, scope, modelId);
-
-            var suggestions =
-                    metrics.stream()
-                            .filter(m -> ranked.contains(m.key()) || mentioned.contains(m))
-                            .sorted(java.util.Comparator.comparingInt(m -> ranked.indexOf(m.key())))
-                            .toList();
-            if (!suggestions.isEmpty()) {
-                var sources =
-                        suggestions.stream()
-                                .flatMap(m -> model.datasetsOf(m.key()).stream())
-                                .collect(Collectors.toSet());
-                list(
-                        out,
-                        datasets.stream().filter(d -> sources.contains(d.key())).toList(),
-                        "建议先了解"
-                                + names(suggestions.stream().map(Metric::name).toList())
-                                + "。可以点选口径，或限定数据集继续提问。");
-                out.put("prompts", prompts(suggestions));
-                return out;
-            }
+        } else {
+            term = q;
+        }
+        List<String> ranked =
+                term.isBlank() ? List.of() : parser.recommend(term, model, scope, modelId);
+        var suggestions =
+                metrics.stream()
+                        .filter(m -> ranked.contains(m.key()) || mentioned.contains(m))
+                        .sorted(java.util.Comparator.comparingInt(m -> ranked.indexOf(m.key())))
+                        .toList();
+        if (!suggestions.isEmpty()) {
+            var sources =
+                    suggestions.stream()
+                            .flatMap(m -> model.datasetsOf(m.key()).stream())
+                            .collect(Collectors.toSet());
+            list(
+                    out,
+                    datasets.stream().filter(d -> sources.contains(d.key())).toList(),
+                    "建议先了解"
+                            + names(suggestions.stream().map(Metric::name).toList())
+                            + "。可以点选口径，或限定数据集继续提问。");
+            out.put("prompts", prompts(suggestions));
+            return out;
         }
         list(out, datasets, "当前范围有 " + datasets.size() + " 个可用数据集。选择后，后续提问会限定在所选数据里。");
         return out;
     }
 
-    private static boolean reference(String q) {
-        return q.matches(LEXICON.expand(".*({{description.pronoun}}).*"))
-                || q.strip()
-                        .matches(
-                                LEXICON.expand(
-                                        "(那|还有|还|都)?(能|可以|支持|可)?(按|从)?(哪些|什么|有哪些|有什么)?({{description.term}})({{description.question}})?[的吗呢？?。"
-                                            + " ]*"));
-    }
-
     private Map<String, Object> describe(
-            String q, String focus, String dataset, List<Dataset> named, List<Metric> mentioned) {
+            String q,
+            String focus,
+            String dataset,
+            QuestionParser parser,
+            String modelId,
+            List<Dataset> named,
+            List<Metric> mentioned) {
         Map<String, Object> out = new LinkedHashMap<>();
-        boolean reference = reference(q);
-        boolean dims = q.matches(".*(维度|拆分|分组|按.+分析).*");
-        boolean listing =
-                q.matches(".*(哪些|什么|列表|字段|有哪些列).*(指标|字段|维度|列).*")
-                        || q.matches(".*(指标|维度|字段)(有哪些|列表|呢)?[？?]?");
-        if (named.isEmpty()
-                && mentioned.isEmpty()
-                && reference
-                && !dataset.isBlank()
-                && focus.isBlank()) {
-            named = datasets.stream().filter(d -> dataset.equals(d.key())).toList();
-        }
-        if (!named.isEmpty() && mentioned.isEmpty()) {
-            list(out, named, "可查看以下数据集的指标和维度。");
+        var cue =
+                named.isEmpty() && mentioned.isEmpty()
+                        ? parser.catalogCue(Intent.METADATA, q, scope, modelId)
+                        : java.util.Optional.<CatalogCue>empty();
+        var action = cue.map(CatalogCue::action).orElse(null);
+        boolean dims = action == CatalogCue.Action.DIMENSIONS;
+        boolean listing = action == CatalogCue.Action.LIST_ALL;
+        boolean reference = cue.map(CatalogCue::referenceFocus).orElse(true);
+        var targetDatasets =
+                named.isEmpty() && mentioned.isEmpty() && reference && focus.isBlank()
+                        ? focusDataset(dataset)
+                        : named;
+        if (!targetDatasets.isEmpty() && mentioned.isEmpty()) {
+            list(out, targetDatasets, "可查看以下数据集的指标和维度。");
             return out;
         }
-        if (mentioned.isEmpty() && reference && !focus.isBlank() && (dims || !listing)) {
-            mentioned = metrics.stream().filter(m -> focus.equals(m.key())).toList();
-        }
-        if (mentioned.isEmpty()) {
+        var targetMetrics =
+                mentioned.isEmpty() && reference && !listing ? focusMetric(focus) : mentioned;
+        if (targetMetrics.isEmpty()) {
             if (listing || dims) {
                 list(out, datasets, "按数据集列出当前可用的指标和维度。");
             } else {
@@ -418,12 +405,27 @@ final class ConversationCatalog {
             }
             return out;
         }
-        if (mentioned.size() > 1) {
+        if (targetMetrics.size() > 1) {
             out.put("text", "这里涉及多个指标，请选择要了解的口径。");
-            out.put("prompts", prompts(mentioned));
+            out.put("prompts", prompts(targetMetrics));
             return out;
         }
-        Metric m = mentioned.getFirst();
+        return describeMetric(out, targetMetrics.getFirst(), dims);
+    }
+
+    private List<Dataset> focusDataset(String dataset) {
+        return dataset.isBlank()
+                ? List.of()
+                : datasets.stream().filter(d -> dataset.equals(d.key())).toList();
+    }
+
+    private List<Metric> focusMetric(String focus) {
+        return focus.isBlank()
+                ? List.of()
+                : metrics.stream().filter(m -> focus.equals(m.key())).toList();
+    }
+
+    private Map<String, Object> describeMetric(Map<String, Object> out, Metric m, boolean dims) {
         out.put("metric", m.key());
         var by = dimensions(model.datasetsOf(m.key()));
         out.put(
