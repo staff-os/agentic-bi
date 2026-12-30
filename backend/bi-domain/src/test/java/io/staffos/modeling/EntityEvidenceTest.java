@@ -100,6 +100,37 @@ class EntityEvidenceTest {
     }
 
     @Test
+    void identicalCompanionLabelsCannotOverrideDistinctForeignTargets() {
+        for (String kind : List.of("dock", "studio")) {
+            String ref = "ev_" + kind;
+            String fact = ref + "_log";
+            sql.execute("CREATE TABLE " + ref + "(site_id INT PRIMARY KEY, sector VARCHAR(20))");
+            sql.execute("COMMENT ON COLUMN " + ref + ".sector IS '所属片区'");
+            sql.execute("INSERT INTO " + ref + " VALUES(1,'中心区')");
+            sql.execute(
+                    "CREATE TABLE "
+                            + fact
+                            + "(event_id INT PRIMARY KEY, dt DATE, site_id INT, site_name"
+                            + " VARCHAR(20), amount DECIMAL(12,2), FOREIGN KEY(site_id) REFERENCES "
+                            + ref
+                            + "(site_id))");
+            sql.execute("COMMENT ON COLUMN " + fact + ".site_id IS '场地编号'");
+            sql.execute("COMMENT ON COLUMN " + fact + ".site_name IS '场地名称'");
+            sql.execute("COMMENT ON COLUMN " + fact + ".amount IS '维护费用（元）'");
+            sql.execute("INSERT INTO " + fact + " VALUES(1,'2026-05-01',1,'一号场',12)");
+        }
+        var batch = drafts(tables(), "ev_dock_log", "ev_studio_log");
+        var dock = publish(batch.getFirst());
+        var studio = publish(batch.getLast());
+        assertThat(dock.joins()).extracting(DatasetSpec.JoinSpec::table).containsExactly("ev_dock");
+        assertThat(studio.joins())
+                .extracting(DatasetSpec.JoinSpec::table)
+                .containsExactly("ev_studio");
+        assertThat(group(dock, "sector")).isNotNull().isNotEqualTo(group(studio, "sector"));
+        assertThat(group(dock, "site_name")).isNotNull().isNotEqualTo(group(studio, "site_name"));
+    }
+
+    @Test
     void orderedForeignPairsAndReversedDictionaryDeclarationsRetainRealMeaning() {
         facts();
         var batch = drafts(tables(), "ev_make", "ev_fix");

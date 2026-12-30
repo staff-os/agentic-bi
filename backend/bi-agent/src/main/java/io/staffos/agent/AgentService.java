@@ -279,7 +279,16 @@ public final class AgentService {
                 var model = semantics.current(scope);
                 var turn = new Turn(result.previous(), null, result.lost());
                 var limited = DatasetLimits.limitTo(model, how.datasets());
-                respond(user, text, scope, turn, result.reading(), null, model, limited);
+                respond(
+                        user,
+                        text,
+                        scope,
+                        turn,
+                        result.reading(),
+                        null,
+                        model,
+                        limited,
+                        result.history());
             } else if (result.intent() == Intent.QUERY) {
                 answer(
                         user,

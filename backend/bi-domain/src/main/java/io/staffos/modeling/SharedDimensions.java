@@ -389,19 +389,19 @@ final class SharedDimensions {
             TableMeta.Column column,
             ColumnComment note) {
         if (!f.alias().equals(spec.base().alias())) {
-            return lookup(spec, f, base, target);
+            return lookup(spec, f.alias(), base, target);
         }
         String label = note.name();
         if (label.length() < 2 || !label.equals(f.name()) || TERMS.is("entity.generic", label)) {
             return null;
         }
         if (note.codes().size() >= 2 && !column.primaryKey()) {
-            return new Evidence(Basis.CODEBOOK, "", List.of());
+            return localIdentity(spec, base, column, Basis.CODEBOOK, List.of());
         }
         if (label.matches(".*" + TERMS.rx("entity.identifier") + "$")
                 && label.length() >= 4
                 && !TERMS.is("role.identifier", f.column())) {
-            return new Evidence(Basis.IDENTIFIER, "", List.of());
+            return localIdentity(spec, base, column, Basis.IDENTIFIER, List.of());
         }
         return companion(spec, base, column, label);
     }
@@ -432,10 +432,41 @@ final class SharedDimensions {
                 || !FieldNames.entity(desc).equals(noun)) {
             return null;
         }
-        return new Evidence(
-                Basis.COMPANION,
-                "",
-                List.of(new Binding(new Role(lower(id.name()), desc), "", type(id.dataType()))));
+        var identity = new Binding(new Role(lower(id.name()), desc), "", type(id.dataType()));
+        return localIdentity(spec, table, id, Basis.COMPANION, List.of(identity));
+    }
+
+    /** 本表名称和编号不能覆盖已采用的关联。存在关联时，目标表与整组角色映射也必须一致。 */
+    private @Nullable Evidence localIdentity(
+            DatasetSpec spec,
+            TableMeta base,
+            TableMeta.Column key,
+            Basis basis,
+            List<Binding> local) {
+        var joins =
+                spec.joins().stream()
+                        .filter(j ->
+                                j.keys().stream()
+                                        .anyMatch(k -> k.baseColumn().equalsIgnoreCase(key.name())))
+                        .toList();
+        if (joins.isEmpty()) {
+            return new Evidence(basis, "", local);
+        }
+        if (joins.size() != 1) {
+            return null;
+        }
+        var join = joins.getFirst();
+        var target = table(join.table());
+        if (target == null || !base.schema().equals(target.schema())) {
+            return null;
+        }
+        var path = lookup(spec, join.alias(), base, target);
+        if (path == null) {
+            return null;
+        }
+        var bindings = new ArrayList<>(local);
+        bindings.addAll(path.keys());
+        return new Evidence(basis, path.target(), bindings);
     }
 
     /** 隐藏的技术编号允许作为结构依据；改为受限字段后，编号不再参与任何自动对齐。 */
@@ -456,14 +487,14 @@ final class SharedDimensions {
     }
 
     private @Nullable Evidence lookup(
-            DatasetSpec spec, FieldSpec f, TableMeta base, TableMeta target) {
+            DatasetSpec spec, String alias, TableMeta base, TableMeta target) {
         var joins = spec.joins().stream().filter(j -> j.table().equals(target.name())).toList();
         if (joins.size() != 1) {
             return null;
         }
         JoinSpec join = joins.getFirst();
         if (join.type() != JoinType.LEFT
-                || !join.alias().equals(f.alias())
+                || !join.alias().equals(alias)
                 || !RelationStamp.current(join.evidence(), source, base, target, join.keys())
                 || !RelationStamp.complete(
                         target,

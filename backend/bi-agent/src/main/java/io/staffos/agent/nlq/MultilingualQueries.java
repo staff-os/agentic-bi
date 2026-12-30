@@ -302,14 +302,17 @@ public final class MultilingualQueries {
             LanguageCatalog catalog,
             TimeRange range,
             Day day) {
-        String compare = window.comparisonFor(range, day);
+        // 跨日后，上轮已执行区间会固定成绝对日期，不能再从日期形状反推比较口径。
+        String compare = previous == null ? null : previous.compare();
         List<String> metrics = previous == null ? request.metrics() : previous.metrics();
         String calc = previous == null ? null : previous.calc();
-        if (window.comparison() != null && compare == null) {
-            return null;
-        }
-        if (previous != null && window.comparison() == null && previous.compare() != null) {
-            var retained = EditPeriod.comparisons(range, List.of(previous.compare()), day);
+        if (window.comparison() != null) {
+            compare = window.comparisonFor(range, day);
+            if (compare == null) {
+                return null;
+            }
+        } else if (window.range() != null && compare != null) {
+            var retained = EditPeriod.comparisons(range, List.of(compare), day);
             if (retained == null) {
                 return null;
             }

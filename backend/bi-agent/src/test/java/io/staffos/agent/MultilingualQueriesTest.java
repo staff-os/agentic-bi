@@ -10,6 +10,7 @@ import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QualityLookup;
 import io.staffos.query.time.HolidayCalendar;
 import io.staffos.semantic.model.Dimension;
@@ -547,5 +548,35 @@ class MultilingualQueriesTest {
                                 F.queries,
                                 Mode.ACTIVE))
                 .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+
+    @Test
+    void aGroupingEditRetainsTheExecutedBaselineAcrossMidnight() {
+        var initial = read("GMV by area this month MoM");
+        var day = AgentFixture.ANCHOR;
+        // 跨日时会话将上轮的相对时间固定为当时真正执行的范围。
+        var executed = TimeRange.absolute(day.withDayOfMonth(1), day.minusDays(1));
+        var previous = initial.frame().withPeriod(executed);
+        var changed = read("split by channel", MODEL, new Turn(previous, null));
+        assertThat(changed.followUp()).isNotNull();
+        assertThat(changed.query().dimensions()).extracting("dimension").containsExactly("channel");
+        assertThat(changed.query().time().range()).isEqualTo(executed);
+        assertThat(changed.query().time().compare()).containsExactly("mom");
+        assertThat(changed.query().time()).isEqualTo(previous.toQuery().time());
+        var baseline =
+                F.queries
+                        .execute(changed.query(), USER)
+                        .lineage()
+                        .resolvedTime()
+                        .compare()
+                        .get("mom");
+        assertThat(baseline.start()).isEqualTo(day.withDayOfMonth(1).minusMonths(1));
+        assertThat(baseline.end()).isEqualTo(day.minusDays(1).minusMonths(1));
+        var moved = read("what about last week?", MODEL, new Turn(changed.frame(), null));
+        assertThat(moved.query().time().range().relative()).isEqualTo("last_week");
+        assertThat(moved.query().time().compare()).containsExactly("wow");
+        var override = read("split by channel YoY", MODEL, new Turn(previous, null));
+        assertThat(override.query().time().range()).isEqualTo(executed);
+        assertThat(override.query().time().compare()).containsExactly("yoy");
     }
 }
