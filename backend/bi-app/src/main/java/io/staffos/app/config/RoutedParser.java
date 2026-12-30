@@ -175,6 +175,56 @@ final class RoutedParser implements QuestionParser {
     }
 
     @Override
+    public java.util.Optional<String> converse(
+            Intent intent, String question, Scope scope, String modelId) {
+        var settings = catalog.read(scope.tenant()).settings();
+        String id = modelId.isEmpty() ? catalog.options(settings).routing().query() : modelId;
+        catalog.requireActive(settings, id);
+        if (ModelCatalog.RULES.equals(id)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return catalog.observe(
+                    catalog.target(scope.tenant(), settings, id),
+                    Purpose.CLASSIFY,
+                    false,
+                    () -> parser(settings, id, scope).converse(intent, question, scope, id),
+                    java.util.Optional::isEmpty);
+        } catch (Blocked denied) {
+            if (!denied.allowRules()) {
+                throw denied;
+            }
+            OperationContext.outcome(Outcome.MODEL_FALLBACK);
+            return java.util.Optional.empty();
+        }
+    }
+
+    @Override
+    public java.util.Optional<CatalogCue> catalogCue(
+            Intent intent, String question, Scope scope, String modelId) {
+        var settings = catalog.read(scope.tenant()).settings();
+        String id = modelId.isEmpty() ? catalog.options(settings).routing().query() : modelId;
+        catalog.requireActive(settings, id);
+        if (ModelCatalog.RULES.equals(id)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return catalog.observe(
+                    catalog.target(scope.tenant(), settings, id),
+                    Purpose.CLASSIFY,
+                    false,
+                    () -> parser(settings, id, scope).catalogCue(intent, question, scope, id),
+                    java.util.Optional::isEmpty);
+        } catch (Blocked denied) {
+            if (!denied.allowRules()) {
+                throw denied;
+            }
+            OperationContext.outcome(Outcome.MODEL_FALLBACK);
+            return java.util.Optional.empty();
+        }
+    }
+
+    @Override
     public List<String> recommend(String text, SemanticModel model, Scope scope, String modelId) {
         var settings = catalog.read(scope.tenant()).settings();
         String id = modelId.isEmpty() ? catalog.options(settings).routing().query() : modelId;
