@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.common.OperationContext;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.time.Today;
@@ -16,7 +17,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,6 +34,11 @@ public final class EntityLookup {
     private static final int MAX_DATASETS = 12;
     private static final int MAX_CHOICES = 6;
     private static final int MAX_WORD = 30;
+    private static final Pattern UNREAD_WORD =
+            Pattern.compile(".*(?:\\p{IsHan}{2}|[A-Za-z][A-Za-z0-9级类型档等]|[0-9]{4}).*");
+    private static final Pattern EXCLUDE_SUFFIX =
+            Pattern.compile("(?:扣除|去掉|剔除|排除|不计入|不包含?)[^，,。；;]{1,30}的(部分|记录)[？?。]?$");
+    private static final Pattern HAN_ONLY = Pattern.compile("\\p{IsHan}+");
 
     private final QueryService queries;
     private final Today today;
@@ -54,8 +63,9 @@ public final class EntityLookup {
     public Found within(
             String question, SemanticModel model, List<String> datasets, Scope scope, Turn turn) {
         var hits = search.mentions(model, question, scope);
-        List<Leftover.Word> unread = unread(question, hits, scope);
-        if (unread.isEmpty() && !qualified(question, hits, scope)) {
+        String rest = blanked(question, hits, scope);
+        List<Leftover.Word> unread = unread(rest);
+        if (unread.isEmpty() && !qualified(question, hits, rest)) {
             return new Found(model, null);
         }
         Map<String, EntityNames> names = names(hits, unread, model, datasets, scope, turn);
@@ -95,11 +105,9 @@ public final class EntityLookup {
     }
 
     /** 去掉指标、维度、时间和日常用语之后还没有解释的词。 */
-    private List<Leftover.Word> unread(
-            String question, List<SemanticSearch.Hit> hits, Scope scope) {
-        return Leftover.words(blanked(question, hits, scope)).stream()
-                .filter(w ->
-                        w.text().matches(".*(?:\\p{IsHan}{2}|[A-Za-z][A-Za-z0-9级类型档等]|[0-9]{4}).*"))
+    private static List<Leftover.Word> unread(String rest) {
+        return Leftover.words(rest).stream()
+                .filter(w -> UNREAD_WORD.matcher(w.text()).matches())
                 .toList();
     }
 
@@ -124,8 +132,8 @@ public final class EntityLookup {
             List<String> datasets,
             Scope scope,
             Turn turn) {
-        long start = System.nanoTime();
-        Map<String, Set<String>> values = new LinkedHashMap<>();
+        record Target(Dataset ds, String dimension) {}
+        List<Target> targets = new ArrayList<>();
         for (Dataset ds : sources(hits, model, datasets, scope, turn)) {
             for (var field : ds.fields()) {
                 String key = field.dimension();
@@ -136,11 +144,55 @@ public final class EntityLookup {
                         || !SemanticSearch.visible(model, d.domain(), scope)) {
                     continue;
                 }
-                if (System.nanoTime() - start > BUDGET) {
-                    break;
+                targets.add(new Target(ds, d.key()));
+            }
+        }
+        if (targets.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Set<String>> values = new LinkedHashMap<>();
+        if (targets.size() == 1) {
+            Target t = targets.getFirst();
+            values.computeIfAbsent(t.dimension(), k -> new LinkedHashSet<>())
+                    .addAll(read(t.dimension(), t.ds(), model, scope, unread));
+        } else {
+            long deadline = System.nanoTime() + BUDGET;
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                List<Future<List<String>>> futures = new ArrayList<>(targets.size());
+                for (Target t : targets) {
+                    futures.add(
+                            pool.submit(
+                                    OperationContext.callable(() ->
+                                            read(t.dimension(), t.ds(), model, scope, unread))));
                 }
-                values.computeIfAbsent(d.key(), k -> new LinkedHashSet<>())
-                        .addAll(read(d.key(), ds, model, scope, unread));
+                for (int i = 0; i < targets.size(); i++) {
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) {
+                        for (int j = i; j < futures.size(); j++) {
+                            futures.get(j).cancel(true);
+                        }
+                        break;
+                    }
+                    try {
+                        List<String> found = futures.get(i).get(remaining, TimeUnit.NANOSECONDS);
+                        if (!found.isEmpty()) {
+                            values.computeIfAbsent(
+                                            targets.get(i).dimension(), k -> new LinkedHashSet<>())
+                                    .addAll(found);
+                        }
+                    } catch (java.util.concurrent.TimeoutException e) {
+                        futures.get(i).cancel(true);
+                        for (int j = i + 1; j < futures.size(); j++) {
+                            futures.get(j).cancel(true);
+                        }
+                        break;
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    } catch (java.util.concurrent.ExecutionException ignored) {
+                        // 单个维度的取值读取失败不影响其他维度。
+                    }
+                }
             }
         }
         Map<String, EntityNames> out = new LinkedHashMap<>();
@@ -218,10 +270,7 @@ public final class EntityLookup {
         unread.forEach(w -> left.replace(w.at(), w.at() + w.text().length(), w.text()));
         full(question, names, hits, left, out);
         // 先保留完整取值。明确排除一组记录时，句尾的集合说明不能再作为另一个取值的简称。
-        var suffix =
-                java.util.regex.Pattern.compile(
-                                "(?:扣除|去掉|剔除|排除|不计入|不包含?)[^，,。；;]{1,30}的(部分|记录)[？?。]?$")
-                        .matcher(question);
+        var suffix = EXCLUDE_SUFFIX.matcher(question);
         if (suffix.find()) {
             Conditions.blank(left, suffix.start(1), suffix.end(1));
         }
@@ -305,8 +354,7 @@ public final class EntityLookup {
                         .anyMatch(value::contains);
     }
 
-    private boolean qualified(String question, List<SemanticSearch.Hit> hits, Scope scope) {
-        String rest = blanked(question, hits, scope);
+    private static boolean qualified(String question, List<SemanticSearch.Hit> hits, String rest) {
         return hits.stream()
                 .filter(h -> h.kind() == SemanticSearch.Kind.DIMENSION)
                 .mapToInt(h -> question.indexOf(h.matchedText()))
@@ -328,7 +376,7 @@ public final class EntityLookup {
             String question, int from, int to, Map<String, EntityNames> names) {
         for (int end = Math.min(question.length(), to + 6); end > to; end--) {
             String text = question.substring(from, end);
-            if (!text.matches("\\p{IsHan}+")) {
+            if (!HAN_ONLY.matcher(text).matches()) {
                 continue;
             }
             List<Match> matches = new ArrayList<>();

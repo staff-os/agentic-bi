@@ -7,7 +7,6 @@ import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
-import io.staffos.agent.nlq.Day;
 import io.staffos.agent.nlq.EntityLookup;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
@@ -286,7 +285,8 @@ public final class AgentService {
                         scope,
                         new Turn(result.previous(), choice, choice == null && result.lost()),
                         how.datasets(),
-                        how.modelId());
+                        how.modelId(),
+                        result.history());
             } else if (result.intent() == Intent.REPORT || result.intent() == Intent.ANALYSIS) {
                 propose(
                         sessionId,
@@ -320,17 +320,10 @@ public final class AgentService {
             Scope scope,
             Turn turn,
             List<String> datasets,
-            String modelId) {
+            String modelId,
+            @Nullable EditHistory loadedHistory) {
         String sessionId = user.sessionId();
-        if (turn.lost() && RuleBasedQuestionParser.incomplete(message, Day.of(queries, scope))) {
-            dialogue.clarify(
-                    sessionId,
-                    message,
-                    new ParseOutcome.Clarify(
-                            "上一个问题还没有查出结果，不能沿用它的条件。请把时间、筛选条件和指标说完整。",
-                            "replace",
-                            message,
-                            List.of()));
+        if (dialogue.rejectLostFollowUp(sessionId, message, turn, scope)) {
             return;
         }
         Turn.Choice choice = turn.choice();
@@ -350,9 +343,9 @@ public final class AgentService {
                     choices == null ? null : choices.chosen(message, choice.value(), model, scope);
             ParseOutcome fits = picked == null ? null : picked.outcome();
             if (fits == null) {
-                answer(user, message, scope, Turn.NEW, List.of(choice.value()), modelId);
+                answer(user, message, scope, Turn.NEW, List.of(choice.value()), modelId, null);
             } else {
-                respond(user, message, scope, turn, fits, picked, model, model);
+                respond(user, message, scope, turn, fits, picked, model, model, loadedHistory);
             }
             return;
         }
@@ -375,7 +368,16 @@ public final class AgentService {
                             message, model, limited, scope, turn, datasets, local)) {
                 var rebound = picker.localList(message, local, limited, scope, turn);
                 if (rebound != null) {
-                    respond(user, message, scope, turn, rebound, null, model, limited);
+                    respond(
+                            user,
+                            message,
+                            scope,
+                            turn,
+                            rebound,
+                            null,
+                            model,
+                            limited,
+                            loadedHistory);
                     return;
                 }
                 offerAlternatives(sessionId, message, local, model, limited, scope);
@@ -395,7 +397,7 @@ public final class AgentService {
         ParseOutcome settled = picked == null ? null : picked.outcome();
         var decision = settled == null ? outcome : settled;
         DatasetPicker.requireAccess(decision, message, limited, scope, turn, datasets);
-        respond(user, message, scope, turn, decision, picked, model, limited);
+        respond(user, message, scope, turn, decision, picked, model, limited, loadedHistory);
     }
 
     /** 反问，或取数并回答。 */
@@ -407,7 +409,8 @@ public final class AgentService {
             ParseOutcome outcome,
             DatasetChoices.@Nullable Reply picked,
             SemanticModel model,
-            SemanticModel limited) {
+            SemanticModel limited,
+            @Nullable EditHistory loadedHistory) {
         String sessionId = user.sessionId();
         outcome = picker.checked(message, outcome, limited, scope, turn, picked == null);
         if (outcome instanceof ParseOutcome.Clarify c) {
@@ -429,18 +432,15 @@ public final class AgentService {
         var requested = (ParseOutcome.Understood) outcome;
         var u = OutputRequirements.metricOrder(message, requested, limited);
         long parent = 0;
-        if (turn.previous() != null && u.followUp() != null) {
-            var history = EditHistory.before(events, user);
-            if (!dialogue.canContinue(history, user, scope)
-                    || !history.reusable(queries, scope, List.of())) {
-                dialogue.clarify(
-                        sessionId,
-                        message,
-                        new ParseOutcome.Clarify(
-                                "之前的口径或权限已变化，请重新说明指标、日期和条件。", "replace", message, List.of()));
-                return;
-            }
-            parent = history.source();
+        if (turn.previous() != null
+                && u.followUp() != null
+                && (parent = dialogue.followUpParent(user, scope, loadedHistory)) < 0) {
+            dialogue.clarify(
+                    sessionId,
+                    message,
+                    new ParseOutcome.Clarify(
+                            "之前的口径或权限已变化，请重新说明指标、日期和条件。", "replace", message, List.of()));
+            return;
         }
         if (!EditHistory.current(events, user)) {
             return;

@@ -10,6 +10,7 @@ import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -203,6 +204,11 @@ public final class LlmQuestionParser implements QuestionParser {
         if (needsMeasure(question, ruled) || explicitRemoval(ruled, prev)) {
             return ruled;
         }
+        // 规则已完整解析出追问变更，且 safeChange 不允许模型再修改指标、维度或排名时直接返回，省去无效的模型往返。
+        if (ruled instanceof ParseOutcome.Understood known
+                && !canSafelyRefine(question, prev, known.frame())) {
+            return ruled;
+        }
         // 先按最新权限和本轮限定校验上轮条件，不发送历史结果、原文或 SQL。
         try {
             queries.compile(prev.toQuery(), model, scope);
@@ -252,6 +258,19 @@ public final class LlmQuestionParser implements QuestionParser {
 
     private static final tools.jackson.databind.json.JsonMapper JSON =
             tools.jackson.databind.json.JsonMapper.builder().build();
+    private static final Pattern PRONOUN_REF = Pattern.compile(".*(前者|后者|第.+个|前一个|后一个|最后|首个).*");
+    private static final Pattern RANK_HINT = Pattern.compile(".*(高|低|多|少|排|名|前|后|最大|最小).*");
+
+    private static boolean canSafelyRefine(
+            String question, QuestionFrame prev, QuestionFrame base) {
+        boolean mayChangeMetric =
+                base.metrics().equals(prev.metrics())
+                        && prev.metrics().size() > 1
+                        && PRONOUN_REF.matcher(question).matches();
+        boolean mayAddDimension = base.dimensions().isEmpty();
+        boolean mayAddRank = base.top() == null && RANK_HINT.matcher(question).matches();
+        return mayChangeMetric || mayAddDimension || mayAddRank;
+    }
 
     /** 已经明确移除的条件不能通过模型改写重新引入，排除一个取值也不代表要新增分组。 */
     private static boolean explicitRemoval(ParseOutcome ruled, QuestionFrame previous) {
@@ -282,7 +301,7 @@ public final class LlmQuestionParser implements QuestionParser {
         if (!next.metrics().equals(base.metrics())
                 && (!base.metrics().equals(prev.metrics())
                         || !prev.metrics().containsAll(next.metrics())
-                        || !question.matches(".*(前者|后者|第.+个|前一个|后一个|最后|首个).*"))) {
+                        || !PRONOUN_REF.matcher(question).matches())) {
             return false;
         }
         if (!base.dimensions().equals(next.dimensions()) && !base.dimensions().isEmpty()) {
@@ -292,7 +311,7 @@ public final class LlmQuestionParser implements QuestionParser {
         return sameTime(base, next)
                 && (java.util.Objects.equals(base.top(), next.top())
                                 && base.ascending() == next.ascending()
-                        || base.top() == null && question.matches(".*(高|低|多|少|排|名|前|后|最大|最小).*"));
+                        || base.top() == null && RANK_HINT.matcher(question).matches());
     }
 
     private static boolean sameTime(QuestionFrame a, QuestionFrame b) {

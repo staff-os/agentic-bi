@@ -240,6 +240,22 @@ public class JdbcSessionEventStore implements SessionEventStore {
     }
 
     @Override
+    public boolean hasAnyTypeAfter(String sessionId, long afterSeq, java.util.Set<String> types) {
+        if (types.isEmpty()) {
+            return false;
+        }
+        return jdbc.sql(
+                        "SELECT 1 FROM session_event WHERE session_id = :sid AND seq > :after"
+                                + " AND type IN (:types) FETCH FIRST 1 ROWS ONLY")
+                .param("sid", sessionId)
+                .param("after", afterSeq)
+                .param("types", types)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    @Override
     public AutoCloseable subscribe(String sessionId, Consumer<SessionEvent> listener) {
         listeners.compute(
                 sessionId,

@@ -528,4 +528,24 @@ class QuestionParserTest {
             assertThat(result.frame().dimensions()).isEmpty();
         }
     }
+
+    @Test
+    void followUpAlreadyCompleteSkipsRedundantModelCall() {
+        var model = F.semantics.current();
+        var previous = frame("上周各渠道GMV");
+        var turn = new Turn(previous, null);
+        AtomicInteger calls = new AtomicInteger();
+        var llm =
+                new LlmQuestionParser(
+                        (system, user) -> {
+                            calls.incrementAndGet();
+                            return "{}";
+                        },
+                        F.queries,
+                        parser);
+        var result = (ParseOutcome.Understood) llm.parse("看环比", model, alice, turn);
+        assertThat(result.frame().compare()).isEqualTo("wow");
+        assertThat(result.frame().dimensions()).containsExactly("channel");
+        assertThat(calls).hasValue(0);
+    }
 }

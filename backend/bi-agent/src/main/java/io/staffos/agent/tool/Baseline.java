@@ -1,5 +1,6 @@
 package io.staffos.agent.tool;
 
+import io.staffos.common.OperationContext;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
@@ -16,6 +17,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -76,18 +80,59 @@ public final class Baseline {
             SemanticModel model,
             Scope scope) {
         ResolvedTime time = r.lineage().resolvedTime();
-        if (time == null) {
+        if (time == null || time.compare().isEmpty()) {
             return "";
+        }
+        record Check(String compare, String metric) {}
+        List<Check> checks = new ArrayList<>();
+        for (String compare : time.compare().keySet()) {
+            for (MetricRef m : query.metrics()) {
+                // 本期也没有数据时，回答已经说明。
+                if (r.rows().isEmpty() || !empty(r, m.metric())) {
+                    checks.add(new Check(compare, m.metric()));
+                }
+            }
+        }
+        if (checks.isEmpty()) {
+            return "";
+        }
+        Map<Check, @Nullable Gap> results = new LinkedHashMap<>();
+        if (checks.size() == 1) {
+            Check c = checks.getFirst();
+            results.put(c, gap(queries, query, c.metric(), c.compare(), r, scope));
+        } else {
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                List<Future<Gap>> futures = new ArrayList<>(checks.size());
+                for (Check c : checks) {
+                    futures.add(
+                            pool.submit(
+                                    OperationContext.callable(() ->
+                                            gap(
+                                                    queries,
+                                                    query,
+                                                    c.metric(),
+                                                    c.compare(),
+                                                    r,
+                                                    scope))));
+                }
+                for (int i = 0; i < checks.size(); i++) {
+                    results.put(checks.get(i), futures.get(i).get());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("对比期检查被中断", e);
+            } catch (ExecutionException e) {
+                if (e.getCause() instanceof RuntimeException re) {
+                    throw re;
+                }
+                throw new IllegalStateException("对比期检查失败", e.getCause());
+            }
         }
         StringBuilder note = new StringBuilder();
         for (String compare : time.compare().keySet()) {
             Map<Gap, List<String>> gaps = new LinkedHashMap<>();
             for (MetricRef m : query.metrics()) {
-                // 本期也没有数据时，回答已经说明。
-                Gap gap =
-                        !r.rows().isEmpty() && empty(r, m.metric())
-                                ? null
-                                : gap(queries, query, m.metric(), compare, r, scope);
+                Gap gap = results.get(new Check(compare, m.metric()));
                 if (gap != null) {
                     gaps.computeIfAbsent(gap, g -> new ArrayList<>())
                             .add(model.metric(m.metric()).map(Metric::name).orElse(m.metric()));
@@ -134,7 +179,7 @@ public final class Baseline {
             LocalDate start,
             LocalDate end,
             Scope scope) {
-        return queries.execute(
+        return queries.probe(
                 new SemanticQuery(
                         SemanticQuery.VERSION,
                         null,
