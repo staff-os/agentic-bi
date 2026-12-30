@@ -57,9 +57,7 @@ const methodDigest = (source, name) => {
 }
 
 // 历史缺陷版可能没有回归用例，测试方法对齐当前仓库，生产代码对齐被测提交。
-function backend(dir, key, p) {
-  const manifest = read(join(dir, 'run.json'))
-  const version = revision(manifest.version)
+function backendRecord(dir, key, p, manifest, version) {
   const bytes = readFileSync(join(dir, key + '.json'))
   requireProof(hash(bytes) === manifest.files[key], '验收摘要不一致')
   const e = JSON.parse(bytes)
@@ -87,8 +85,7 @@ function backend(dir, key, p) {
     p.related.every((id) => Object.hasOwn(e.siblings, id)) &&
       signals.every(
         ([id, v]) => profiles[id]?.test === p.test && (v === 'pass' || v === failure[id]),
-      ) &&
-      e.exit === (signals.some(([, v]) => v !== 'pass') ? 1 : 0),
+      ),
     '运行状态或异常类型不匹配',
   )
   requireProof(hash(git('show', version + ':' + p.source)) === e.source, '被测源码与提交不符')
@@ -105,10 +102,33 @@ function backend(dir, key, p) {
     xml: e.xml,
   }
 }
+// Maven 退出码属于整轮执行。逐条验证所有测试类，不能让其他类的已知失败掩盖本类结果。
+function backend(dir, key) {
+  const manifest = read(join(dir, 'run.json'))
+  const version = revision(manifest.version)
+  requireProof(Object.hasOwn(manifest.files, key), '清单缺少目标专项')
+  const records = new Map()
+  for (const id of Object.keys(manifest.files)) {
+    requireProof(Object.hasOwn(profiles, id) && profiles[id].module, '清单含未知专项')
+    records.set(id, backendRecord(dir, id, profiles[id], manifest, version))
+  }
+  for (const [id, row] of records) {
+    for (const [other, signal] of Object.entries(row.siblings)) {
+      const related = records.get(other)
+      requireProof(
+        related && related.xml === row.xml && related.signal === signal,
+        '同类报告不一致或缺失',
+      )
+    }
+  }
+  const failed = [...records.values()].some((r) => r.status === 'FAIL')
+  requireProof(manifest.exit === (failed ? 1 : 0), '整轮退出码与已验证信号不一致')
+  return records.get(key)
+}
 export function observation(dir, key) {
   requireProof(Object.hasOwn(profiles, key), '没有该专项')
   const p = profiles[key]
-  if (p.module) return backend(dir, key, p)
+  if (p.module) return backend(dir, key)
   const r = checkBundle(dir)
   requireProof(
     r.suite === key &&

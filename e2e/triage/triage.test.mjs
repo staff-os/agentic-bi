@@ -146,9 +146,8 @@ test('缺失证据或无关错误不能通过摘要检查', (t) => {
   write(join(dir, 'precision.json'), {})
   assert.throws(() => observation(dir, 'precision'), /摘要/)
 })
-test('源文件、回归方法和反例必须与当前登记一致', (t) => {
-  const dir = temp(t)
-  const p = profiles.precision
+function backendRecord(key, signal = 'pass', exit = 0) {
+  const p = profiles[key]
   const src = readFileSync(
     join(repo, 'backend', p.module, 'src/test/java', p.test.replaceAll('.', '/') + '.java'),
     'utf8',
@@ -161,21 +160,57 @@ test('源文件、回归方法和反例必须与当前登记一致', (t) => {
       digest: hash(src.slice(start, src.indexOf('\n    }', start) + 6)),
     }
   }
-  const e = {
-    suite: 'precision',
+  return {
+    suite: key,
     layer: 'backend',
-    exit: 0,
-    xml: 'a'.repeat(64),
+    exit,
+    xml: hash(p.test),
     source: hash(git('show', target + ':' + p.source)),
     finished: Date.now(),
-    method: method(p.method),
+    method: { ...method(p.method), signal },
     control: method(p.control),
-    siblings: { precision: 'pass', ranking: 'pass' },
+    siblings: Object.fromEntries(
+      [key, ...p.related].map((id) => [id, id === key ? signal : 'pass']),
+    ),
   }
+}
+
+test('同轮跨类验证按整个清单核对退出码，保留各类独立判断', (t) => {
+  const dir = temp(t)
+  const files = {}
+  function put(row) {
+    const raw = JSON.stringify(row)
+    writeFileSync(join(dir, row.suite + '.json'), raw)
+    files[row.suite] = hash(raw)
+    write(join(dir, 'run.json'), { version: target, exit: 1, files })
+  }
+  put(backendRecord('dispatch', 'pass', 1))
+  assert.throws(() => observation(dir, 'dispatch'))
+  put(backendRecord('projection', 'missing_initial_record', 1))
+  assert.equal(observation(dir, 'dispatch').status, 'PASS')
+  assert.equal(observation(dir, 'projection').status, 'FAIL')
+  put(backendRecord('projection', 'pass', 1))
+  assert.throws(() => observation(dir, 'dispatch'))
+  put(backendRecord('projection', 'unclassified', 1))
+  assert.throws(() => observation(dir, 'dispatch'))
+  put(backendRecord('projection', 'missing_initial_record', 1))
+  writeFileSync(join(dir, 'projection.json'), '{}')
+  assert.throws(() => observation(dir, 'dispatch'), /摘要/)
+})
+
+test('源文件、回归方法和反例必须与当前登记一致', (t) => {
+  const dir = temp(t)
+  const e = backendRecord('precision')
   const run = (override) => {
     const raw = JSON.stringify({ ...e, ...override })
     writeFileSync(join(dir, 'precision.json'), raw)
-    write(join(dir, 'run.json'), { version: target, files: { precision: hash(raw) }, exit: 0 })
+    const other = JSON.stringify(backendRecord('ranking'))
+    writeFileSync(join(dir, 'ranking.json'), other)
+    write(join(dir, 'run.json'), {
+      version: target,
+      files: { precision: hash(raw), ranking: hash(other) },
+      exit: 0,
+    })
     return observation(dir, 'precision')
   }
   assert.equal(run({}).status, 'PASS')
