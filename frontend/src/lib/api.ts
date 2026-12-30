@@ -446,6 +446,39 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(req),
     }),
+  logicalViews: {
+    list: () => call<import('./workbench').LogicalView[]>('/api/v1/logical-views'),
+    create: (req: import('./workbench').LogicalViewRequest) =>
+      call<import('./workbench').LogicalView>('/api/v1/logical-views', {
+        method: 'POST',
+        body: JSON.stringify(req),
+      }),
+    remove: (key: string) =>
+      call<unknown>('/api/v1/logical-views/' + encodeURIComponent(key), { method: 'DELETE' }).then(
+        () => undefined,
+      ),
+  },
+  semanticYaml: {
+    exportYaml: (domain?: string, dataset?: string) => {
+      const params = new URLSearchParams()
+      if (domain) params.set('domain', domain)
+      if (dataset) params.set('dataset', dataset)
+      const qs = params.toString()
+      return call<import('./workbench').YamlExportResponse>(
+        '/api/v1/semantic/yaml/export' + (qs ? '?' + qs : ''),
+      )
+    },
+    validate: (yaml: string) =>
+      call<import('./workbench').YamlValidationResult>('/api/v1/semantic/yaml/validate', {
+        method: 'POST',
+        body: JSON.stringify({ yaml }),
+      }),
+    importYaml: (yaml: string) =>
+      call<import('./workbench').YamlImportResponse>('/api/v1/semantic/yaml/import', {
+        method: 'POST',
+        body: JSON.stringify({ yaml }),
+      }),
+  },
   sessions: () => call<SessionInfo[]>('/api/v1/sessions'),
   searchSessions: (q: string) => call<SessionHit[]>(`/api/v1/sessions/search${query({ q })}`),
   /** An analysis report as a Markdown file, written for what the caller may see now. */

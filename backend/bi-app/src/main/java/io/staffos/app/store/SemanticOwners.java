@@ -123,6 +123,7 @@ final class SemanticOwners {
             case TABLE -> m.tables().stream().map(t -> t.dataSource() + "." + t.name()).toList();
             case DATA_SOURCE -> m.dataSources().stream().map(s -> s.key()).toList();
             case ONTOLOGY -> m.ontologyAssets().stream().map(a -> a.id()).toList();
+            case LOGICAL_VIEW -> m.logicalViews().stream().map(v -> v.key()).toList();
         };
     }
 

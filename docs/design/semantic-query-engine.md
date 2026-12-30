@@ -88,6 +88,10 @@ flowchart LR
 - **明细路径（`DetailQueries`）**：当 `options.rollup == "detail"` 时走单表/关联维表明细编译，同样严格施加行级权限、密级脱敏与行数上限。
 - **派生计算与窗口**：`Calculation` 与 `CalculationChanges` 处理占比、日均、较均值、前/后 N%、连续升降（`falls`/`rises`）、变化量（`delta`）与两指标比率（`ratio`），带对比时自动附加变化率或百分点变化列。
 
+- **精细化半累加窗口（`NonAdditiveSql`）与漏斗转化指标（`ConversionCompiler`）**：
+  - 当 `MetricCaliber` 声明 `NonAdditiveSpec(dimension, MAX|MIN, windowGroupings)` 时，编译器按 `windowGroupings` 分区并按非可加维度生成 `ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ... DESC/ASC) = 1` 窗口去重子查询后再聚合，支持按仓库+商品分别取最新/最早快照汇总；未声明时保持原有 `LAST_VALUE` 编译路径不变。
+  - 当 `MetricCaliber` 声明 `ConversionSpec`（同数据源、`DIMENSION` 或已发布本体 `ENTITY` 关联、`RATE`/`COUNT`、`WINDOW`/`OFFSET` 窗口）时，`ConversionCompiler` 生成双 CTE（`bi_base` + `bi_conv`）分别下推时间范围、数据集默认过滤与行级权限，再按时间窗口做去重转化计算，避免笛卡尔积放大。
+
 ### 3.6 多数据库方言适配（`DialectId` & `QueryDialect`）
 
 - `DialectId` 是唯一的方言名称与别名解析入口，未知方言名在编译前直接拒绝，绝不隐式回退 H2。

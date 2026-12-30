@@ -7,6 +7,7 @@ import io.staffos.semantic.model.DataSource;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Domain;
+import io.staffos.semantic.model.LogicalView;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.OntologyAsset;
@@ -47,6 +48,7 @@ public class SharedSemantics implements SemanticRepository {
             Collection<UserMemory> userMemories,
             Collection<RowPolicy> rowPolicies,
             @Nullable Collection<OntologyAsset> ontologyAssets,
+            @Nullable Collection<LogicalView> logicalViews,
             @Nullable Map<String, String> owners) {
         static Snapshot of(SemanticModel model) {
             return new Snapshot(
@@ -63,6 +65,7 @@ public class SharedSemantics implements SemanticRepository {
                     model.userMemories(),
                     model.rowPolicies(),
                     model.ontologyAssets(),
+                    model.logicalViews(),
                     model.owners());
         }
 
@@ -81,6 +84,7 @@ public class SharedSemantics implements SemanticRepository {
                     .userMemories(userMemories)
                     .rowPolicies(rowPolicies)
                     .ontologyAssets(ontologyAssets == null ? java.util.List.of() : ontologyAssets)
+                    .logicalViews(logicalViews == null ? java.util.List.of() : logicalViews)
                     .owners(owners == null ? Map.of() : owners)
                     .build();
         }

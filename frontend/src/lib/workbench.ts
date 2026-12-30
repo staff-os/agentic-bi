@@ -5,6 +5,7 @@ export interface WorkbenchSummary {
   datasetCount: number
   metricCount: number
   dimensionCount: number
+  logicalViewCount: number
   ontologyObjectCount: number
   ontologyRelationCount: number
   pendingReviewCount: number
@@ -106,4 +107,75 @@ export const DUPLICATE_SUGGESTION_LABEL: Record<DuplicateSuggestion, string> = {
   REUSE_EXISTING: '建议直接复用',
   NEW_CALIBER_VERSION: '建议新增口径版本',
   CONFIRM_DISTINCT: '请确认业务区分',
+}
+
+export interface ViewColumn {
+  name: string
+  dataType: string
+  description: string
+  visible: boolean
+}
+
+export interface LogicalView {
+  key: string
+  name: string
+  description: string
+  domain: string
+  dataSource: string
+  sql: string
+  columns: ViewColumn[]
+  owner: string
+  revision: number
+}
+
+export interface LogicalViewRequest {
+  key: string
+  name: string
+  description?: string
+  domain: string
+  dataSource: string
+  sql: string
+  columns: ViewColumn[]
+  expectedRevision?: number | null
+}
+
+export interface YamlExportResponse {
+  version: number
+  schemaVersion: string
+  yaml: string
+}
+
+export interface YamlValidationIssue {
+  kind: string
+  key: string
+  level: string
+  message: string
+}
+
+export interface YamlDiffEntry {
+  kind: string
+  key: string
+  action: 'CREATE' | 'UPDATE' | 'UNCHANGED'
+  summary: string
+}
+
+export interface YamlDuplicateReport {
+  metricKey: string
+  matches: DuplicateMatch[]
+}
+
+export interface YamlValidationResult {
+  valid: boolean
+  topologicalOrder: string[]
+  issues: YamlValidationIssue[]
+  diffs: YamlDiffEntry[]
+  duplicates: YamlDuplicateReport[]
+}
+
+export interface YamlImportResponse {
+  valid: boolean
+  logicalViewsApplied: number
+  pendingGovernanceDiffs: YamlDiffEntry[]
+  duplicates: YamlDuplicateReport[]
+  notices: string[]
 }

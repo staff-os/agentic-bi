@@ -1,10 +1,17 @@
 package io.staffos.app.intelligence;
 
+import io.staffos.app.store.LogicalViewService;
+import io.staffos.app.store.LogicalViewService.LogicalViewRequest;
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.metrics.MetricService;
 import io.staffos.metrics.SemanticDeduplicator;
 import io.staffos.metrics.SemanticDeduplicator.CheckRequest;
 import io.staffos.metrics.SemanticDeduplicator.DuplicateMatch;
+import io.staffos.modeling.yaml.SemanticYamlBundle;
+import io.staffos.modeling.yaml.SemanticYamlCodec;
+import io.staffos.modeling.yaml.SemanticYamlCodec.ValidationResult;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
@@ -37,10 +44,13 @@ public class SemanticWorkbenchService {
 
     private final SemanticRepository semantics;
     private final MetricService metrics;
+    private final LogicalViewService logicalViews;
 
-    public SemanticWorkbenchService(SemanticRepository semantics, MetricService metrics) {
+    public SemanticWorkbenchService(
+            SemanticRepository semantics, MetricService metrics, LogicalViewService logicalViews) {
         this.semantics = semantics;
         this.metrics = metrics;
+        this.logicalViews = logicalViews;
     }
 
     public record WorkbenchSummary(
@@ -48,9 +58,19 @@ public class SemanticWorkbenchService {
             int datasetCount,
             int metricCount,
             int dimensionCount,
+            int logicalViewCount,
             int ontologyObjectCount,
             int ontologyRelationCount,
             int pendingReviewCount) {}
+
+    public record YamlExportResponse(long version, String schemaVersion, String yaml) {}
+
+    public record YamlImportResponse(
+            boolean valid,
+            int logicalViewsApplied,
+            List<SemanticYamlCodec.DiffEntry> pendingGovernanceDiffs,
+            List<SemanticYamlCodec.MetricDuplicateReport> duplicates,
+            List<String> notices) {}
 
     public record DomainCard(
             String key,
@@ -177,16 +197,76 @@ public class SemanticWorkbenchService {
         boolean steward = scope.roles().contains("data_steward") || scope.roles().contains("admin");
         int pendingReviews = steward ? metrics.read().reviews(scope).size() : 0;
 
+        int logicalViewCount =
+                (int)
+                        m.logicalViews().stream()
+                                .filter(v -> SemanticSearch.visible(m, v.domain(), scope))
+                                .count();
         WorkbenchSummary summary =
                 new WorkbenchSummary(
                         visibleDomains.size(),
                         visibleDatasets.size(),
                         visibleMetrics.size(),
                         visibleDims.size(),
+                        logicalViewCount,
                         totalObjects,
                         totalRelations,
                         pendingReviews);
         return new WorkbenchView(m.version(), summary, List.copyOf(cards));
+    }
+
+    public YamlExportResponse exportYaml(
+            Scope scope, @Nullable String domain, @Nullable String dataset) {
+        SemanticModel m = semantics.current(scope);
+        String yaml = SemanticYamlCodec.exportYaml(m, scope, domain, dataset);
+        return new YamlExportResponse(m.version(), SemanticYamlBundle.VERSION, yaml);
+    }
+
+    public ValidationResult validateYaml(Scope scope, String yaml) {
+        return SemanticYamlCodec.validateYaml(yaml, semantics.current(scope), scope);
+    }
+
+    /** 按拓扑序导入逻辑视图，其余数据集/指标/本体变更以待治理草稿清单返回（绝不绕过审批直发）。 */
+    public YamlImportResponse importYaml(Scope scope, String yaml) {
+        SemanticModel current = semantics.current(scope);
+        ValidationResult res = SemanticYamlCodec.validateYaml(yaml, current, scope);
+        if (!res.valid() || res.parsed() == null) {
+            throw new BiException(
+                    ErrorCode.INVALID_QUERY,
+                    "YAML 校验未通过："
+                            + res.issues().stream()
+                                    .map(i -> i.key() + ": " + i.message())
+                                    .collect(Collectors.joining("；")));
+        }
+        int appliedViews = 0;
+        for (var v : res.parsed().logicalViews()) {
+            var req =
+                    new LogicalViewRequest(
+                            v.key(),
+                            v.name(),
+                            v.description(),
+                            v.domain(),
+                            v.dataSource(),
+                            v.sql() == null ? "" : v.sql(),
+                            v.columns(),
+                            null);
+            if (current.logicalView(v.key()).isPresent()) {
+                logicalViews.update(scope, v.key(), req);
+            } else {
+                logicalViews.create(scope, req);
+            }
+            appliedViews++;
+        }
+        List<SemanticYamlCodec.DiffEntry> pending =
+                res.diffs().stream().filter(d -> !"logicalView".equals(d.kind())).toList();
+        List<String> notices = new ArrayList<>();
+        if (appliedViews > 0) {
+            notices.add("已按拓扑序同步 " + appliedViews + " 个逻辑视图至当前租户目录。");
+        }
+        if (!pending.isEmpty()) {
+            notices.add("检测到 " + pending.size() + " 项数据集/指标/本体变更，已纳入待治理草稿清单，请按既有草稿与双人审批流程发布。");
+        }
+        return new YamlImportResponse(true, appliedViews, pending, res.duplicates(), notices);
     }
 
     public AiDraftResponse aiDraft(Scope scope, AiDraftRequest req) {

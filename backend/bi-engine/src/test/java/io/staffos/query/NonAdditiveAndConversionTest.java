@@ -1,0 +1,147 @@
+package io.staffos.query;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.staffos.common.Scope;
+import io.staffos.query.acl.DatasetPolicies;
+import io.staffos.query.compile.CompiledQuery;
+import io.staffos.query.compile.ConversionCompiler;
+import io.staffos.query.compile.Dialect;
+import io.staffos.query.compile.SemanticCompiler;
+import io.staffos.query.demo.DemoModel;
+import io.staffos.query.protocol.QueryParser;
+import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.time.ResolvedTime.Period;
+import io.staffos.semantic.model.ConversionSpec;
+import io.staffos.semantic.model.ConversionSpec.CalcMode;
+import io.staffos.semantic.model.ConversionSpec.MatchMode;
+import io.staffos.semantic.model.ConversionSpec.WindowType;
+import io.staffos.semantic.model.Enums.Additivity;
+import io.staffos.semantic.model.Enums.CaliberStatus;
+import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.model.NonAdditiveSpec;
+import io.staffos.semantic.model.NonAdditiveSpec.WindowChoice;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** 验证精细化半累加窗口（NonAdditiveSpec）与漏斗转化指标（ConversionSpec）的确定性编译。 */
+class NonAdditiveAndConversionTest {
+    private static final Scope ROOT = DemoModel.admin("root");
+
+    @Test
+    void compilesNonAdditiveWindowGroupingsWithRowNumber() {
+        QueryFixture f =
+                new QueryFixture(
+                        DatasetPolicies.NONE,
+                        model -> {
+                            MetricCaliber orig = model.caliber("stock_qty@v1").orElseThrow();
+                            var ds = model.dataset(orig.dataset()).orElseThrow();
+                            String groupField =
+                                    ds.fields().stream()
+                                            .filter(fld ->
+                                                    !fld.calculated()
+                                                            && ds.baseAlias().equals(fld.alias())
+                                                            && !fld.key().equals("dt"))
+                                            .findFirst()
+                                            .orElseThrow()
+                                            .key();
+                            MetricCaliber upgraded =
+                                    new MetricCaliber(
+                                            orig.id(),
+                                            orig.metric(),
+                                            orig.version(),
+                                            orig.dataset(),
+                                            orig.aggregation(),
+                                            orig.numerator(),
+                                            orig.denominator(),
+                                            orig.filters(),
+                                            orig.timeField(),
+                                            Additivity.SEMI_ADDITIVE,
+                                            orig.scenario(),
+                                            orig.effectiveFrom(),
+                                            orig.effectiveTo(),
+                                            orig.status(),
+                                            orig.approver(),
+                                            orig.expression(),
+                                            orig.replaces(),
+                                            new NonAdditiveSpec(
+                                                    "dt", WindowChoice.MAX, List.of(groupField)),
+                                            null);
+                            return model.toBuilder().putCaliber(upgraded).build();
+                        });
+
+        SemanticQuery q =
+                new QueryParser()
+                        .parse(
+                                """
+                                {
+                                  "version": "semq/v1",
+                                  "metrics": [{"metric": "stock_qty"}],
+                                  "time": {"range": {"relative": "last_week"}}
+                                }
+                                """);
+        CompiledQuery compiled =
+                f.compiler.compile(
+                        q,
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        new SemanticCompiler.Limits(1000, 10000, false));
+        assertThat(compiled.sql())
+                .contains("ROW_NUMBER() OVER (PARTITION BY ")
+                .contains("ORDER BY dt DESC) AS bi_na_rn")
+                .contains("WHERE bi_na_win.bi_na_rn = 1");
+    }
+
+    @Test
+    void compilesConversionMetricWithWindowAndRateCalculation() {
+        QueryFixture f = new QueryFixture();
+        MetricCaliber convCaliber =
+                new MetricCaliber(
+                        "order_to_refund_rate@v1",
+                        "order_to_refund_rate",
+                        1,
+                        "ds_trade",
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        "dt",
+                        Additivity.NON_ADDITIVE,
+                        "7日转化率",
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        "admin",
+                        null,
+                        null,
+                        null,
+                        new ConversionSpec(
+                                "order_cnt",
+                                "refund_amount",
+                                MatchMode.DIMENSION,
+                                "channel",
+                                null,
+                                CalcMode.RATE,
+                                WindowType.WINDOW,
+                                7,
+                                "day"));
+
+        var compiled =
+                ConversionCompiler.compile(
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        convCaliber,
+                        new Period(LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13)),
+                        f.permissions,
+                        Dialect.H2);
+        assertThat(compiled.sql())
+                .contains("WITH bi_base AS (")
+                .contains("bi_conv AS (")
+                .contains("COUNT(DISTINCT c.bi_conv_key)")
+                .contains("NULLIF(CAST(COUNT(DISTINCT b.bi_conv_key)")
+                .contains("DATEADD(DAY, 7, b.bi_conv_ts)");
+        assertThat(compiled.baseDataset()).isEqualTo("ds_trade");
+        assertThat(compiled.conversionDataset()).isEqualTo("ds_trade");
+    }
+}

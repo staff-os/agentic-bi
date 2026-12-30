@@ -34,6 +34,7 @@ public final class SemanticModel {
     private final Map<String, VerifiedQuery> verifiedQueries;
     private final Map<String, BusinessEvent> events;
     private final Map<String, OntologyAsset> ontologyAssets;
+    private final Map<String, LogicalView> logicalViews;
     private final Map<String, UserMemory> userMemories;
     private final List<RowPolicy> rowPolicies;
     private final Map<String, String> owners;
@@ -48,7 +49,8 @@ public final class SemanticModel {
         METRIC,
         TABLE,
         DATA_SOURCE,
-        ONTOLOGY;
+        ONTOLOGY,
+        LOGICAL_VIEW;
 
         String id(String key) {
             return name().toLowerCase(Locale.ROOT) + ":" + key;
@@ -72,11 +74,19 @@ public final class SemanticModel {
         this.verifiedQueries = io.staffos.common.Copies.map(b.verifiedQueries);
         this.events = io.staffos.common.Copies.map(b.events);
         this.ontologyAssets = io.staffos.common.Copies.map(b.ontologyAssets);
+        this.logicalViews = io.staffos.common.Copies.map(b.logicalViews);
         this.userMemories = io.staffos.common.Copies.map(b.userMemories);
         this.rowPolicies = List.copyOf(b.rowPolicies);
         // 新定义从一开始就要求显式归属。残缺的旧快照不能让定义变为全租户共享。
         for (String id : ontologyAssets.keySet()) {
             String key = Owned.ONTOLOGY.id(id);
+            String tenant = b.owners.get(key);
+            if (tenant == null || tenant.isBlank() || EVERYONE.equals(tenant)) {
+                b.owners.put(key, NOBODY);
+            }
+        }
+        for (String id : logicalViews.keySet()) {
+            String key = Owned.LOGICAL_VIEW.id(id);
             String tenant = b.owners.get(key);
             if (tenant == null || tenant.isBlank() || EVERYONE.equals(tenant)) {
                 b.owners.put(key, NOBODY);
@@ -132,6 +142,7 @@ public final class SemanticModel {
             case TABLE -> tables.containsKey(key);
             case DATA_SOURCE -> dataSources.containsKey(key);
             case ONTOLOGY -> ontologyAssets.containsKey(key);
+            case LOGICAL_VIEW -> logicalViews.containsKey(key);
         };
     }
 
@@ -141,6 +152,7 @@ public final class SemanticModel {
         b.viewer = tenant;
         b.whole = unfiltered();
         b.datasets.keySet().removeIf(k -> !ownedOrShared(Owned.DATASET, k, tenant));
+        b.logicalViews.keySet().removeIf(k -> !ownedOrShared(Owned.LOGICAL_VIEW, k, tenant));
         b.dimensions.keySet().removeIf(k -> !ownedOrShared(Owned.DIMENSION, k, tenant));
         b.metrics.keySet().removeIf(k -> !ownedOrShared(Owned.METRIC, k, tenant));
         unbind(b);
@@ -368,6 +380,14 @@ public final class SemanticModel {
         return Optional.ofNullable(ontologyAssets.get(id));
     }
 
+    public Collection<LogicalView> logicalViews() {
+        return logicalViews.values();
+    }
+
+    public Optional<LogicalView> logicalView(String key) {
+        return Optional.ofNullable(logicalViews.get(key));
+    }
+
     public Collection<UserMemory> userMemories() {
         return userMemories.values();
     }
@@ -394,6 +414,7 @@ public final class SemanticModel {
         b.verifiedQueries.putAll(verifiedQueries);
         b.events.putAll(events);
         b.ontologyAssets.putAll(ontologyAssets);
+        b.logicalViews.putAll(logicalViews);
         b.userMemories.putAll(userMemories);
         b.rowPolicies.addAll(rowPolicies);
         b.owners.putAll(owners);
@@ -417,6 +438,7 @@ public final class SemanticModel {
         private final Map<String, VerifiedQuery> verifiedQueries = new LinkedHashMap<>();
         private final Map<String, BusinessEvent> events = new LinkedHashMap<>();
         private final Map<String, OntologyAsset> ontologyAssets = new LinkedHashMap<>();
+        private final Map<String, LogicalView> logicalViews = new LinkedHashMap<>();
         private final Map<String, UserMemory> userMemories = new LinkedHashMap<>();
         private final List<RowPolicy> rowPolicies = new java.util.ArrayList<>();
         private final Map<String, String> owners = new HashMap<>();
@@ -549,6 +571,23 @@ public final class SemanticModel {
 
         public Builder putDataset(Dataset d) {
             datasets.put(d.key(), d);
+            return this;
+        }
+
+        public Builder logicalViews(Collection<LogicalView> items) {
+            logicalViews.clear();
+            items.forEach(v -> logicalViews.put(v.key(), v));
+            return this;
+        }
+
+        public Builder putLogicalView(LogicalView v) {
+            logicalViews.put(v.key(), v);
+            return this;
+        }
+
+        public Builder removeLogicalView(String key) {
+            logicalViews.remove(key);
+            own(Owned.LOGICAL_VIEW, key, null);
             return this;
         }
 

@@ -4,7 +4,9 @@ import io.staffos.app.intelligence.SemanticWorkbenchService;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import io.staffos.modeling.yaml.SemanticYamlCodec;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
@@ -177,6 +179,29 @@ public class SemanticController {
         Scope scope = CurrentScope.get();
         Access.requireSteward(scope);
         return workbench.aiDraft(scope, request);
+    }
+
+    public record YamlRequest(String yaml) {}
+
+    @GetMapping("/yaml/export")
+    public SemanticWorkbenchService.YamlExportResponse exportYaml(
+            @RequestParam(required = false) @Nullable String domain,
+            @RequestParam(required = false) @Nullable String dataset) {
+        return workbench.exportYaml(CurrentScope.get(), domain, dataset);
+    }
+
+    @PostMapping("/yaml/validate")
+    public SemanticYamlCodec.ValidationResult validateYaml(@RequestBody YamlRequest request) {
+        return workbench.validateYaml(CurrentScope.get(), request.yaml());
+    }
+
+    @PostMapping("/yaml/import")
+    @Audited("semantic.yaml.import")
+    public SemanticWorkbenchService.YamlImportResponse importYaml(
+            @RequestBody YamlRequest request) {
+        Scope scope = CurrentScope.get();
+        Access.requireSteward(scope);
+        return workbench.importYaml(scope, request.yaml());
     }
 
     @GetMapping("/metrics/{key}/impact")

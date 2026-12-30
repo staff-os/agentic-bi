@@ -1,6 +1,6 @@
 import { Button, Spinner } from '@heroui/react'
-import { ArrowRight, BookOpen, Layers, ShieldCheck, Sparkles } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowRight, BookOpen, Code2, Layers, ShieldCheck, Sparkles, Table2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import {
   DUPLICATE_MATCH_LABEL,
@@ -9,6 +9,8 @@ import {
   type WorkbenchView,
 } from '../../lib/workbench'
 import { PageShell } from '../ui'
+import { LogicalViewsPanel } from './LogicalViewsPanel'
+import { YamlBundlePanel } from './YamlBundlePanel'
 
 const TEMPLATES: { label: string; prompt: string }[] = [
   {
@@ -42,26 +44,22 @@ export function SemanticWorkbench({
 }) {
   const [view, setView] = useState<WorkbenchView | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [showDraft, setShowDraft] = useState(false)
+  const [activePanel, setActivePanel] = useState<'none' | 'draft' | 'views' | 'yaml'>('none')
   const [prompt, setPrompt] = useState('')
   const [draftBusy, setDraftBusy] = useState(false)
   const [draftError, setDraftError] = useState<string | null>(null)
   const [draft, setDraft] = useState<AiDraftResponse | null>(null)
 
-  useEffect(() => {
-    let active = true
+  const reloadWorkbench = useCallback(() => {
     api.semanticWorkbench().then(
-      (data) => {
-        if (active) setView(data)
-      },
-      (e: Error) => {
-        if (active) setError(e.message)
-      },
+      (data) => setView(data),
+      (e: Error) => setError(e.message),
     )
-    return () => {
-      active = false
-    }
   }, [])
+
+  useEffect(() => {
+    reloadWorkbench()
+  }, [reloadWorkbench])
 
   const generateDraft = async () => {
     setDraftBusy(true)
@@ -103,11 +101,12 @@ export function SemanticWorkbench({
         <div className="flex flex-col gap-6">
           <section
             aria-label="语义资产概览"
-            className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7"
           >
             {[
               { label: '业务域', value: view.summary.domainCount },
               { label: '数据集', value: view.summary.datasetCount },
+              { label: '逻辑视图', value: view.summary.logicalViewCount },
               { label: '指标', value: view.summary.metricCount },
               { label: '维度', value: view.summary.dimensionCount },
               { label: '业务对象', value: view.summary.ontologyObjectCount },
@@ -133,15 +132,28 @@ export function SemanticWorkbench({
                   描述业务场景，自动匹配可见数据集、建议默认表过滤与候选指标，并在创建前检测重复口径。
                 </p>
               </div>
-              <div>
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="primary"
                   isDisabled={!isSteward}
-                  onPress={() => setShowDraft((v) => !v)}
+                  onPress={() => setActivePanel((p) => (p === 'draft' ? 'none' : 'draft'))}
                 >
-                  {isSteward ? (showDraft ? '收起草案面板' : '开始生成草案') : '仅数据管理员可用'}
+                  {isSteward
+                    ? activePanel === 'draft'
+                      ? '收起草案面板'
+                      : 'AI 建模草案'
+                    : '仅数据管理员可用'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => setActivePanel((p) => (p === 'yaml' ? 'none' : 'yaml'))}
+                >
+                  <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{activePanel === 'yaml' ? '收起 YAML' : 'YAML 双向同步'}</span>
                 </Button>
               </div>
             </div>
@@ -150,17 +162,26 @@ export function SemanticWorkbench({
               <div>
                 <div className="flex items-center gap-2 text-sm font-medium text-foreground">
                   <Layers className="h-4 w-4 text-muted" aria-hidden="true" />
-                  <span>数据集与 SQL 规则建模</span>
+                  <span>数据集与独立逻辑视图</span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                  接入物理表或只读 SQL、配置主表与维表默认过滤下推、从生产 SQL
+                  接入物理表或可复用逻辑视图、配置主表与维表默认过滤下推、从生产 SQL
                   抽取规则并试编译发布。
                 </p>
               </div>
-              <div>
+              <div className="flex flex-wrap gap-2">
                 <Button type="button" size="sm" variant="secondary" onPress={onOpenDatasets}>
                   <span>进入数据集</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => setActivePanel((p) => (p === 'views' ? 'none' : 'views'))}
+                >
+                  <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{activePanel === 'views' ? '收起逻辑视图' : '逻辑视图'}</span>
                 </Button>
               </div>
             </div>
@@ -188,7 +209,19 @@ export function SemanticWorkbench({
             </div>
           </section>
 
-          {showDraft && isSteward && (
+          {activePanel === 'views' && (
+            <LogicalViewsPanel
+              isSteward={isSteward}
+              domains={view.domains}
+              onChanged={reloadWorkbench}
+            />
+          )}
+
+          {activePanel === 'yaml' && (
+            <YamlBundlePanel isSteward={isSteward} onImported={reloadWorkbench} />
+          )}
+
+          {activePanel === 'draft' && isSteward && (
             <section
               aria-label="AI 建模草案面板"
               className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4"

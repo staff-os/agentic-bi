@@ -637,16 +637,26 @@ public final class SemanticCompiler {
         }
         // 按其他时间字段筛选时无法判断日期属于哪一段，读取全部分段。
         Period switched = partitionWindow(br, timeField, latest);
+        var nonAdditive = NonAdditiveSql.find(br);
         if (latest) {
             SnapshotDay.restrict(ctx, br, timeField, where, aliases, select.text());
-        } else if (br.lastValue()) {
+        } else if (br.lastValue() && nonAdditive == null) {
             where.add(" AND ")
                     .add(
                             lastValueOnly(
                                     ctx, ds, timeField, br.period(), switched, grain, rowFilters));
         }
         String usedIn = select.text() + where.text() + String.join(", ", groupBy);
-        Sql from = BaseTables.from(ds, aliases, switched, usedIn, ctx.dialect());
+        Sql from =
+                NonAdditiveSql.from(
+                        ds,
+                        aliases,
+                        nonAdditive,
+                        timeField,
+                        br.period(),
+                        switched,
+                        usedIn,
+                        ctx.dialect());
         Sql sql = select.add(" FROM ").add(from).add(where);
         if (!groupBy.isEmpty() && !ctx.query().detailRows()) {
             sql.add(" GROUP BY " + String.join(", ", groupBy));

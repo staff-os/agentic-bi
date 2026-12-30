@@ -48,10 +48,62 @@ public record MetricCaliber(
         CaliberStatus status,
         @Nullable String approver,
         @Nullable String expression,
-        @Nullable String replaces) {
+        @Nullable String replaces,
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                @Nullable NonAdditiveSpec nonAdditive,
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                @Nullable ConversionSpec conversion) {
+
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public MetricCaliber(
+            String id,
+            String metric,
+            int version,
+            String dataset,
+            @Nullable Aggregation aggregation,
+            @Nullable Aggregation numerator,
+            @Nullable Aggregation denominator,
+            List<FieldFilter> filters,
+            String timeField,
+            Additivity additivity,
+            String scenario,
+            @Nullable LocalDate effectiveFrom,
+            @Nullable LocalDate effectiveTo,
+            CaliberStatus status,
+            @Nullable String approver,
+            @Nullable String expression,
+            @Nullable String replaces) {
+        this(
+                id,
+                metric,
+                version,
+                dataset,
+                aggregation,
+                numerator,
+                denominator,
+                filters,
+                timeField,
+                additivity,
+                scenario,
+                effectiveFrom,
+                effectiveTo,
+                status,
+                approver,
+                expression,
+                replaces,
+                null,
+                null);
+    }
 
     public MetricCaliber {
         filters = io.staffos.common.Copies.list(filters);
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isConversion() {
+        return conversion != null;
     }
 
     /** True for a composite metric's caliber. */
@@ -82,7 +134,9 @@ public record MetricCaliber(
                 next,
                 by == null ? approver : by,
                 expression,
-                replaces);
+                replaces,
+                nonAdditive,
+                conversion);
     }
 
     /** 同一版本，补上批准时确定的生效日期和被替换的版本。 */
@@ -104,7 +158,9 @@ public record MetricCaliber(
                 status,
                 approver,
                 expression,
-                replaced);
+                replaced,
+                nonAdditive,
+                conversion);
     }
 
     /** A new draft version derived from this one with different filters. */
