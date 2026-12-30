@@ -1,0 +1,22 @@
+{
+  "method": {
+    "name": "smallPercentagesKeepPrecision",
+    "digest": "3f7cc6f64c808614b64447f748c8a77fdb4c6cef6da7b259f55de921ab539e78",
+    "signal": "pass"
+  },
+  "control": {
+    "name": "picksChartsFromTheResultShape",
+    "digest": "17191fd4be2022eca41550aec9778d81a356db63caed76655bd743a2e0d0079f",
+    "signal": "pass"
+  },
+  "suite": "precision",
+  "layer": "backend",
+  "exit": 0,
+  "xml": "0c5188024f332a47b5d1728019275132dc736c28a3913039e65bc31784de883b",
+  "source": "f3037623dfd5bc9d976555ff73c5e508945e9b5b3c0843cf16d1865b22f8eafe",
+  "finished": 1798549334105,
+  "siblings": {
+    "ranking": "pass",
+    "precision": "pass"
+  }
+}

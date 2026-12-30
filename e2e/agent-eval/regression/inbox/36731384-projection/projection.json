@@ -1,0 +1,21 @@
+{
+  "method": {
+    "name": "failedProjectionOverridesRunningInitialRow",
+    "digest": "d0a426d48d88e2038bb5a252e75e57c23514365c42a89f75443defd1d5b08e50",
+    "signal": "missing_initial_record"
+  },
+  "control": {
+    "name": "resultClassificationNeverCopiesTextOrTreatsBlockedAnswersAsData",
+    "digest": "47eaa94af57fe9a75624af41d6e801bea16c117b082e60a175d2dc54bf3d08c6",
+    "signal": "pass"
+  },
+  "suite": "projection",
+  "layer": "backend",
+  "exit": 1,
+  "xml": "38dbecc63d8234a44f3f9e8bb509043b9561d7b87fbd28a11cc10ee45c71e77a",
+  "source": "d73b8ffc3a8f33617186f85691f8025b1d830e1bd35b41b7763ca34aa89dbc08",
+  "finished": 1798549293890,
+  "siblings": {
+    "projection": "missing_initial_record"
+  }
+}

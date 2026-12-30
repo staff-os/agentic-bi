@@ -1,0 +1,22 @@
+{
+  "method": {
+    "name": "rankingDoesNotClaimTheLimitIsTheGroupCount",
+    "digest": "51055f6b0342c15d04443bb6fb1670f3846ad5965b579ae9eca56b6cffa3c7fe",
+    "signal": "pass"
+  },
+  "control": {
+    "name": "picksChartsFromTheResultShape",
+    "digest": "17191fd4be2022eca41550aec9778d81a356db63caed76655bd743a2e0d0079f",
+    "signal": "pass"
+  },
+  "suite": "ranking",
+  "layer": "backend",
+  "exit": 0,
+  "xml": "0c5188024f332a47b5d1728019275132dc736c28a3913039e65bc31784de883b",
+  "source": "4956a2dab304bb74164f48eacdb30d42fc2be45026e55c08f5110ef1de0f12cf",
+  "finished": 1798549334105,
+  "siblings": {
+    "ranking": "pass",
+    "precision": "pass"
+  }
+}

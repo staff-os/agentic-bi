@@ -1,0 +1,4 @@
+interface:
+  display_name: "智析 BI 验收"
+  short_description: "按功能地图复现故障，核对修复前后、角色权限和门户实测证据"
+  default_prompt: "用 $bi-verify 复现这条反馈，对照版本、角色和真实操作，交付脱敏证据及未测范围。"

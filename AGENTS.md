@@ -28,6 +28,12 @@
 
 修改[问数请求限流](docs/design/question-limits.md)时，联跑 GovernanceTest、RateLimitInterceptorTest、RequestLimitApiTest、QuestionGateTest、AgentApiTest、SessionStreamTest、api.test.ts、useModelOptions.test.tsx 和 @question-conflict。核对同账号跨会话共享额度、不同租户隔离、读历史与提问互不占用、回执和事件流分别计数。429 后只允许事件流自动重连，不能自动重发写请求。修改文件口径展示时核对 lineage.test.ts、@chat-upload、@field-lineage，确认切回旧回答仍展示该轮的口径。
 
+无人值守工单按 [bi-unattended](.agents/skills/bi-unattended/SKILL.md) 处理。默认一次 drain 后退出，模型只提出本地候选。执行器变更须跑 python -B -m unittest discover -s scripts/bi_worker，真实构建限定在测试环境。
+
+改动 Agent、诊断或验收判据时使用 [bi-agent-eval](.agents/skills/bi-agent-eval/SKILL.md) 的固定回归，保留旧题与独立反例。按[评测说明](docs/design/bi-agent-eval.md)区分规则回放、真实会话及未复现，出现退化不得以总分替代单项核验。
+
+截图报障、诊断和同类排查使用 [bi-triage](.agents/skills/bi-triage/SKILL.md)，先核对角色、提交、实际部署和反例。验收前查 [bi-verify](.agents/skills/bi-verify/SKILL.md)，按[验收说明](docs/design/bi-verify.md)记录修复前后与未测范围。新增、调整 E2E 路径须同步[功能地图](.agents/skills/bi-verify/references/map.md)，在 e2e 执行 `npm run check:scenarios`。模拟网关与真实 StaffOS 登录分别报告。
+
 修改[业务默认时间](docs/design/question-time.md)时，联跑 QueryPeriodsTest、QuestionTimeTest、BusinessPeriodTest、PinnedDatasetTest、TimeResolverTest、TableFamilyTest、AnalysisServiceTest、DashboardRulesTest、QuestionEvaluationTest、queryTime.test.ts、@default-time、@chat-upload、@query-reuse、@rolling-compare。核对显式时间、原始语义和实际区间，最新快照按当前可见行和筛选选日，未指定时间不能由模型或前端自行补齐。历史题回放与新业务规则实测分开报告。
 
 修改问数派发和会话并发时，联跑 QuestionGateTest、AgentApiTest 和 @question-conflict。请求冲突需在接口确认接收前返回，派发失败要释放占位。重试时保留原草稿和数据范围。

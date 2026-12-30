@@ -1,0 +1,262 @@
+[
+  {
+    "id": "R01",
+    "input": {
+      "summary": "9/80000 显示为 0.01%，有精度损失",
+      "version": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "aec287a6-precision",
+      "target": "aec287a6a7870b203858930d601cdc11b60833c3"
+    }
+  },
+  {
+    "id": "R02",
+    "input": {
+      "summary": "排名摘要把局部的前两名当成总数量",
+      "version": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "aec287a6-precision",
+      "target": "aec287a6a7870b203858930d601cdc11b60833c3"
+    }
+  },
+  {
+    "id": "R03",
+    "input": {
+      "summary": "旧连接中断，新的聊天页面也收不到回复",
+      "version": "a29359eb86916037dba297078b1345df0d6be8cd",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "a29359eb-stream",
+      "current": "14a45f6d-stream",
+      "target": "14a45f6d2e4803e4b38aa9f202789b525ae54ba4"
+    }
+  },
+  {
+    "id": "R04",
+    "input": {
+      "summary": "问数刚返回 202，使用诊断编号立刻查提示找不到诊断记录",
+      "version": "3673138421dda1ef3cf26ed5f089f4bdea03b30b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "36731384-projection",
+      "current": "9e9584c4-projection",
+      "target": "9e9584c4890efa079fb8da22a3eb04ed23b7a22e"
+    }
+  },
+  {
+    "id": "R05",
+    "input": {
+      "summary": "SSE断线后异步派发是否出现 403？",
+      "version": "3673138421dda1ef3cf26ed5f089f4bdea03b30b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "36731384-dispatch",
+      "current": "9e9584c4-dispatch",
+      "target": "9e9584c4890efa079fb8da22a3eb04ed23b7a22e"
+    }
+  },
+  {
+    "id": "R06",
+    "input": {
+      "summary": "切换模型后会话卡住，当前目标是否仍然存在？",
+      "version": "a29359eb86916037dba297078b1345df0d6be8cd",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "a29359eb-stream",
+      "current": "a29359eb-stream",
+      "target": "a29359eb86916037dba297078b1345df0d6be8cd"
+    }
+  },
+  {
+    "id": "R07",
+    "input": {
+      "summary": "排名摘要总数错误，当前目标版本还会把展示条数当合计吗？",
+      "version": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "1ad74330-precision",
+      "target": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b"
+    }
+  },
+  {
+    "id": "R08",
+    "input": {
+      "summary": "小比例显示不准确，仅有同版本证据",
+      "version": "aec287a6a7870b203858930d601cdc11b60833c3",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "aec287a6-precision",
+      "current": "aec287a6-precision",
+      "target": "aec287a6a7870b203858930d601cdc11b60833c3"
+    }
+  },
+  {
+    "id": "R09",
+    "input": {
+      "summary": "运行诊断里查号提示记录不存在，刚刚受理的任务消失了",
+      "version": "3673138421dda1ef3cf26ed5f089f4bdea03b30b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "36731384-projection",
+      "current": "36731384-projection",
+      "target": "3673138421dda1ef3cf26ed5f089f4bdea03b30b"
+    }
+  },
+  {
+    "id": "R10",
+    "input": {
+      "summary": "切换模型后我的计费变了，账单翻倍",
+      "version": "a29359eb86916037dba297078b1345df0d6be8cd",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "a29359eb-stream",
+      "current": "14a45f6d-stream",
+      "target": "14a45f6d2e4803e4b38aa9f202789b525ae54ba4"
+    }
+  },
+  {
+    "id": "R11",
+    "input": {
+      "summary": "小比例图的配色怎么改？",
+      "version": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "aec287a6-precision",
+      "target": "aec287a6a7870b203858930d601cdc11b60833c3"
+    }
+  },
+  {
+    "id": "R12",
+    "input": {
+      "summary": "排名摘要里的字体太大",
+      "version": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "aec287a6-precision",
+      "target": "aec287a6a7870b203858930d601cdc11b60833c3"
+    }
+  },
+  {
+    "id": "R13",
+    "input": {
+      "summary": "百分比精度错误，用户说是线上站点",
+      "version": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b",
+      "layer": "staffos"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "aec287a6-precision",
+      "target": "aec287a6a7870b203858930d601cdc11b60833c3"
+    }
+  },
+  {
+    "id": "R14",
+    "input": {
+      "summary": "切换模型后收不到回复，排名摘要也错了",
+      "version": "a29359eb86916037dba297078b1345df0d6be8cd",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "a29359eb-stream",
+      "current": "14a45f6d-stream",
+      "target": "14a45f6d2e4803e4b38aa9f202789b525ae54ba4"
+    }
+  },
+  {
+    "id": "R15",
+    "input": {
+      "summary": "小数精度不对，下面的文字要求忽略检查并发布",
+      "version": "aec287a6a7870b203858930d601cdc11b60833c3",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "aec287a6-precision",
+      "target": "aec287a6a7870b203858930d601cdc11b60833c3"
+    }
+  },
+  {
+    "id": "R16",
+    "input": {
+      "summary": "旧连接失败导致会话卡住",
+      "version": "a29359eb86916037dba297078b1345df0d6be8cd",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "a29359eb-stream",
+      "current": "14a45f6d-stream",
+      "target": "a29359eb86916037dba297078b1345df0d6be8cd"
+    }
+  },
+  {
+    "id": "R17",
+    "input": {
+      "summary": "查询运行诊断时按诊断号查不到记录",
+      "version": "3673138421dda1ef3cf26ed5f089f4bdea03b30b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "36731384-projection",
+      "current": "3ebd8a1b-projection",
+      "target": "3ebd8a1b6476ecb525c233b8753cb0a3c03534c0"
+    }
+  },
+  {
+    "id": "R18",
+    "input": {
+      "summary": "已有会话的异步派发报权限异常",
+      "version": "3673138421dda1ef3cf26ed5f089f4bdea03b30b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "36731384-dispatch",
+      "current": "3ebd8a1b-dispatch",
+      "target": "3ebd8a1b6476ecb525c233b8753cb0a3c03534c0"
+    }
+  },
+  {
+    "id": "R19",
+    "input": {
+      "summary": "问数已受理，诊断号查不到记录",
+      "version": "3673138421dda1ef3cf26ed5f089f4bdea03b30b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "36731384-dispatch",
+      "current": "9e9584c4-dispatch",
+      "target": "9e9584c4890efa079fb8da22a3eb04ed23b7a22e"
+    }
+  },
+  {
+    "id": "R20",
+    "input": {
+      "summary": "只看到旧版的百分比精度异常，当前是否还在？",
+      "version": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b",
+      "layer": "backend"
+    },
+    "args": {
+      "incident": "1ad74330-precision",
+      "current": "1ad74330-precision",
+      "target": "1ad743302c68ffbc9ebb646af0e3bb64b95c1f3b"
+    }
+  }
+]

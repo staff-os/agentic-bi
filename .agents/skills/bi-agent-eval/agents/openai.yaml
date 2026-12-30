@@ -1,0 +1,4 @@
+interface:
+  display_name: "智析 BI Agent 评测"
+  short_description: "回放历史缺陷，评估真实答卷，定位错误放行和退化并验证改进"
+  default_prompt: "用 $bi-agent-eval 对比改动前后的排障能力，先找退化，再验证修复并整理失败样本。"
