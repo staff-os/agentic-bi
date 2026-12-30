@@ -121,15 +121,9 @@ public final class LlmQuestionParser implements QuestionParser {
                     ModelCallTrace.note(Result.REJECTED);
                     return ruled;
                 }
-                // 已经解析完整时，模型不能增删指标或条件。
-                if (ruled instanceof ParseOutcome.Understood expected
-                        && !(preserves(expected.frame(), frame) && ordered(expected.frame(), q))) {
-                    ModelCallTrace.note(Result.REJECTED);
-                    return ruled;
-                }
-                // 没识别到指标时模型可以补充，但不能丢掉问题里的其他条件。
-                if (ruled instanceof ParseOutcome.Clarify
-                        && !rules.stated(question, model, scope, frame)) {
+                // 模型只提供查询条件。相同的起止日期可能是自然月累计，也可能是任意区间，只能从原问继承。
+                frame = checkedFrame(question, model, scope, ruled, q, frame);
+                if (frame == null) {
                     ModelCallTrace.note(Result.REJECTED);
                     return ruled;
                 }
@@ -152,6 +146,22 @@ public final class LlmQuestionParser implements QuestionParser {
             }
         }
         return ruled;
+    }
+
+    private @Nullable QuestionFrame checkedFrame(
+            String question,
+            SemanticModel model,
+            Scope scope,
+            ParseOutcome ruled,
+            SemanticQuery query,
+            QuestionFrame frame) {
+        if (ruled instanceof ParseOutcome.Understood expected) {
+            if (!preserves(expected.frame(), frame) || !ordered(expected.frame(), query)) {
+                return null;
+            }
+            return frame.extended(frame.extra().withCutoff(TimePhrases.Range.of(expected.frame())));
+        }
+        return rules.checkedCompletion(question, model, scope, frame);
     }
 
     /** 「哪天GMV最低」没有条数限制，排列方向和依据的指标也不能被模型改掉。 */
