@@ -65,6 +65,7 @@ public final class ConversionCompiler {
         if (metrics.size() != 1
                 || !dims.isEmpty()
                 || ctx.grain() != null
+                || ctx.spec().field() != null
                 || !ctx.spec().compare().isEmpty()
                 || ctx.query().filters() != null
                 || !ctx.query().derived().isEmpty()
@@ -72,7 +73,7 @@ public final class ConversionCompiler {
                 || ctx.query().detailRows()) {
             throw new BiException(
                     ErrorCode.INVALID_QUERY,
-                    "转化指标需单独查询且暂不支持附加筛选、维度拆解、时间粒度分组、同环比对比、派生列、HAVING 或明细行模式");
+                    "转化指标需单独查询且暂不支持附加筛选、维度拆解、时间粒度/时间字段覆盖、同环比对比、派生列、HAVING 或明细行模式");
         }
         return compile(
                 ctx.model(),

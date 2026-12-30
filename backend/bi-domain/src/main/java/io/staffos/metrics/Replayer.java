@@ -99,10 +99,11 @@ final class Replayer {
 
     private Map<String, Double> weekly(
             SemanticModel model, String metric, @Nullable String caliber, Scope scope) {
+        boolean conversion = isConversion(model, metric, caliber);
         TimeSpec time =
                 new TimeSpec(
                         null,
-                        "week",
+                        conversion ? null : "week",
                         TimeRange.relative("last_n_weeks", WEEKS),
                         List.of(),
                         null,
@@ -110,6 +111,18 @@ final class Replayer {
         List<MetricRef> metrics = List.of(new MetricRef(metric, caliber, null));
         QueryResult r = queries.execute(query(metrics, List.of(), time), model, scope);
         return values(r);
+    }
+
+    private static boolean isConversion(
+            SemanticModel model, String metric, @Nullable String caliber) {
+        if (caliber != null) {
+            return model.caliber(caliber).map(MetricCaliber::isConversion).orElse(false);
+        }
+        return model.metric(metric)
+                .map(Metric::defaultCaliber)
+                .flatMap(model::caliber)
+                .map(MetricCaliber::isConversion)
+                .orElse(false);
     }
 
     /**
@@ -182,8 +195,8 @@ final class Replayer {
                 c.approver(),
                 c.expression(),
                 c.replaces(),
-                null,
-                null);
+                c.nonAdditive(),
+                c.conversion());
     }
 
     /** 每行一个取值。名称相同的行是不同的取值，不能合并。 */
@@ -238,7 +251,9 @@ final class Replayer {
         String value = column(r, "metric");
         Map<String, Double> out = new LinkedHashMap<>();
         for (Map<String, Object> row : r.rows()) {
-            out.put(String.valueOf(row.get("period")), number(row.get(value)));
+            Object period = row.get("period");
+            String key = period == null ? "近" + WEEKS + "周" : String.valueOf(period);
+            out.put(key, number(row.get(value)));
         }
         return out;
     }
