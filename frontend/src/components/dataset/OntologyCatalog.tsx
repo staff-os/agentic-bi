@@ -18,6 +18,7 @@ import {
 } from '../../lib/ontology'
 import { ConfirmDialog, BiDialog, BiSelect, EmptyState, PageHeader } from '../ui'
 import { OntologyEditor } from './OntologyEditor'
+import { OntologyEntityGraph } from './OntologyEntityGraph'
 
 type Dialog = { edit: true; draft?: Draft } | { edit: false; draft: Draft }
 
@@ -356,6 +357,9 @@ function DefinitionDetail({
         </ConfirmDialog>
       )}
       <Definition asset={definition} catalog={catalog} />
+      {(definition.kind === 'OBJECT' || definition.kind === 'EVENT') && (
+        <OntologyEntityGraph asset={definition} catalog={catalog} />
+      )}
       {previous && (
         <details className="mt-5 border-t border-separator pt-4 text-sm">
           <summary className="cursor-pointer font-medium">

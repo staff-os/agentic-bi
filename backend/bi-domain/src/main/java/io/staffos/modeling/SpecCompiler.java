@@ -180,7 +180,8 @@ public final class SpecCompiler {
                             j.cardinality(),
                             j.type(),
                             null,
-                            toFieldFilters(j.filters())));
+                            toFieldFilters(j.filters()),
+                            j.parentAlias()));
         }
         List<DatasetField> fields = new ArrayList<>();
         for (FieldSpec f : spec.fields()) {
@@ -253,18 +254,15 @@ public final class SpecCompiler {
                 .toList();
     }
 
-    /** The join condition, e.g. {@code f.region_code = r.region_code}. */
+    /** The join condition, e.g. {@code f.region_code = r.region_code} or 2-level {@code r.area_code = a.area_code}. */
     public static String on(DatasetSpec spec, JoinSpec j) {
+        String leftAlias =
+                j.parentAlias() == null || j.parentAlias().isBlank()
+                        ? spec.base().alias()
+                        : j.parentAlias();
         StringJoiner on = new StringJoiner(" AND ");
         for (var k : j.keys()) {
-            on.add(
-                    spec.base().alias()
-                            + "."
-                            + k.baseColumn()
-                            + " = "
-                            + j.alias()
-                            + "."
-                            + k.lookupColumn());
+            on.add(leftAlias + "." + k.baseColumn() + " = " + j.alias() + "." + k.lookupColumn());
         }
         return on.toString();
     }

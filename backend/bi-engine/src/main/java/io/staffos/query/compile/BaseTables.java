@@ -124,15 +124,13 @@ final class BaseTables {
             String usedIn,
             Dialect dialect) {
         Sql joins = new Sql().add(" " + ds.baseAlias());
-        for (Dataset.Join j : ds.joins()) {
-            if (aliases.contains(j.alias())) {
-                joins.add(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
-                        .add(joinSource(ds, j, dialect))
-                        .add(" ")
-                        .add(j.alias())
-                        .add(" ON ")
-                        .add(condition(ds, j, dialect));
-            }
+        for (Dataset.Join j : orderedJoins(ds, aliases)) {
+            joins.add(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
+                    .add(joinSource(ds, j, dialect))
+                    .add(" ")
+                    .add(j.alias())
+                    .add(" ON ")
+                    .add(condition(ds, j, dialect));
         }
         Set<String> columns = CaliberTimeline.columnsRead(ds, usedIn + joins.text());
         for (FieldFilter ff : ds.baseFilters()) {
@@ -142,6 +140,32 @@ final class BaseTables {
                     .ifPresent(c -> columns.add(c.toLowerCase(java.util.Locale.ROOT)));
         }
         return CaliberTimeline.resolveTableFamilySource(ds, period, columns, dialect).add(joins);
+    }
+
+    /**
+     * 解析本次查询需要的关联表，自动补齐 2 级雪花维表的上级关联表，并按深度排序（1 级维表在前、2 级雪花维表在后）。
+     */
+    static List<Dataset.Join> orderedJoins(Dataset ds, Set<String> aliases) {
+        Set<String> needed = new LinkedHashSet<>(aliases);
+        for (Dataset.Join j : ds.joins()) {
+            if (needed.contains(j.alias()) && j.parentAlias() != null) {
+                needed.add(j.parentAlias());
+            }
+        }
+        List<Dataset.Join> depth1 = new ArrayList<>();
+        List<Dataset.Join> depth2 = new ArrayList<>();
+        for (Dataset.Join j : ds.joins()) {
+            if (!needed.contains(j.alias())) {
+                continue;
+            }
+            if (j.parentAlias() == null || j.parentAlias().equals(ds.baseAlias())) {
+                depth1.add(j);
+            } else {
+                depth2.add(j);
+            }
+        }
+        depth1.addAll(depth2);
+        return depth1;
     }
 
     /** 来源表级过滤：若关联表声明了默认过滤，下推到 JOIN 之前的单表子查询 WHERE 中。 */

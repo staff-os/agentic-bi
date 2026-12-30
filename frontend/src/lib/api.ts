@@ -440,6 +440,11 @@ export const api = {
     auth.set(r.token)
   },
   catalog: () => call<Catalog>('/api/v1/semantic/catalog'),
+  runSemQuery: (query: Record<string, unknown>) =>
+    call<import('./types').QueryResult>('/api/v1/query', {
+      method: 'POST',
+      body: JSON.stringify(query),
+    }),
   semanticWorkbench: () => call<import('./workbench').WorkbenchView>('/api/v1/semantic/workbench'),
   semanticAiDraft: (req: import('./workbench').AiDraftRequest) =>
     call<import('./workbench').AiDraftResponse>('/api/v1/semantic/ai-draft', {

@@ -46,6 +46,8 @@ export interface JoinSpec {
   keys: KeyPair[]
   /** 维表默认过滤条件，编译期下推至 JOIN 前单表子查询。 */
   filters?: FilterSpec[]
+  /** 受控 2 级雪花维表的上级关联表别名；为空表示直接关联主表。 */
+  parentAlias?: string | null
 }
 
 export interface FieldSpec {

@@ -292,7 +292,19 @@ public record DatasetSpec(
             Cardinality cardinality,
             List<KeyPair> keys,
             @Nullable String evidence,
-            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FilterSpec> filters) {
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FilterSpec> filters,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String parentAlias) {
+        public JoinSpec(
+                String table,
+                String alias,
+                JoinType type,
+                Cardinality cardinality,
+                List<KeyPair> keys,
+                @Nullable String evidence,
+                List<FilterSpec> filters) {
+            this(table, alias, type, cardinality, keys, evidence, filters, null);
+        }
+
         public JoinSpec(
                 String table,
                 String alias,
@@ -300,7 +312,7 @@ public record DatasetSpec(
                 Cardinality cardinality,
                 List<KeyPair> keys,
                 @Nullable String evidence) {
-            this(table, alias, type, cardinality, keys, evidence, List.of());
+            this(table, alias, type, cardinality, keys, evidence, List.of(), null);
         }
 
         public JoinSpec(
@@ -309,7 +321,7 @@ public record DatasetSpec(
                 JoinType type,
                 Cardinality cardinality,
                 List<KeyPair> keys) {
-            this(table, alias, type, cardinality, keys, null, List.of());
+            this(table, alias, type, cardinality, keys, null, List.of(), null);
         }
 
         public JoinSpec {
@@ -317,6 +329,7 @@ public record DatasetSpec(
             cardinality = cardinality == null ? Cardinality.MANY_TO_ONE : cardinality;
             keys = keys == null ? List.of() : List.copyOf(keys);
             filters = filters == null ? List.of() : List.copyOf(filters);
+            parentAlias = parentAlias == null || parentAlias.isBlank() ? null : parentAlias.strip();
         }
     }
 

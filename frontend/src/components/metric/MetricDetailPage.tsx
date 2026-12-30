@@ -24,8 +24,9 @@ import { Lifecycle, VersionComparison, Progress } from './Governance'
 import { ReviewPanel } from './ReviewPanel'
 
 import { MetricGraph } from './MetricGraph'
+import { MetricPlayground } from './MetricPlayground'
 
-type Tab = 'impact' | 'graph' | 'definition' | 'versions' | 'uses' | 'trend'
+type Tab = 'impact' | 'graph' | 'definition' | 'versions' | 'uses' | 'trend' | 'playground'
 
 /** A metric's page: its definition, versions, who uses it and its trend; changes for stewards. */
 export function MetricDetailPage({
@@ -83,7 +84,12 @@ export function MetricDetailPage({
       `被引用 ${detail.uses.length + detail.composites.length + detail.verifiedQuestions.length}`,
     ],
     ['trend', '走势'],
-    ...(!detail.offline && detail.current ? [['graph', '关系图谱'] as [Tab, string]] : []),
+    ...(!detail.offline && detail.current
+      ? ([
+          ['playground', '即时分析'],
+          ['graph', '关系图谱'],
+        ] as [Tab, string][])
+      : []),
   ]
   if (detail.editor && detail.current && !detail.offline) tabs.push(['impact', '影响分析'])
 
@@ -203,6 +209,7 @@ export function MetricDetailPage({
           />
         )}
         {tab === 'graph' && <MetricGraph metric={detail.key} open={onOpenMetric} />}
+        {tab === 'playground' && <MetricPlayground detail={detail} />}
         {tab === 'trend' && <TrendTab detail={detail} />}
       </section>
     </>

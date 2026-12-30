@@ -245,6 +245,10 @@ public final class SpecValidator {
     }
 
     private static void joins(DatasetSpec spec, Map<String, TableMeta> byAlias, List<Issue> out) {
+        Map<String, JoinSpec> byJoinAlias = new java.util.LinkedHashMap<>();
+        for (JoinSpec j : spec.joins()) {
+            byJoinAlias.put(j.alias(), j);
+        }
         for (JoinSpec j : spec.joins()) {
             String target = "join:" + j.alias();
             if (j.cardinality() == Cardinality.ONE_TO_MANY) {
@@ -253,11 +257,26 @@ public final class SpecValidator {
             if (j.keys().isEmpty()) {
                 out.add(Issue.error(target, "请至少设置一对关联键"));
             }
-            TableMeta base = byAlias.get(spec.base().alias());
+            String leftAlias = spec.base().alias();
+            if (j.parentAlias() != null) {
+                if (j.parentAlias().equals(j.alias())) {
+                    out.add(Issue.error(target, "关联表不能以自身作为上级关联表"));
+                } else if (!j.parentAlias().equals(spec.base().alias())) {
+                    JoinSpec parent = byJoinAlias.get(j.parentAlias());
+                    if (parent == null) {
+                        out.add(Issue.error(target, "上级关联表别名 " + j.parentAlias() + " 不存在"));
+                    } else if (parent.parentAlias() != null) {
+                        out.add(Issue.error(target, "受控雪花维表关联最多支持 2 级，不支持更深层级关联"));
+                    } else {
+                        leftAlias = parent.alias();
+                    }
+                }
+            }
+            TableMeta left = byAlias.get(leftAlias);
             TableMeta lookup = byAlias.get(j.alias());
             for (KeyPair k : j.keys()) {
-                if (base != null && !hasColumn(base, k.baseColumn())) {
-                    out.add(Issue.error(target, "主表没有列 " + k.baseColumn()));
+                if (left != null && !hasColumn(left, k.baseColumn())) {
+                    out.add(Issue.error(target, "关联左侧表（" + leftAlias + "）没有列 " + k.baseColumn()));
                 }
                 if (lookup != null && !hasColumn(lookup, k.lookupColumn())) {
                     out.add(Issue.error(target, j.table() + " 没有列 " + k.lookupColumn()));

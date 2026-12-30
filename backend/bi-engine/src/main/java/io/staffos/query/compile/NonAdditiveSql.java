@@ -41,15 +41,13 @@ public final class NonAdditiveSql {
             return BaseTables.from(ds, aliases, switched, usedIn, dialect);
         }
         Sql joins = new Sql().add(" " + ds.baseAlias());
-        for (Dataset.Join j : ds.joins()) {
-            if (aliases.contains(j.alias())) {
-                joins.add(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
-                        .add(BaseTables.joinSource(ds, j, dialect))
-                        .add(" ")
-                        .add(j.alias())
-                        .add(" ON ")
-                        .add(BaseTables.condition(ds, j, dialect));
-            }
+        for (Dataset.Join j : BaseTables.orderedJoins(ds, aliases)) {
+            joins.add(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
+                    .add(BaseTables.joinSource(ds, j, dialect))
+                    .add(" ")
+                    .add(j.alias())
+                    .add(" ON ")
+                    .add(BaseTables.condition(ds, j, dialect));
         }
         Set<String> cols = CaliberTimeline.columnsRead(ds, usedIn + joins.text());
         return windowedBase(ds, spec, timeField, period, switched, cols, dialect).add(joins);

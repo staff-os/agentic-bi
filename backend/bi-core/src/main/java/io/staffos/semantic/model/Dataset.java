@@ -213,7 +213,21 @@ public record Dataset(
             @com.fasterxml.jackson.annotation.JsonIgnore @Nullable BoundRelation binding,
             @com.fasterxml.jackson.annotation.JsonInclude(
                             com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-                    List<FieldFilter> filters) {
+                    List<FieldFilter> filters,
+            @com.fasterxml.jackson.annotation.JsonInclude(
+                            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                    @Nullable String parentAlias) {
+        public Join(
+                String table,
+                String alias,
+                String on,
+                Cardinality cardinality,
+                JoinType type,
+                @Nullable BoundRelation binding,
+                List<FieldFilter> filters) {
+            this(table, alias, on, cardinality, type, binding, filters, null);
+        }
+
         public Join(
                 String table,
                 String alias,
@@ -221,16 +235,17 @@ public record Dataset(
                 Cardinality cardinality,
                 JoinType type,
                 @Nullable BoundRelation binding) {
-            this(table, alias, on, cardinality, type, binding, List.of());
+            this(table, alias, on, cardinality, type, binding, List.of(), null);
         }
 
         public Join(String table, String alias, String on, Cardinality cardinality, JoinType type) {
-            this(table, alias, on, cardinality, type, null, List.of());
+            this(table, alias, on, cardinality, type, null, List.of(), null);
         }
 
         public Join {
             type = type == null ? JoinType.INNER : type;
             filters = io.staffos.common.Copies.list(filters);
+            parentAlias = parentAlias == null || parentAlias.isBlank() ? null : parentAlias.strip();
         }
 
         /** An inner join. */
