@@ -73,7 +73,7 @@ public record DatasetSpec(
                 dimensions,
                 metrics,
                 segments,
-                List.of());
+                baseFilters);
     }
 
     public DatasetSpec {

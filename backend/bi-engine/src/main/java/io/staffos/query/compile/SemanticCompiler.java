@@ -392,6 +392,8 @@ public final class SemanticCompiler {
                 permissions.requireField(
                         m.dataset(), m.dataset().field(a.field()).orElseThrow(), scope);
             }
+            NonAdditiveSql.requireAccess(
+                    m.dataset(), m.caliber().nonAdditive(), permissions, scope);
         }
         Map<String, MaskPattern> masks = new LinkedHashMap<>();
         for (Dataset ds : datasets) {

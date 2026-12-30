@@ -194,7 +194,7 @@ public record RelationBinding(
                         fields,
                         fact.baseSql(),
                         fact.family(),
-                        List.of());
+                        fact.baseFilters());
         return model.toBuilder().version(model.version()).putDataset(ds).build();
     }
 

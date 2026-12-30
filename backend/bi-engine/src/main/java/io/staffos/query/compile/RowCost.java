@@ -110,7 +110,7 @@ final class RowCost {
                         fields,
                         ds.baseSql(),
                         ds.family(),
-                        List.of());
+                        ds.baseFilters());
         var id =
                 c.id()
                         + "~"

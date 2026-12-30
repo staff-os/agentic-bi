@@ -2,6 +2,8 @@ package io.staffos.query.compile;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.common.Scope;
+import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.time.ResolvedTime.Period;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
@@ -23,6 +25,17 @@ public final class NonAdditiveSql {
 
     static @Nullable NonAdditiveSpec find(SemanticCompiler.Branch br) {
         return br.nonAdditive();
+    }
+
+    static void requireAccess(
+            Dataset ds, @Nullable NonAdditiveSpec spec, PermissionEngine permissions, Scope scope) {
+        if (spec == null) {
+            return;
+        }
+        ds.field(spec.dimension()).ifPresent(f -> permissions.requireField(ds, f, scope));
+        for (String groupKey : spec.windowGroupings()) {
+            ds.field(groupKey).ifPresent(f -> permissions.requireField(ds, f, scope));
+        }
     }
 
     static String branchKey(@Nullable NonAdditiveSpec spec) {
