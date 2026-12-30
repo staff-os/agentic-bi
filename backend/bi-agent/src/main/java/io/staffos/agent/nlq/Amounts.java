@@ -5,6 +5,9 @@ import org.jspecify.annotations.Nullable;
 
 /** Reads amounts as people write them: 100万, 1.5亿, 1,000, 五十万, 100w. */
 final class Amounts {
+    /** 千克、千米和千瓦是完整单位。不得把单位首字吃进数字再乘一千。 */
+    static final String NUMBER = "[0-9零一二两三四五六七八九十百千万亿](?:(?!千[克米瓦])[0-9.,零一二两三四五六七八九十百千万亿])*+";
+
     private static final String DIGITS = "零一二三四五六七八九";
 
     /** 「一百五」是 150 还是 105 说不准，「十五」没有歧义。 */

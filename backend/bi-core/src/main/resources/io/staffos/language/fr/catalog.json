@@ -1,0 +1,9 @@
+{
+  "operator": ["sauf", "hors", "sans", "par", "hier", "jamais", "pas"],
+  "ambiguous": ["prix", "moyenne", "pourcentage", "somme", "solde", "taux"],
+  "form.vente": ["vente", "ventes"],
+  "form.region": ["région", "régions"],
+  "form.commande": ["commande", "commandes"],
+  "form.magasin": ["magasin", "magasins"],
+  "form.paiement": ["paiement", "paiements"]
+}

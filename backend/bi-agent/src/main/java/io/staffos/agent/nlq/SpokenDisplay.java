@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
 import java.util.List;
@@ -9,17 +10,23 @@ import org.jspecify.annotations.Nullable;
 
 /** 将分组、展示列、排名范围作为一组约束核对。未归属的分句不能被当作语气词去掉。 */
 record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenValues values) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final String NUMBER = "(?:[1-9][0-9]?|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
     private static final Pattern LIMIT =
-            Pattern.compile("^(?:只)?(?:取|留|保留|看|列|给|要)?(?:前|头)(" + NUMBER + ")(?:名|个|项)?$");
+            Pattern.compile(
+                    LEXICON.expand("^(?:只)?(?:{{display.action}})?(?:前|头)(")
+                            + NUMBER
+                            + ")(?:名|个|项)?$");
     private static final Pattern ALL =
             Pattern.compile("^(?:不要|别|不用)只(?:列|看|给|取|显示)(?:出)?第[一1]名$|^(?:全部|都)(?:列出|显示|展示)$");
     private static final Pattern ARITY = Pattern.compile("^(" + NUMBER + ")(?:列|项|个指标)(?:都|全)要$");
-    private static final Pattern EXCEPT = Pattern.compile("^(?:排除|除去|去掉|剔除|不包含|不含)(.+?)(?:之后|后)?$");
+    private static final Pattern EXCEPT =
+            Pattern.compile(LEXICON.expand("^(?:{{display.exclude}})(.+?)(?:之后|后)?$"));
     private static final Pattern ORDER = Pattern.compile("^(?:金额|数值|数量|数额)?([高低大小多少])的?在前$");
     private static final Pattern TOP =
             Pattern.compile(
-                    "^(?:只)?(?:取|留|保留|看|列出|给出|找出)?(.+?)最([多少高低大小])的?("
+                    LEXICON.expand("^(?:只)?(?:{{display.rank}})?(.+?)最([多少高低大小])的?(")
                             + NUMBER
                             + ")[个家种类处座条间所名]?(.*)$");
 
@@ -118,7 +125,8 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
     private @Nullable QuestionFrame aggregateThreshold(String text, Dates dates) {
         var match =
                 Pattern.compile(
-                                "^(.{2,24}?)(?:总数|合计|总和|总计)(超出|超过|大于|高于|低于|小于|至少|不少于|不超过)([0-9]{1,12})(.{1,6}?)的(.{1,24}?)[，,](?:列出|展示|显示)(.{1,24}?)[与和、](.{2,24})$")
+                                LEXICON.expand(
+                                        "^(.{2,24}?)(?:总数|合计|总和|总计)({{display.limit}})([0-9]{1,12})(.{1,6}?)的(.{1,24}?)[，,](?:列出|展示|显示)(.{1,24}?)[与和、](.{2,24})$"))
                         .matcher(text);
         if (!match.matches() || !match.group(5).equals(match.group(6))) {
             return null;
@@ -153,7 +161,8 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
     private @Nullable QuestionFrame pooled(String text, Dates dates) {
         var match =
                 Pattern.compile(
-                                "^(?:把|将)?(.{1,64}?)(?:合并为|合并成|看成|算作|合为|合成)一组[，,](?:这)?("
+                                LEXICON.expand(
+                                                "^(?:把|将)?(.{1,64}?)(?:{{display.merge}})一组[，,](?:这)?(")
                                         + SpokenMembers.NUMBER
                                         + ")"
                                         + SpokenMembers.CLASSIFIER

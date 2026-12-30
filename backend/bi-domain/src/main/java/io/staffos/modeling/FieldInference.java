@@ -1,7 +1,9 @@
 package io.staffos.modeling;
 
+import io.staffos.common.IdentifierSensitivity;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.DimensionSpec;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.KeyPair;
@@ -29,31 +31,13 @@ public final class FieldInference {
 
     static final Pattern SAFE_COLUMN = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
     private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,62}");
-    private static final List<String> SECRET_HINTS =
-            List.of(
-                    "phone",
-                    "mobile",
-                    "tel",
-                    "email",
-                    "id_card",
-                    "idcard",
-                    "identity",
-                    "address",
-                    "passport",
-                    "bank",
-                    "card_no",
-                    "cardno");
-    private static final List<String> PERSONAL_HINTS =
-            List.of("real_name", "user_name", "nickname");
-    private static final List<String> INTERNAL_HINTS =
-            List.of("amount", "price", "cost", "revenue", "gmv", "income", "profit");
-    private static final List<String> CODE_SUFFIXES = List.of("_id", "_code", "_key", "_no");
-    private static final List<String> CATEGORY_HINTS =
-            List.of("year", "month", "level", "status", "type");
-    private static final List<String> TIME_NAMES =
-            List.of("dt", "ds", "date", "stat_date", "biz_date");
-    private static final List<String> TABLE_PREFIXES =
-            List.of("dim", "dwd", "dws", "ads", "ods", "fct", "fact", "tbl", "t");
+
+    private static final Vocabulary TERMS = Vocabulary.of("modeling");
+    private static final List<String> CODE_SUFFIXES =
+            TERMS.terms("key.reference").stream().map(word -> "_" + word).toList();
+
+    private static final List<String> TIME_NAMES = TERMS.terms("field.time");
+    private static final List<String> TABLE_PREFIXES = TERMS.terms("table.prefix");
 
     /** Keywords of SQL Server that cannot be used as a name without quotes. */
     private static final Set<String> SQLSERVER_RESERVED =
@@ -122,16 +106,14 @@ public final class FieldInference {
         return infer(table, type, alias, joinKeys, taken, model, newDimensions, datasetKey, null);
     }
 
-    /**
-     * 作为维表关联时的命名依据。
-     *
-     * @param noun 维表记录的对象，例如「供应商」
-     * @param role 外键的业务角色，例如「始发」；只有一种角色时为空
-     * @param shared 已发布模型中来自同一张表同一列的维度，按列名索引
-     * @param foreign 来自其他表的维度，名称相同也不能复用
-     */
-    record Lookup(
-            String noun, String role, java.util.Map<String, String> shared, Set<String> foreign) {}
+    /** 只有来源和业务域可核实的部署目录可以在字段推断时直接引用。 */
+    record Lookup(String noun, String role, String source, String domain, boolean dimension) {}
+
+    private static String qualified(String name, @Nullable Lookup lookup) {
+        return lookup != null && lookup.dimension()
+                ? FieldNames.qualified(name, lookup.noun(), lookup.role())
+                : name;
+    }
 
     static Result infer(
             TableMeta table,
@@ -163,15 +145,16 @@ public final class FieldInference {
             ColumnComment note =
                     file ? new ColumnComment("", "", List.of()) : ColumnComment.of(c.remarks());
             String name = note.name().isEmpty() ? displayName(c.remarks(), col) : note.name();
-            if (lookup != null) {
-                name = FieldNames.qualified(name, lookup.noun(), lookup.role());
-            }
-            int sensitivity =
-                    file
-                            ? fileSensitivity(name)
-                            : Math.max(sensitivity(col), personal(name) ? 3 : 0);
+            name = qualified(name, lookup);
+            int sensitivity = file ? fileSensitivity(name) : ColumnEvidence.sensitivity(c);
             boolean suspected = sensitivity >= 2;
-            SemanticType role = role(c, col, joinKeys.contains(col), note, lookup != null);
+            SemanticType role =
+                    role(
+                            c,
+                            col,
+                            joinKeys.contains(col),
+                            note,
+                            lookup != null && lookup.dimension());
             if (file) {
                 role = fileRole(role, name);
             }
@@ -185,7 +168,7 @@ public final class FieldInference {
                 Optional<Dimension> shared =
                         file
                                 ? Optional.empty()
-                                : sharedDimension(model, col, key, name, note, lookup);
+                                : sharedDimension(model, table, c, key, name, note, lookup);
                 if (shared.isPresent()) {
                     dimension = shared.get().key();
                     String remarks = c.remarks();
@@ -369,7 +352,7 @@ public final class FieldInference {
     /** 「科室编码」这类文本编码会被用户直接用来提问，不同于没有业务含义的流水键。 */
     static boolean businessCode(TableMeta.Column c) {
         return !numeric(c.dataType().toUpperCase(Locale.ROOT))
-                && ColumnComment.of(c.remarks()).name().matches(".{2,}(?:编码|代码|编号)");
+                && ColumnComment.of(c.remarks()).name().matches(".{2,}" + TERMS.rx("label.code"));
     }
 
     private static SemanticType role(
@@ -393,7 +376,12 @@ public final class FieldInference {
             return SemanticType.MEASURE;
         }
         if (role == SemanticType.MEASURE
-                && note.name().matches("是否.*|.*(?:年份|月份|年度|季度|类型|类别|状态|级别|等级|序号|标志|标识)$")) {
+                && note.name()
+                        .matches(
+                                TERMS.rx("label.flag")
+                                        + ".*|.*"
+                                        + TERMS.rx("label.category")
+                                        + "$")) {
             return SemanticType.DIMENSION;
         }
         return role;
@@ -404,16 +392,17 @@ public final class FieldInference {
         if (t.startsWith("DATE") || t.startsWith("TIMESTAMP") || t.equals("SMALLDATETIME")) {
             return SemanticType.TIME;
         }
-        if (joinKey || c.primaryKey() || CODE_SUFFIXES.stream().anyMatch(col::endsWith)) {
+        var words = IdentifierWords.of(c.name());
+        if (joinKey
+                || c.primaryKey()
+                || CODE_SUFFIXES.stream().anyMatch(col::endsWith)
+                || TERMS.is("key.reference", words.last())) {
             return SemanticType.IDENTIFIER;
         }
-        if (col.startsWith("is_")
-                || col.startsWith("has_")
-                || t.startsWith("BOOL")
-                || "BIT".equals(t)) {
+        if (words.prefix(TERMS, "field.flag") || t.startsWith("BOOL") || "BIT".equals(t)) {
             return SemanticType.DIMENSION;
         }
-        if (numeric(t) && CATEGORY_HINTS.stream().noneMatch(col::contains)) {
+        if (numeric(t) && !words.any(TERMS, "field.category")) {
             return SemanticType.MEASURE;
         }
         return SemanticType.DIMENSION;
@@ -423,14 +412,13 @@ public final class FieldInference {
     private static SemanticType fileRole(SemanticType role, String name) {
         return role == SemanticType.MEASURE
                         && (FileGrain.identifier(name)
-                                || name.matches(".*(?:编码|代码|状态|类型|级别|等级|标志|类别|年份|月份|季度)$"))
+                                || name.matches(".*" + TERMS.rx("label.file") + "$"))
                 ? SemanticType.DIMENSION
                 : role;
     }
 
     public static int fileSensitivity(String label) {
-        String name = label.toLowerCase(Locale.ROOT);
-        return personal(name) ? 3 : sensitivity(name);
+        return IdentifierSensitivity.level(label);
     }
 
     /** 只供临时问数文件的字段确认界面使用，不改动企业模型的采纳规则。 */
@@ -443,39 +431,38 @@ public final class FieldInference {
                 .toList();
     }
 
-    private static boolean personal(String name) {
-        return List.of("手机", "电话", "证件", "身份证", "住址", "邮箱", "银行卡", "密码").stream()
-                .anyMatch(name::contains);
-    }
-
-    /** 含有 tel 却与电话无关的英文词。整词去掉后再匹配，「hotel_tel」仍然是电话。 */
-    private static final Pattern NOT_PHONE =
-            Pattern.compile("hotel|motel|hostel|satellite|telemetry");
-
     static int sensitivity(String name) {
-        String col = NOT_PHONE.matcher(name).replaceAll("");
-        if (SECRET_HINTS.stream().anyMatch(col::contains)) {
-            return 3;
-        }
-        if (PERSONAL_HINTS.stream().anyMatch(col::contains)) {
-            return 2;
-        }
-        if (INTERNAL_HINTS.stream().anyMatch(col::contains)) {
-            return 1;
-        }
-        return 0;
+        return IdentifierSensitivity.level(name);
     }
 
-    static boolean numeric(String t) {
-        return t.contains("INT")
-                || t.startsWith("DECIMAL")
-                || t.startsWith("DECFLOAT")
-                || t.startsWith("NUMERIC")
-                || t.startsWith("NUMBER")
-                || t.startsWith("DOUBLE")
-                || t.startsWith("FLOAT")
-                || t.startsWith("REAL")
-                || t.endsWith("MONEY");
+    /** 只接受已知数值类型的完整名称，避免将区间、地理点等误判为整数。 */
+    private static final Pattern INTEGER_TYPE =
+            Pattern.compile("(?:TINY|SMALL|MEDIUM|BIG|LARGE)?U?INT(?:EGER|[0-9]+)?");
+
+    private static final Set<String> DECIMAL_TYPE =
+            Set.of(
+                    "DEC",
+                    "DECIMAL",
+                    "DECFLOAT",
+                    "NUMERIC",
+                    "NUMBER",
+                    "DOUBLE",
+                    "FLOAT",
+                    "REAL",
+                    "MONEY",
+                    "SMALLMONEY",
+                    "SERIAL",
+                    "BIGSERIAL");
+
+    static boolean numeric(String type) {
+        String name =
+                type.strip()
+                        .toUpperCase(Locale.ROOT)
+                        .replaceFirst("^(?:SIGNED|UNSIGNED) +", "")
+                        .split("[ (]", 2)[0];
+        return INTEGER_TYPE.matcher(name).matches()
+                || DECIMAL_TYPE.contains(name)
+                || name.matches("(?:DECIMAL|FLOAT|NUMBER)[0-9]+");
     }
 
     private static String displayName(@Nullable String remarks, String col) {
@@ -498,32 +485,35 @@ public final class FieldInference {
         return key.length() > 63 ? key.substring(0, 63) : key;
     }
 
-    /** 状态码含义不同的列、来自不同维表的同名列不是同一个维度，混用会让跨表结果张冠李戴。 */
+    /** 禁止按同名猜测已发布的用户维度，模型间的高证据对齐统一由发布校验负责。 */
     private static Optional<Dimension> sharedDimension(
             SemanticModel model,
-            String col,
+            TableMeta table,
+            TableMeta.Column column,
             String key,
             String name,
             ColumnComment note,
             @Nullable Lookup lookup) {
-        if (lookup != null) {
-            String origin = lookup.shared().get(col);
-            if (origin != null) {
-                return model.dimension(origin);
-            }
-            if (!lookup.role().isEmpty()) {
-                return Optional.empty();
-            }
+        if (lookup == null
+                || !lookup.role().isEmpty()
+                || ModelConcepts.sensitive(column)
+                || RelationFinder.temporal(table)
+                || ModelConcepts.bridge(table)) {
+            return Optional.empty();
         }
-        Optional<Dimension> byKey = model.dimension(key).filter(d -> sameMeaning(d, name, note));
-        Optional<Dimension> found =
-                byKey.isPresent()
-                        ? byKey
-                        : model.dimensions().stream()
-                                .filter(d -> d.name().equals(name) || d.synonyms().contains(name))
-                                .filter(d -> sameMeaning(d, name, note))
-                                .findFirst();
-        return found.filter(d -> lookup == null || !lookup.foreign().contains(d.key()));
+        var found =
+                model.dimensions().stream()
+                        .filter(d -> model.owner(SemanticModel.Owned.DIMENSION, d.key()).isEmpty())
+                        .filter(d -> d.domain().equals(lookup.domain()))
+                        .filter(d ->
+                                (d.key().equals(key)
+                                                || d.name().equals(name)
+                                                || d.synonyms().contains(name))
+                                        && sameMeaning(d, name, note))
+                        .filter(d ->
+                                SharedDimensions.catalogReference(model, lookup, table, column, d))
+                        .toList();
+        return found.size() == 1 ? Optional.of(found.getFirst()) : Optional.empty();
     }
 
     private static boolean sameMeaning(Dimension d, String name, ColumnComment note) {
@@ -535,8 +525,7 @@ public final class FieldInference {
                                     java.util.Objects.equals(v.label(), labels.get(v.value())));
         }
         // 列名只是 status、type 时，注释不同就是不同的业务含义。
-        boolean generic =
-                d.key().matches("status|state|type|kind|category|level|grade|name|code|flag");
+        boolean generic = TERMS.is("field.generic", d.key());
         return !generic
                 || note.name().isEmpty()
                 || d.name().equals(name)

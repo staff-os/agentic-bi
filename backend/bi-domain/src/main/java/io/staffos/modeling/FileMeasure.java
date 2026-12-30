@@ -1,5 +1,6 @@
 package io.staffos.modeling;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -73,7 +74,7 @@ record FileMeasure(String name, String unit) {
             return true;
         }
         return name.matches("[a-zA-Z]{1,3}[0-9]{0,4}")
-                && !name.matches("(?i)id|key|pin|ssn|pwd|pii|avg|min|max|pct")
+                && !Vocabulary.of("measures").is("alias.protected", name)
                 && note.matches("[\\p{IsHan}]{2,24}[（(][\\p{IsHan}a-zA-Z]{1,6}[）)]");
     }
 

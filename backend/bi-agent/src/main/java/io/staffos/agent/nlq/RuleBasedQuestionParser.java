@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.time.Today;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
@@ -31,17 +32,19 @@ import org.jspecify.annotations.Nullable;
  * else is kept.
  */
 public final class RuleBasedQuestionParser implements QuestionParser {
-    private static final Pattern SIDE_BY_SIDE = Pattern.compile("对比|比较|相比|分别|各自|比");
-    private static final Pattern GROUP_HINT = Pattern.compile("(按|分|各|每个|每一个|不同)");
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
+    private static final Pattern SIDE_BY_SIDE =
+            Pattern.compile(LEXICON.alternatives("previous.compare"));
+    private static final Pattern GROUP_HINT =
+            Pattern.compile(LEXICON.expand("({{previous.group}})"));
     private static final Pattern FOLLOW_UP =
-            Pattern.compile(
-                    "^\\s*(那|那么|换成|改成|改为|再|只看|去掉|去除|取消|不按|不看|不分|不对比|不排名|不限|全部|也|同时)"
-                            + "|呢[\\s？?。!！]*$");
+            Pattern.compile(LEXICON.expand("^\\s*({{previous.prefix}})|呢[\\s？?。!！]*$"));
     private static final Pattern PARTIAL =
-            Pattern.compile("^\\s*(?:和|跟|与|还|只|仅|换|按|加上|合计|明细|看明细)|一起|呢");
+            Pattern.compile(LEXICON.expand("^\\s*(?:{{previous.link}})|一起|呢"));
     private static final Pattern NO_COMPARE = Pattern.compile("不(要)?(对比|比较|看环比|看同比)|取消对比");
     private static final Pattern NO_TOP = Pattern.compile("不(要)?排名|取消排名|全部显示");
-    private static final String DROP_FILTER = "(去掉|去除|取消|不限|全部|所有)";
+    private static final String DROP_FILTER = LEXICON.expand("({{previous.remove}})");
     static final Pattern TREND = Pattern.compile("趋势|走势|曲线");
     private static final Pattern NO_LIMIT = Pattern.compile("去掉数值条件|不限(?:数值|大小)");
     private final Today today;
@@ -493,7 +496,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             return several;
         }
         found = MetricRequirements.resolveAmounts(question, found, model, scope, search);
-        var resolved = DimensionResolver.resolve(found, model, scope, turn);
+        var resolved = DimensionResolver.resolve(question, found, model, scope, turn);
         if (resolved.clarification() != null) {
             return resolved.clarification();
         }
@@ -525,6 +528,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         boolean groupHint = GROUP_HINT.matcher(question).find();
         if (!groupHint) {
             dims.removeAll(filters.keySet());
+        } else {
+            dims.removeIf(
+                    k -> filters.containsKey(k) && GroupingTerms.onlyFilter(question, k, model));
         }
         dims.removeAll(
                 ObjectNouns.modifiers(

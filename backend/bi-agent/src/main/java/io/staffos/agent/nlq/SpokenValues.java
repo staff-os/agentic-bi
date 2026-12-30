@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
@@ -21,10 +22,13 @@ record SpokenValues(
         Scope scope,
         QueryService queries,
         List<Dimension> dimensions) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final String NUMBER = SpokenMembers.NUMBER;
     private static final Pattern EXCLUDE =
             Pattern.compile(
-                    "^(?:除了?|不含|不包含|排除|去掉|剔除)(.+?)(?:以外|之外|外|以后|之后|后)?[，,]?(?:其他|其余|剩余|还?剩下?的?)(.*)$");
+                    LEXICON.expand(
+                            "^(?:除了?|不含|不包含|排除|去掉|剔除)(.+?)(?:{{value.beyond}})?[，,]?(?:其他|其余|剩余|还?剩下?的?)(.*)$"));
     private static final Pattern SUBTRACT =
             Pattern.compile(
                     "^(.*?)(?:之?中|里面|内)?[，,；;](?:请|再)?(?:扣除|去掉|剔除|排除|不计入|不包含?)(.+?)(?:的部分|部分|的记录)$");
@@ -33,7 +37,8 @@ record SpokenValues(
     private static final String CLASSIFIER = SpokenMembers.CLASSIFIER;
     private static final Pattern ENUMERATED =
             Pattern.compile(
-                    "^(?:只看|只算|只统计|仅看|仅算|仅统计|请统计|将|把)?([^，,、和及与]{1,16}?(?:(?:以及|[，,、和及与])[^，,、和及与]{1,16}?){1,7}?)这?("
+                    LEXICON.expand(
+                                    "^(?:{{value.include}})?([^，,、和及与]{1,16}?(?:(?:以及|[，,、和及与])[^，,、和及与]{1,16}?){1,7}?)这?(")
                             + NUMBER
                             + ")"
                             + CLASSIFIER);
@@ -112,7 +117,7 @@ record SpokenValues(
     }
 
     private boolean state(String word, Map<String, List<String>> filters) {
-        var states = dimensions.stream().filter(d -> d.name().endsWith("状态")).toList();
+        var states = dimensions.stream().filter(d -> RecordLanguage.state(d)).toList();
         if (states.size() != 1 || word.isBlank() || word.length() > 24 || !filters.isEmpty()) {
             return false;
         }
@@ -156,9 +161,12 @@ record SpokenValues(
         if (!verified(d.key(), List.of(value))) {
             return null;
         }
-        var suffix = m.group(2).replaceFirst("^" + Pattern.quote(d.name()), "");
-        if (d.name().equals("门店")) {
-            suffix = suffix.replaceFirst("^店", "");
+        String suffix = m.group(2);
+        for (String label : RecordLanguage.dimensionNames(d, dimensions)) {
+            if (suffix.startsWith(label)) {
+                suffix = suffix.substring(label.length());
+                break;
+            }
         }
         excluded.put(d.key(), List.of(value));
         return suffix;
@@ -263,7 +271,7 @@ record SpokenValues(
                 && dim.name().endsWith(rest.substring(0, 1))
                 && dimensions.stream().filter(d -> d.name().endsWith(rest.substring(0, 1))).count()
                         == 1
-                && rest.substring(1).matches("^(?:的|总计|一共|共|合计|加起来|分别|[，,]|$).*")) {
+                && rest.substring(1).matches(LEXICON.expand("^(?:{{member.sum}}|[，,]|$).*"))) {
             return rest.substring(1);
         }
         return rest;
@@ -278,7 +286,7 @@ record SpokenValues(
 
     /** 状态可能没有静态枚举，只将问句中带状态标记的片段发往授权取值接口。 */
     private boolean addStates(String text, Map<String, List<String>> hits) {
-        var states = dimensions.stream().filter(d -> d.name().endsWith("状态")).toList();
+        var states = dimensions.stream().filter(d -> RecordLanguage.state(d)).toList();
         if (states.isEmpty()) {
             return true;
         }
@@ -313,24 +321,37 @@ record SpokenValues(
     /** 无枚举的文件列也可核实明确的前置修饰语。只检查原句本身，禁止穷举值域猜测。 */
     private boolean modifier(String text, Map<String, List<String>> hits) {
         var match =
-                Pattern.compile("^([\\p{IsHan}A-Za-z0-9]{2,20})的(?:总和|合计|总计|汇总|是多少|多少)?$")
+                Pattern.compile(
+                                LEXICON.expand(
+                                        "^([\\p{IsHan}A-Za-z0-9]{2,20})的(?:{{value.sum}})?$"))
                         .matcher(text);
         if (!match.matches() || dimensions.size() > 8) {
             return true;
         }
         String value = match.group(1);
-        if (value.equals(ds.name()) || value.matches(".*(?:不含|除了?|排除|去掉|剩余|其他|按|每个|各个|分别).*")) {
+        if (value.equals(ds.name())
+                || value.matches(LEXICON.expand(".*(?:不含|除了?|{{value.exclude}}).*"))) {
             return true;
         }
         for (var d : dimensions) {
-            if (!d.values().isEmpty()) {
+            String canonical = d.normalize(value);
+            if (!d.values().isEmpty() && canonical.equals(value)) {
                 continue;
             }
-            var result = queries.values(d.key(), ds, model, scope, List.of(value));
+            var result =
+                    queries.values(
+                            d.key(),
+                            ds,
+                            model,
+                            scope,
+                            java.util.stream.Stream.of(value, canonical).distinct().toList());
             if (result.isEmpty() || !result.get().complete()) {
                 return false;
             }
-            if (result.get().values().equals(List.of(value))) {
+            if (!result.get().values().isEmpty()) {
+                if (!result.get().values().equals(List.of(canonical))) {
+                    return false;
+                }
                 hits.computeIfAbsent(value, k -> new ArrayList<>()).add(d.key());
             }
         }
@@ -347,13 +368,13 @@ record SpokenValues(
                 Pattern.compile(
                                 "^([\\p{IsHan}A-Za-z0-9]{2,20}?)的?"
                                         + Pattern.quote(noun)
-                                        + "的?(?:总和|合计|总计|汇总|是多少|有多少|多少)?$")
+                                        + LEXICON.expand("的?(?:{{value.total}})?$"))
                         .matcher(rest);
         if (!token.matches()) {
             return rest;
         }
         var value = token.group(1);
-        if (value.matches(".*(?:排除|除了?|不含|以外|去掉|按|每|各|非|不是|不为).*")) {
+        if (value.matches(LEXICON.expand(".*(?:排除|除了?|{{value.stop}}).*"))) {
             return rest;
         }
         var options = List.of(value, value + noun);
@@ -413,19 +434,22 @@ record SpokenValues(
                 return null;
             }
             var key = keys.getFirst();
-            String label = model.dimension(key).orElseThrow().name();
-            String qualifier =
-                    switch (label) {
-                        case "客户等级" -> "客户";
-                        case "客户行业" -> "行业";
-                        default -> label;
-                    };
+            var dimension = model.dimension(key).orElseThrow();
+            String phrase = text;
             var term =
-                    text.contains(word + label)
-                            ? word + label
-                            : text.contains(word + qualifier) ? word + qualifier : word;
+                    RecordLanguage.qualifiers(dimension).stream()
+                            .map(q -> word + q)
+                            .filter(phrase::contains)
+                            .findFirst()
+                            .orElse(word);
             text = text.replaceFirst(Pattern.quote(term), "");
-            filters.computeIfAbsent(key, k -> new ArrayList<>()).add(word);
+            var selected = new ArrayList<>(filters.getOrDefault(key, List.of()));
+            String member = dimension.normalize(word);
+            if (selected.contains(member)) {
+                return null;
+            }
+            selected.add(member);
+            filters.put(key, selected);
         }
         for (var e : filters.entrySet()) {
             if (!verified(e.getKey(), e.getValue())) {

@@ -1,0 +1,9 @@
+{
+  "per": ["par"],
+  "basis.kilogram": ["kilogramme"],
+  "basis.kilometre": ["kilomètre"],
+  "basis.hour": ["heure"],
+  "basis.second": ["seconde"],
+  "basis.gram": ["gramme"],
+  "basis.metre": ["mètre"]
+}

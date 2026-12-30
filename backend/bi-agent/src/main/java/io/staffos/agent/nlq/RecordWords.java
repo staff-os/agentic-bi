@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Metric;
@@ -22,6 +23,8 @@ import java.util.regex.Pattern;
 
 /** 计数和明细的说法：有多少订单、工单有几张、列出订单明细。 */
 final class RecordWords {
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
     private static final String CLASSIFIER = "(?:人次|[张个笔单条次份台件起家辆场例宗趟票批位名])?";
     private static final String END = "(?!\\p{IsHan})|(?=[了呢啊吗呀])";
 
@@ -351,7 +354,7 @@ final class RecordWords {
 
     private static final Pattern HOW_MUCH =
             Pattern.compile(
-                    "(\\p{IsHan}{1,8})了\\s*(?:一共|总共)?\\s*多少\\s*(钱|元|件|盒|度|吨|公斤|千克|公里|个|台|箱|瓶)");
+                    LEXICON.expand("(\\p{IsHan}{1,8})了\\s*(?:一共|总共)?\\s*多少\\s*({{record.unit}})"));
 
     /** 同一个说法对应几个指标时，只保留能按问题里的维度和取值查询的。剩下一个就自动选定数据集，否则仍请用户选择。 */
     static List<Hit> narrowed(List<Hit> hits, SemanticModel model) {

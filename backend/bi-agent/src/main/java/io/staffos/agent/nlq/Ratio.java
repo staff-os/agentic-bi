@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
@@ -43,6 +44,7 @@ record Ratio(
         boolean goesOn,
         boolean ranked,
         String rest) {
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
 
     /** A part of the question. */
     record Span(int start, int end) {
@@ -58,7 +60,7 @@ record Ratio(
             "(?<tail>\\s*的?\\s*(?:(?:多少|多大)?(?:比例|比重|百分比|比率|份额)|多少|多大|几成|百分之(?:几|多少)|比(?![较上\\p{IsHan}])))?";
 
     /** 「除以GMV的比例」说的还是同一次相除。 */
-    private static final String QUOTIENT = "(?<tail>\\s*的\\s*(?:比例|比重|百分比|比率|比值|结果))?";
+    private static final String QUOTIENT = LEXICON.expand("(?<tail>\\s*的\\s*(?:{{ratio.name}}))?");
 
     private static final Pattern DIVIDED =
             Pattern.compile(
@@ -101,7 +103,7 @@ record Ratio(
     private static final Pattern MORE_BEFORE = Pattern.compile("(?:" + SIGN + "|[和与及跟、])[\\s（(]*$");
 
     private static final Pattern MORE_AFTER = Pattern.compile("^[\\s）)]*" + SIGN);
-    private static final Pattern WHOLE = Pattern.compile("总|全部|所有|整体|总体|全体|全国");
+    private static final Pattern WHOLE = Pattern.compile(LEXICON.alternatives("ratio.all"));
 
     private static String named(String group) {
         return "(?<" + group + ">" + Arithmetic.METRIC + ")";

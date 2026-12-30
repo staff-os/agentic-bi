@@ -1,0 +1,9 @@
+{
+  "member.eq": ["="],
+  "member.ne": ["!=", "<>"],
+  "compare.gte": [">=", "≥"],
+  "compare.lte": ["<=", "≤"],
+  "compare.gt": [">"],
+  "compare.lt": ["<"],
+  "equal": ["="]
+}

@@ -32,6 +32,23 @@ class EditRecoveryTest {
     private final String session = F.agent.createSession(owner, "修改与恢复").id();
 
     @Test
+    void periodEditUsesTheSameCalendarAsTheFirstQuestion() {
+        var before = answer("昨天各渠道成交额");
+        var revised = answer("改为前天");
+        assertThat(revised.dimensions()).isEqualTo(before.dimensions());
+        assertThat(revised.time().range().start()).isEqualTo(AgentFixture.ANCHOR.minusDays(2));
+        assertThat(revised.time().range().end()).isEqualTo(revised.time().range().start());
+    }
+
+    @Test
+    void unansweredForeignGroupingCannotDisappearFromTheNextPeriodEdit() {
+        answer("上月成交额");
+        var followUp = request("Break it down by unsupported division");
+        assertThat(followUp).extracting(SessionEvent::type).doesNotContain(EventType.ANSWER);
+        stop("缩到昨日");
+    }
+
+    @Test
     void oneItemNeedsAnExistingSort() {
         answer("上周按大区统计订单数");
         stop("只给我一个");

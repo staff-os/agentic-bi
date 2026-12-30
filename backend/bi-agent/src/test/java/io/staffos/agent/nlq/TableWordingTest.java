@@ -197,6 +197,13 @@ class TableWordingTest {
         return q.metrics().getFirst().metric() + (q.detailRows() ? "（明细）" : "") + " | " + filters;
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"前天折叠梯的维保成本", "大前天后勤科的单价", "昨日北岭站的巡检结论"})
+    void unboundDayCannotBecomeTimelessDetails(String text) {
+        assertThat(ask(text, text.contains("站") ? VISITS : TOOLS))
+                .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+
     private static String name(String field) {
         return MODEL.datasets().stream()
                 .flatMap(d -> d.fields().stream())
@@ -243,6 +250,56 @@ class TableWordingTest {
         assertThat(read("巡检结论为合格的站点一共有几个", VISITS)).isEqualTo("站点名称/count | 巡检结论 eq 合格");
         assertThat(read("巡检结论为待整改或者巡检单位是宏远安检所的站点有几个", VISITS))
                 .isEqualTo("站点名称/count | 巡检单位 eq 宏远安检所 或 巡检结论 eq 待整改");
+    }
+
+    @Test
+    void aMatchingCountOfConditionsDoesNotExcuseWrongColumnsOperatorsOrValues() {
+        String text = "数量大于8且维保成本低于15";
+        var vocabulary =
+                TableVocabulary.build(MODEL, MODEL.dataset(TOOLS).orElseThrow(), WHO, true);
+        var constraints = TableReasoner.constraints(text, List.of());
+        assertThat(constraints).hasSize(2);
+        var context = new TableReasoner.Context(text, text, vocabulary, List.of(), constraints);
+        var original = FilterNode.leaf("tools_5", "gt", 8);
+        var cost = FilterNode.leaf("tools_7", "lt", 15);
+        TableExecutionCheck.verifyThresholds(context, thresholds(original, cost));
+        var alternate = text.replace("且", "或");
+        var or =
+                new TableReasoner.Context(
+                        alternate,
+                        alternate,
+                        vocabulary,
+                        List.of(),
+                        TableReasoner.constraints(alternate, List.of()));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> TableExecutionCheck.verifyThresholds(or, thresholds(original, cost)))
+                .isInstanceOf(IllegalArgumentException.class);
+        for (var other :
+                List.of(
+                        FilterNode.leaf("tools_6", "lt", 15),
+                        FilterNode.leaf("tools_7", "gt", 15),
+                        FilterNode.leaf("tools_7", "lt", 16),
+                        original)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                            TableExecutionCheck.verifyThresholds(
+                                    context, thresholds(original, other)))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    private static SemanticQuery thresholds(FilterNode first, FilterNode second) {
+        return new SemanticQuery(
+                SemanticQuery.VERSION,
+                TOOLS,
+                List.of(),
+                List.of(),
+                List.of(),
+                FilterNode.and(List.of(first, second)),
+                null,
+                null,
+                List.of(),
+                null,
+                null);
     }
 
     @Test

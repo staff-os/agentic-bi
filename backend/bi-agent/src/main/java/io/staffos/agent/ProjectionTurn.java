@@ -5,9 +5,11 @@ import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QueryRequirements;
+import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
@@ -26,7 +28,10 @@ record ProjectionTurn(
         SessionEventStore events,
         QueryService queries,
         SemanticRepository semantics,
-        Answers answers) {
+        Answers answers,
+        QuestionCheck checks) {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Pattern UNDO_DATE =
             Pattern.compile(
@@ -36,16 +41,19 @@ record ProjectionTurn(
                     "^(?:撤销|撤回|还原)(?:上一次|上次|刚才|上一轮)?的?(?:分组|维度)(?:的)?(?:修改|变更|调整|更改)[。？?]?$");
     private static final Pattern UNDO =
             Pattern.compile(
-                    "^(?:撤销|撤回|回退)(?:(?:上一次|最近一次|上次|上一步|上一轮|刚才)(?:的)?(?:修改|调整|更改)?|一步)?[。？?]?$");
+                    LEXICON.expand(
+                            "^(?:撤销|撤回|回退)(?:(?:{{previous.step}})(?:的)?(?:修改|调整|更改)?|一步)?[。？?]?$"));
     private static final Pattern DISCARD =
             Pattern.compile(
-                    "^(?:取消|放弃|撤回|忽略|丢弃)(?:刚才|上次|上一次|上一步|这一轮|上轮|上一轮|本次|这次|本轮|未确认|未生效|失败)?的?(?:修改|编辑|变更|调整|请求)[。？?]?$");
+                    LEXICON.expand(
+                            "^(?:取消|放弃|撤回|忽略|丢弃)(?:{{previous.reference}})?的?(?:修改|编辑|变更|调整|请求)[。？?]?$"));
     private static final Pattern RESTART =
             Pattern.compile(
                     "^(?:(?:放弃|取消|忽略)(?:未生效|上次|刚才|上一轮|未确认)的?(?:修改|编辑|调整)|(?:按|基于|沿用|回到)(?:最后|上)一次成功的?(?:结果|查询|范围|条件)(?:继续)?|重新(?:说明|提交)(?:全部|完整)?修改)[，,：:](.+)$");
     private static final Pattern EDIT =
             Pattern.compile(
-                    "^(?:改为|改成|换成|那|再)?(?:今天|昨天|本周|上周|本月|上月|上个月|同比|(?:和|与)?去年同期|按|只看|限定|排除|去掉|不含|只保留|筛选|再加|单笔|单条).*");
+                    LEXICON.expand(
+                            "^(?:改为|改成|换成|那|再)?(?:{{previous.period}}|(?:和|与)?去年同期|{{previous.scope}}).*"));
 
     boolean handle(SessionEvent user, String message, Scope scope, AgentService.Ask how) {
         if (how.fresh() || EditIntent.explanation(message)) {
@@ -135,7 +143,8 @@ record ProjectionTurn(
         var next = edited(base, lineage, scope, how.datasets(), model, history, text);
         if (next == null
                 || QueryRequirements.problem(text, next, model, queries.today()) != null
-                || !sameDates(base, next, lineage, scope, model)) {
+                || !sameDates(base, next, lineage, scope, model)
+                || !history && checks.verify(queries, text, model, scope, base, next) != null) {
             clarify(user, text, previous.seq());
             return true;
         }
@@ -286,7 +295,7 @@ record ProjectionTurn(
             return time == null || !time.compare().isEmpty() || base.detailRows();
         }
         return text.matches("换成(?!按|看)[^，,。?？]+")
-                && !text.matches(".*(?:除以|换算|关联|去重|有填|没填|未填|为空|非空|有值|为零|不为零|改为|排序|分组).*")
+                && !text.matches(LEXICON.expand(".*(?:{{previous.calculate}}).*"))
                 && !body.has("editedFrom");
     }
 
@@ -308,7 +317,8 @@ record ProjectionTurn(
         if (history || explicit) {
             return true;
         }
-        if (body.has("frame") && text.matches("^(?:只看|只保留|筛选)(?:超过|高于|不超过|不少于|大于|低于|小于).+")) {
+        if (body.has("frame")
+                && text.matches(LEXICON.expand("^(?:只看|只保留|筛选)(?:{{previous.bound}}).+"))) {
             return false;
         }
         // 与回答保存帧时使用相同的判定，包括只有行级字段比较、没有投影或派生列的查询。

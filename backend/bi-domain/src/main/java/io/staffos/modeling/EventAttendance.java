@@ -4,6 +4,7 @@ import io.staffos.datasource.DataSourceRecord;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
 import io.staffos.semantic.model.Enums.Additivity;
@@ -15,11 +16,14 @@ import java.util.regex.Pattern;
 
 /** 人是单次事件的计数单位；人次只能由管理员显式定义为按事件逐行求和，不能从单位换算得出。 */
 final class EventAttendance {
-    private static final Pattern STOCK =
-            Pattern.compile(
-                    "累计|累积|结存|余额|存量|期末|期初|库存|人口|在籍|在册|在岗|在职|截至|截止|时点|快照|常住|去重|唯一|独立人数|不同人数|人均|平均|总人数|汇总|合计|总计|分组");
+    private static final Vocabulary TERMS = Vocabulary.of("measures");
+
+    private static final Pattern STOCK = TERMS.pattern("attendance.excluded");
     private static final Pattern DECLARED_EVENT =
-            Pattern.compile("每(?:行|条|笔|份|张)[^，,；;。\\r\\n]{0,20}?(?:一(?:次|场|单|笔|项|趟|轮|批)|一个事件)");
+            Pattern.compile(
+                    TERMS.rx("attendance.row")
+                            + "[^，,；;。\\r\\n]{0,20}?"
+                            + TERMS.rx("attendance.event"));
 
     private EventAttendance() {}
 
@@ -76,7 +80,7 @@ final class EventAttendance {
         return raw.unit().equals("人")
                 && label.length() >= 4
                 && label.endsWith("人数")
-                && !label.matches(".*(?:独立|不同|个人|去重|在校|实有|同期|基数|余额|净增).*")
+                && !TERMS.pattern("attendance.invalid").matcher(label).find()
                 && field.name().equals(header)
                 && metric.name().equals(label.substring(0, label.length() - 2) + "人次")
                 && !STOCK.matcher(header + " " + field.description() + " " + metric.description())

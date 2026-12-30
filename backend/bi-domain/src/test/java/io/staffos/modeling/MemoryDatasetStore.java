@@ -28,6 +28,19 @@ final class MemoryDatasetStore implements DatasetStore {
         records.put(r.key(), r);
     }
 
+    private final java.util.Set<String> planned = new java.util.HashSet<>();
+
+    @Override
+    public void insertPlanned(DatasetRecord r) {
+        planned.add(r.key());
+        insert(r);
+    }
+
+    @Override
+    public boolean fromPlan(String key) {
+        return planned.contains(key);
+    }
+
     @Override
     public boolean update(DatasetRecord r) {
         DatasetRecord cur = records.get(r.key());
@@ -57,5 +70,6 @@ final class MemoryDatasetStore implements DatasetStore {
     @Override
     public void delete(String key) {
         records.remove(key);
+        planned.remove(key);
     }
 }

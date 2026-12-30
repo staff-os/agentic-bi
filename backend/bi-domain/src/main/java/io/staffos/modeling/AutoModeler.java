@@ -15,7 +15,6 @@ import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.JoinSpec;
 import io.staffos.modeling.DatasetSpec.KeyPair;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
-import io.staffos.semantic.model.Enums.Cardinality;
 import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.SemanticModel;
@@ -84,6 +83,33 @@ public final class AutoModeler {
     private final KeyMetadata keys;
     private final List<TableMeta> tables;
     private final List<DatasetSpec> published;
+    private final Runnable checkpoint;
+
+    /** 只分析已授权的这一份事实和候选维表，不借用范围外的模型或调用单表建档入口。 */
+    AutoModeler(
+            Scope scope,
+            DatasetSpec draft,
+            DataSourceService sources,
+            DataSourceRecord source,
+            TableMeta base,
+            List<TableMeta> dimensions,
+            Runnable checkpoint) {
+        this.tenant = scope.tenant();
+        this.draft = draft;
+        this.sources = sources;
+        this.source = source;
+        this.model = SemanticModel.builder().build();
+        this.base = base;
+        this.tables = List.copyOf(dimensions);
+        this.checkpoint = checkpoint;
+        this.published = List.of();
+        checkpoint.run();
+        this.keys =
+                source.type() == DataSourceType.FILE
+                        ? KeyMetadata.unknown()
+                        : sources.keys(tenant, source.key(), base);
+        checkpoint.run();
+    }
 
     AutoModeler(
             String tenant,
@@ -92,6 +118,7 @@ public final class AutoModeler {
             DataSourceRecord source,
             SemanticModel model,
             DatasetStore store) {
+        this.checkpoint = () -> {};
         this.tenant = tenant;
         this.draft = draft;
         this.sources = sources;
@@ -141,26 +168,37 @@ public final class AutoModeler {
         return new AutoModeler(scope.tenant(), draft, sources, source, model, store);
     }
 
+    private record Analysis(Advice plan, List<String> primary, boolean complete) {}
+
     public Advice preview(Scope scope, long version) {
+        return analyze(scope, version).plan();
+    }
+
+    private Analysis analyze(Scope scope, long version) {
         var warnings = new ArrayList<String>();
         var fields = ModelConcepts.describe(draft, base, model, keys.primary());
         ModelConcepts.drift(draft, base, warnings);
-        String kind = ModelConcepts.kind(base, fields);
+        var kind = ModelConcepts.kind(base, fields);
         List<Relation> relations = List.of();
+        boolean complete = true;
         boolean file = source.type() == DataSourceType.FILE;
         List<String> primary = keys.primary();
         if (file) {
             if (ModelEvidence.snapshot(draft, fields)) {
-                kind = "快照表";
+                kind = TableKind.SNAPSHOT;
                 warnings.add("待核实：请确认快照日期和业务对象。存量不能将多个日期直接相加。");
             }
             warnings.add("文件与外部快照不推断表关联。请核对一行代表什么、指标单位和计算方式，再选择建议。");
-            primary = FileGrain.check(scope, draft, sources, source, base, kind, warnings);
+            primary =
+                    FileGrain.check(
+                            scope.clearance(), draft, sources, source, base, kind, warnings);
             fields = FileGrain.suggestRole(draft, fields, primary);
         } else {
-            relations = finder().find(warnings);
+            var scan = finder().find(warnings, checkpoint);
+            complete = scan.complete();
+            relations = scan.relations();
         }
-        String grain = file && primary.isEmpty() ? "" : ModelConcepts.grain(fields, primary);
+        String grain = suggestGrain(scope, fields, primary, file, warnings);
         String basis =
                 primary.isEmpty()
                         ? file ? "当前批次没有足够的行粒度证据，请核对后手工填写。" : "根据可见标识、维度与时间字段推测，请核实"
@@ -184,7 +222,14 @@ public final class AutoModeler {
                         .collect(Collectors.toSet());
         var ideas =
                 new MetricIdeas(
-                        draft, base, primary, model, kind, file ? source : null, compoundKeys);
+                        draft,
+                        base,
+                        primary,
+                        model,
+                        kind,
+                        file ? source : null,
+                        compoundKeys,
+                        sources);
         var metrics =
                 fields.stream()
                         .filter(f ->
@@ -218,17 +263,45 @@ public final class AutoModeler {
                                                 .map(r -> r.id() + r.status() + r.evidence())
                                                 .toList())
                                 .toString());
-        return new Advice(
-                signature,
-                kind,
-                grain,
-                basis,
-                time,
-                lastSync == null ? null : lastSync.at(),
-                fields,
-                metrics,
-                relations,
-                List.copyOf(warnings));
+        return new Analysis(
+                new Advice(
+                        signature,
+                        kind.label(),
+                        grain,
+                        basis,
+                        time,
+                        lastSync == null ? null : lastSync.at(),
+                        fields,
+                        metrics,
+                        relations,
+                        List.copyOf(warnings)),
+                primary,
+                complete);
+    }
+
+    private String suggestGrain(
+            Scope scope,
+            List<BusinessField> fields,
+            List<String> primary,
+            boolean file,
+            List<String> warnings) {
+        var orderedFields = GrainEvidence.bind(draft, primary);
+        String grain =
+                primary.isEmpty() && !file
+                        ? ModelConcepts.grain(fields, List.of())
+                        : orderedFields.isEmpty() ? "" : ModelConcepts.grain(fields, orderedFields);
+        if (!primary.isEmpty()
+                && (grain.isBlank()
+                        || orderedFields.stream()
+                                .anyMatch(k ->
+                                        draft.field(k).orElseThrow().sensitivity()
+                                                > scope.clearance()))) {
+            grain = "";
+            warnings.add("未能绑定全部可见身份字段，不建议自动采用行粒度。");
+        } else if (orderedFields.stream().anyMatch(k -> draft.field(k).orElseThrow().hidden())) {
+            warnings.add("采用行粒度不会公开隐藏字段。若要获取对象建议，请先确认并显示完整身份字段再发布。");
+        }
+        return grain;
     }
 
     /** 仅采用真实时间列。已有选择还可用时保留，未知、多义或失效时不静默改选。 */
@@ -266,22 +339,72 @@ public final class AutoModeler {
     }
 
     public DatasetSpec apply(Scope scope, Adoption request) {
-        var plan = preview(scope, request.version());
+        var analysis = analyze(scope, request.version());
+        var plan = analysis.plan();
         if (!plan.signature().equals(request.signature())) {
             throw new BiException(ErrorCode.CONFLICT, "结构、模型或关联检查已经变化，请重新分析");
         }
-        var ids = new HashSet<>(request.choices());
-        if (ids.isEmpty() || ids.size() != request.choices().size()) {
+        return adopt(scope, analysis, request.choices());
+    }
+
+    /** 构建内存候选时和确认时分别从当前目录生成一次，绝不接受外部提供的分析结果。 */
+    DatasetSpec propose(
+            Scope scope, java.util.function.BiFunction<Advice, Boolean, List<String>> select) {
+        var analysis = analyze(scope, 0);
+        var choices = select.apply(analysis.plan(), analysis.complete());
+        return choices.isEmpty() ? draft : adopt(scope, analysis, choices);
+    }
+
+    private DatasetSpec adopt(Scope scope, Analysis analysis, List<String> choices) {
+        var plan = analysis.plan();
+        var ids = new HashSet<>(choices);
+        if (ids.isEmpty() || ids.size() != choices.size()) {
             throw invalid();
         }
         String grain = draft.grain();
         String time = draft.timeField();
-        if (grain.isBlank() && !plan.grain().isBlank() && ids.remove("grain")) {
+        boolean adoptingGrain = grain.isBlank() && !plan.grain().isBlank() && ids.remove("grain");
+        if (adoptingGrain) {
             grain = plan.grain();
         }
         if ((time == null || time.isBlank()) && plan.timeField() != null && ids.remove("time")) {
             time = plan.timeField();
         }
+        var next = applyFields(scope, plan, ids);
+        List<MetricSpec> metrics = new ArrayList<>(next.metrics());
+        for (var m : plan.metrics()) {
+            if (ids.remove("metric:" + m.key())) {
+                metrics.add(m);
+            }
+        }
+        if (!ids.isEmpty()) {
+            throw invalid();
+        }
+        checkPrices(metrics);
+        var adopted =
+                new DatasetSpec(
+                        next.key(),
+                        next.name(),
+                        next.description(),
+                        next.domain(),
+                        next.dataSource(),
+                        grain,
+                        next.freshnessSla(),
+                        next.base(),
+                        next.joins(),
+                        time,
+                        next.fields(),
+                        next.dimensions(),
+                        metrics,
+                        next.segments());
+        return adopted.withGrainEvidence(
+                adoptingGrain
+                        ? GrainEvidence.capture(
+                                source, base, adopted, analysis.primary(), plan.kind())
+                        : next.grainEvidence());
+    }
+
+    private DatasetSpec applyFields(Scope scope, Advice plan, Set<String> ids) {
         var next = draft;
         var tables = tableUses(plan, ids);
         for (var f : plan.fields()) {
@@ -296,31 +419,7 @@ public final class AutoModeler {
                 next = append(next, r, scope, tables.get(r.table()) > 1);
             }
         }
-        List<MetricSpec> metrics = new ArrayList<>(next.metrics());
-        for (var m : plan.metrics()) {
-            if (ids.remove("metric:" + m.key())) {
-                metrics.add(m);
-            }
-        }
-        if (!ids.isEmpty()) {
-            throw invalid();
-        }
-        checkPrices(metrics);
-        return new DatasetSpec(
-                next.key(),
-                next.name(),
-                next.description(),
-                next.domain(),
-                next.dataSource(),
-                grain,
-                next.freshnessSla(),
-                next.base(),
-                next.joins(),
-                time,
-                next.fields(),
-                next.dimensions(),
-                metrics,
-                next.segments());
+        return next;
     }
 
     private void checkPrices(List<MetricSpec> metrics) {
@@ -411,7 +510,7 @@ public final class AutoModeler {
                         lookup.name(),
                         alias,
                         JoinType.LEFT,
-                        r.role().equals("一对一扩展") ? Cardinality.ONE_TO_ONE : Cardinality.MANY_TO_ONE,
+                        RelationFinder.cardinality(keys.primary(), r.keys()),
                         r.keys(),
                         r.evidence()));
         return spec.withModel(joins, nextFields, dims);
@@ -432,32 +531,7 @@ public final class AutoModeler {
                 role = key.baseColumn() + "·";
             }
         }
-        var shared = new java.util.HashMap<String, String>();
-        var foreign = new HashSet<String>();
-        for (var spec : published) {
-            for (var f : spec.fields()) {
-                String dimension = f.dimension();
-                if (dimension == null || f.calculated()) {
-                    continue;
-                }
-                boolean origin =
-                        spec.dataSource().equals(source.key())
-                                && spec.tableOf(f.alias())
-                                        .filter(lookup.name()::equals)
-                                        .isPresent();
-                if (!origin && spec.dimension(dimension).isPresent()) {
-                    foreign.add(dimension);
-                } else if (origin
-                        && role.isEmpty()
-                        && spec.joins().stream()
-                                        .filter(j -> j.table().equals(lookup.name()))
-                                        .count()
-                                <= 1) {
-                    shared.putIfAbsent(f.column(), dimension);
-                }
-            }
-        }
-        return new FieldInference.Lookup(noun, role, shared, foreign);
+        return new FieldInference.Lookup(noun, role, source.key(), draft.domain(), true);
     }
 
     JoinCheck verify(JoinSpec join) {

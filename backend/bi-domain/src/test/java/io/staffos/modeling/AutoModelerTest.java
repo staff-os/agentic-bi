@@ -504,6 +504,31 @@ class AutoModelerTest {
     }
 
     @Test
+    void evenARecomputedStampCannotAuthorizeAnIncompletePrimaryKey() {
+        db.execute(
+                "CREATE TABLE multi_key(seq_id INT, tenant_id INT, dt DATE, qty INT, PRIMARY KEY"
+                        + " (tenant_id,seq_id))");
+        var record = create("multi_key");
+        var advice = plan(record);
+        var adopted = apply(record, advice, "grain");
+        assertThat(adopted.grainEvidence().fields()).containsExactly("tenant_id", "seq_id");
+        var source = fx.dataSources.get("acme", "warehouse");
+        var table =
+                fx.dataSources.tables("acme", "warehouse").stream()
+                        .filter(t -> t.name().equals("multi_key"))
+                        .findFirst()
+                        .orElseThrow();
+        var incomplete =
+                GrainEvidence.capture(source, table, adopted, List.of("seq_id"), advice.kind());
+        assertThat(incomplete.current(source, table, adopted)).isTrue();
+        var edited = adopted.withGrainEvidence(incomplete);
+        var saved = fx.service.save("acme", "sam", record.key(), edited, 0);
+        var result = fx.service.publish("acme", "sam", record.key(), saved.version());
+        assertThat(result.record().published().grainEvidence()).isNull();
+        assertThat(result.validation().issues()).anyMatch(i -> i.message().contains("行身份依据"));
+    }
+
+    @Test
     void compositeObjectCannotBeCountedByOneOfItsKeys() {
         db.execute(
                 "CREATE TABLE dim_people(org INT, code INT,label VARCHAR,PRIMARY KEY(org,code))");
@@ -577,6 +602,42 @@ class AutoModelerTest {
         assertThat(result.metrics()).allMatch(m -> m.fileEvidence() == null);
         assertThat(result.warnings()).anyMatch(s -> s.contains("费用"));
         assertThat(result.timeField()).isEqualTo("happened_at");
+    }
+
+    @Test
+    void explicitClosingCountsNeedAnObjectDateGrainAndACompatiblePhysicalUnit() {
+        db.execute(
+                "CREATE TABLE depot_snap(depot_id INT, as_at DATE, full_bin INT, loose_bin INT,"
+                    + " stock_on_hand_kg DECIMAL, start_qty INT, net_qty INT, ceiling INT, raw_qty"
+                    + " INT, rate INT, PRIMARY KEY(depot_id,as_at))");
+        db.execute("COMMENT ON COLUMN depot_snap.full_bin IS '期末整箱库存（箱）'");
+        db.execute("COMMENT ON COLUMN depot_snap.loose_bin IS '期末散件数（件）'");
+        db.execute("COMMENT ON COLUMN depot_snap.start_qty IS '期初库存量（件）'");
+        db.execute("COMMENT ON COLUMN depot_snap.net_qty IS '期末库存变化量（件）'");
+        db.execute("COMMENT ON COLUMN depot_snap.ceiling IS '最高库存数量（件）'");
+        db.execute("COMMENT ON COLUMN depot_snap.raw_qty IS '期末库存量'");
+        db.execute("COMMENT ON COLUMN depot_snap.rate IS '期末库存量（%）'");
+        var a = plan(create("depot_snap"));
+        assertThat(a.metrics())
+                .extracting(m -> m.name() + m.unit())
+                .containsExactlyInAnyOrder("期末整箱库存箱", "期末散件数件", "期末stock_on_hand千克");
+        assertThat(a.metrics()).allMatch(m -> m.additivity() == Additivity.SEMI_ADDITIVE);
+        db.execute(
+                "CREATE TABLE depot_unverified(depot_id INT PRIMARY KEY, as_at DATE, full_bin"
+                        + " INT)");
+        db.execute("COMMENT ON COLUMN depot_unverified.full_bin IS '期末整箱库存（箱）'");
+        assertThat(plan(create("depot_unverified")).metrics()).isEmpty();
+        db.execute("CREATE TABLE depot_undated(bin_id INT PRIMARY KEY, bin_count INT)");
+        db.execute("COMMENT ON COLUMN depot_undated.bin_count IS '期末整箱库存（箱）'");
+        assertThat(plan(create("depot_undated")).metrics()).isEmpty();
+    }
+
+    @Test
+    void quantityAbbreviationsCannotSetACountingUnit() {
+        db.execute("CREATE TABLE source_snapshot(dt DATE,stock_qty INT)");
+        var plan = plan(create("source_snapshot"));
+        assertThat(plan.metrics()).isEmpty();
+        assertThat(plan.warnings()).anyMatch(w -> w.contains("数量单位"));
     }
 
     @Test

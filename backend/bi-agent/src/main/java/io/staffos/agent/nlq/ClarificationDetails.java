@@ -1,14 +1,20 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** 只使用用户在本轮明说的短语，说明还缺哪一类证据。不能借澄清披露目录或取值。 */
 public final class ClarificationDetails {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final String TERM = "([\\p{IsHan}a-zA-Z0-9_-]{1,20}?)";
     private static final Pattern IDENTITY = Pattern.compile("(?:按照?|根据|基于)" + TERM + "(?:来)?去重");
     private static final Pattern GROUP =
-            Pattern.compile("(?:各位|每位|每一位|每名|各个|分别按|按)" + TERM + "(?:分别|各自|拆开|分组|列出|列示|汇总)");
+            Pattern.compile(
+                    LEXICON.expand("(?:{{clarify.people}})")
+                            + TERM
+                            + LEXICON.expand("(?:{{clarify.group}})"));
     private static final Pattern TARGET =
             Pattern.compile("最[高低多少大小长短]的" + TERM + "(?:有哪些|是谁|是哪个)?[？?。]?$");
     private static final Pattern RELATED =
@@ -46,7 +52,7 @@ public final class ClarificationDetails {
         if (target.find()) {
             return "请说明「" + target.group(1) + "」对应的分组字段、排名指标和范围。";
         }
-        if (text.matches(".*(?:库存|快照|余额|结余|结存|期末|存量).*")
+        if (text.matches(LEXICON.expand(".*(?:{{clarify.stock}}).*"))
                 && text.matches(".*(?:相加|总和|求和|累计|加总).*")) {
             return "请说明采用哪一天的期末结余或库存快照。连续时点直接相加可能重复计算同一批存量。";
         }

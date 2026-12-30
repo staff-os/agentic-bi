@@ -1,0 +1,20 @@
+{
+  "period.today": ["hoy"],
+  "period.yesterday": ["ayer"],
+  "period.this_week": ["esta semana"],
+  "period.last_week": ["la semana pasada", "semana pasada", "la semana anterior", "semana anterior"],
+  "period.this_month": ["este mes", "mes actual", "el mes actual"],
+  "period.last_month": ["el mes pasado", "mes pasado", "el mes anterior", "mes anterior"],
+  "period.last_year": ["año pasado", "el año pasado"],
+  "rolling.start": ["últimos", "últimas"],
+  "span.days": ["días"],
+  "span.weeks": ["semanas"],
+  "span.months": ["meses"],
+  "grain.day": ["por día"],
+  "grain.week": ["por semana"],
+  "grain.month": ["por mes"],
+  "compare.yoy": ["interanual"],
+  "compare.mom": ["intermensual"],
+  "date.start": ["del", "de"],
+  "date.end": ["al"]
+}

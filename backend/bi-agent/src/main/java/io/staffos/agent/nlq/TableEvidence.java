@@ -1,24 +1,23 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.agent.nlq.TableVocabulary.Column;
+import io.staffos.language.Vocabulary;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /** 独立核对模型选列。缺失的限定词、错误的期间和低置信度匹配均不得直接取数。 */
 final class TableEvidence {
+    private static final Vocabulary LEXICON = Vocabulary.of("table");
+
     private TableEvidence() {}
 
     private static final Pattern YEAR =
             Pattern.compile("(?<!\\d)((?:19|20)?\\d\\d)(?:年|[ae]|q[1-4])");
     private static final Pattern NUMERIC =
             Pattern.compile("\\d+(?:\\.\\d+)?(?:万亿|亿|万)?(?:元|%|股|块|人次|平方米)");
-    private static final Pattern BOUNDARY = Pattern.compile("以上|以下|不超过|不低于|不少于|不高于");
+    private static final Pattern BOUNDARY =
+            Pattern.compile(LEXICON.alternatives("evidence.compare"));
     private static final Pattern LIST = Pattern.compile("和|与|以及|还有|、");
-    private static final Set<String> WEAK =
-            Set.of(
-                    "公司", "股票", "证券", "金额", "数量", "市值", "平均", "增长", "数据", "价格", "月份", "情况", "最新",
-                    "成交", "上周", "本周", "去年", "同比", "环比");
 
     static boolean confirmBoundary(String q) {
         return BOUNDARY.matcher(q).find() && !q.matches(".*(包括边界|含本数|含等号|大于等于|小于等于).*");
@@ -47,11 +46,12 @@ final class TableEvidence {
                 return true;
             }
         }
-        if (stripped.toString().matches(".*(今天|昨天|上个月|过去|近[一二三四五六七八九十0-9]|本季度|去年|今年).*")) {
+        if (TableIntent.explicitDay(stripped.toString())
+                || stripped.toString().matches(".*(上个月|过去|近[一二三四五六七八九十0-9]|本季度|去年|今年).*")) {
             return true;
         }
         if (NUMERIC.matcher(stripped).find()
-                || stripped.toString().matches(".*(不是|未达到|没超过|不等于|剔除|不要|不含|都超过|都低于|均高于|均小于).*")) {
+                || stripped.toString().matches(LEXICON.expand(".*({{evidence.negative}}).*"))) {
             return true;
         }
         if (LIST.matcher(stripped).find()
@@ -71,18 +71,7 @@ final class TableEvidence {
             if (target.measure() || target.name().matches(".*(编码|代码|编号).*")) {
                 return false;
             }
-            String s = ctx.text();
-            if (s.matches(".*(多少|几)个?频道.*") && !target.name().matches(".*(频道|电视台|卫视).*")) {
-                return false;
-            }
-            if (s.contains("城市") && !target.name().matches(".*(城市|地区|地域|市名|地市|区域).*")) {
-                return false;
-            }
-            if (s.matches(".*(几家|多少家)(公司|企业|门店|影院).*")
-                    && !target.name().matches(".*(公司|企业|店|院|名称|简称|证券|股票).*")) {
-                return false;
-            }
-            return true;
+            return TableTarget.confirmedCount(ctx.text(), target, ctx.table(), ctx.entities());
         }
         if (!target.measure() || filters.stream().anyMatch(c -> c.hit().column().equals(target))) {
             return false;
@@ -90,12 +79,7 @@ final class TableEvidence {
         if (code == 'D'
                 && ctx.text()
                         .replace(clean(target.name()), "")
-                        .matches(".*(平均|最大|最小|最高|最低|总共|合计|加起来|共卖|总和|之和).*")) {
-            return false;
-        }
-        if (ctx.text().matches(".*总(播放量|销售量|销售额|访问量|票房).*")
-                && code == 'D'
-                && !target.name().contains("总")) {
+                        .matches(LEXICON.expand(".*({{evidence.aggregate}}).*"))) {
             return false;
         }
         return supported(ctx, target, ctx.text());
@@ -115,30 +99,14 @@ final class TableEvidence {
     }
 
     private static String clean(String label) {
-        return TableVocabulary.normalize(label)
-                .replaceAll("\\([^()]*\\)$", "")
-                .replaceAll("%$", "");
-    }
-
-    private static String business(String s) {
-        return s.replace("房租", "租金")
-                .replace("每股收益", "eps")
-                .replace("每股盈余", "eps")
-                .replace("股票价格", "股价")
-                .replace("市净率", "pb")
-                .replace("市盈率", "pe")
-                .replace("净资产收益率", "roe")
-                .replace("营业收入", "营收")
-                .replace("增长率", "增速")
-                .replace("影片", "电影")
-                .replace("第一季度", "q1")
-                .replace("第二季度", "q2")
-                .replace("第三季度", "q3")
-                .replace("第四季度", "q4")
-                .replace("收盘价格", "收盘价")
-                .replace("上星期", "上周")
-                .replace("年", "")
-                .replace("最新", "");
+        var name = TableVocabulary.normalize(label);
+        int start = name.lastIndexOf('(');
+        if (start > 0
+                && name.endsWith(")")
+                && MetricQuantity.parse(name.substring(start + 1, name.length() - 1)) != null) {
+            return name.substring(0, start);
+        }
+        return name.replaceAll("%$", "");
     }
 
     private static boolean supported(TableReasoner.Context ctx, Column selected, String text) {
@@ -146,49 +114,52 @@ final class TableEvidence {
         if (name.isEmpty() || text.isBlank()) {
             return false;
         }
-        String normalized = business(text);
-        String label = business(name);
         var year = YEAR.matcher(name);
-        if (year.find()
-                && !normalized.contains(year.group(1).substring(year.group(1).length() - 2))) {
+        if (year.find() && !text.contains(year.group(1).substring(year.group(1).length() - 2))) {
             return false;
         }
-        if (label.length() >= 2 && normalized.contains(label)) {
-            return true;
+        // 问句必须完整指向所选列或它的授权别名。应用与首问相同的最长命中规则，排除重名。
+        var hits = ctx.table().hits(text);
+        if (hits.stream().noneMatch(h -> !h.entity() && h.column().equals(selected))) {
+            return paraphrase(ctx, selected, text);
         }
-        if (ctx.table().words().stream()
-                .anyMatch(w ->
-                        w.value().isEmpty()
-                                && w.column().equals(selected)
-                                && text.contains(w.word()))) {
-            return true;
-        }
-        for (String period :
-                List.of("本周", "上周", "本月", "上月", "累计", "同比", "环比", "q1", "q2", "q3", "q4")) {
-            if (label.contains(period) && !normalized.contains(period)) {
-                return false;
-            }
-        }
-        int overlap = overlap(normalized, label);
-        if (overlap < 2) {
-            return false;
-        }
-        return ctx.table().columns().stream()
-                .filter(c -> c.measure() && !c.equals(selected))
-                .noneMatch(c -> overlap(normalized, business(clean(c.name()))) >= overlap);
+        return hits.stream()
+                .filter(h -> !h.entity() && h.column().equals(selected))
+                .anyMatch(h ->
+                        hits.stream()
+                                .noneMatch(other ->
+                                        other.overlaps(h) && !other.column().equals(selected)));
     }
 
-    private static int overlap(String text, String label) {
-        for (int n = Math.min(12, label.length()); n >= 2; n--) {
-            for (int i = 0; i + n <= label.length(); i++) {
-                String phrase = label.substring(i, i + n);
-                if (!WEAK.contains(phrase)
-                        && !phrase.matches("[0-9.-]+")
-                        && text.contains(phrase)) {
-                    return n;
-                }
+    /** 弱同义词只复核模型提出的列，不能生成候选、替换原词，或覆盖已有绑定。 */
+    private static boolean paraphrase(TableReasoner.Context ctx, Column target, String clause) {
+        var unit = MetricQuantity.published(target);
+        if (unit == null || !MetricQuantity.money(unit)) {
+            return false;
+        }
+        var terms = Vocabulary.of("paraphrase");
+        String key = terms.meaning("money", clean(target.name()));
+        if (key.isEmpty()) {
+            return false;
+        }
+        var variants = terms.terms("money." + key);
+        var remaining = new StringBuilder(clause);
+        for (var entity : ctx.entities()) {
+            var part = ctx.text().substring(entity.start(), entity.end());
+            int found = remaining.indexOf(part);
+            if (found >= 0) {
+                remaining.replace(found, found + part.length(), " ");
             }
         }
-        return 0;
+        var mentioned = variants.stream().filter(s -> remaining.indexOf(s) >= 0).toList();
+        if (mentioned.size() != 1) {
+            return false;
+        }
+        String alias = mentioned.getFirst();
+        var others = ctx.table().columns().stream().filter(c -> !c.equals(target));
+        return others.noneMatch(c ->
+                c.labels().stream()
+                        .anyMatch(
+                                label -> label.contains(alias) || variants.contains(clean(label))));
     }
 }

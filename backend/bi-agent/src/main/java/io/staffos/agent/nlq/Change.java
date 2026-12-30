@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -15,13 +16,14 @@ enum Change {
     SIGNED,
     /** About a change, but the direction cannot be told: 波动, 没有下降, 增减. */
     UNCLEAR;
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
 
     private static final String DOWN_WORDS =
-            "负增长|下降|下滑|下跌|降低|减少|少了|回落|走低|降幅|跌幅|(?<!涨)跌(?!涨)|(?<![升下])降(?![低幅价])";
+            LEXICON.expand("{{change.decrease}}|(?<!涨)跌(?!涨)|(?<![升下])降(?![低幅价])");
     private static final String UP_WORDS =
-            "(?<!负)增长(?!率)|上升|上涨|升高|走高|提升|提高|增加|多了|增幅|涨幅|涨(?![跌幅])|(?<![上提])升(?![降级高])";
+            LEXICON.expand("(?<!负)增长(?!率)|{{change.increase}}|涨(?![跌幅])|(?<![上提])升(?![降级高])");
     private static final String RATE_WORDS = "增速|增长率|变化率|环比|同比";
-    private static final String EITHER_WORDS = "波动|变化(?!率)|变动|浮动|涨跌|跌涨|升降|增减|起伏";
+    private static final String EITHER_WORDS = LEXICON.expand("波动|变化(?!率)|{{change.unknown}}");
     private static final Pattern FALLS = Pattern.compile(DOWN_WORDS);
     private static final Pattern RISES = Pattern.compile(UP_WORDS);
     private static final Pattern RATE = Pattern.compile(RATE_WORDS);
@@ -35,8 +37,7 @@ enum Change {
 
     /** Plain falls and rises, as in 环比下降的省份. */
     static final String MOVES =
-            "(?:负增长|下降|下滑|下跌|降低|减少|少了|回落|走低|跌|降(?![低幅价])"
-                    + "|(?<!负)增长(?!率)|上升|上涨|升高|走高|提升|提高|增加|多了|涨(?![跌幅]))";
+            LEXICON.expand("(?:{{change.down}}|降(?![低幅价])|(?<!负)增长(?!率)|{{change.up}}|涨(?![跌幅]))");
 
     private static final Pattern ANY = Pattern.compile(WORDS);
 

@@ -1,0 +1,23 @@
+{
+  "per": ["每", "每一", "每1"],
+  "basis.kwh": ["千瓦时", "度电"],
+  "basis.area": ["平方米", "平米"],
+  "basis.kilometre": ["公里", "千米"],
+  "basis.centimetre": ["厘米"],
+  "basis.millimetre": ["毫米"],
+  "basis.kilogram": ["公斤", "千克"],
+  "basis.milligram": ["毫克"],
+  "basis.tonne": ["吨"],
+  "basis.gram": ["克"],
+  "basis.millilitre": ["毫升"],
+  "basis.litre": ["公升", "升"],
+  "basis.hour": ["小时"],
+  "basis.minute": ["分钟"],
+  "basis.second": ["秒钟", "秒"],
+  "basis.metre": ["米"],
+  "money.cny": ["元", "人民币", "人民币元"],
+  "money.cny10k": ["万元"],
+  "money.usd": ["美元"],
+  "money.eur": ["欧元"],
+  "basis.volume": ["立方米"]
+}

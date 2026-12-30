@@ -1,0 +1,11 @@
+{
+  "unit.currency": ["CNY", "RMB", "USD", "EUR", "HKD"],
+  "unit.ratio": ["%", "％", "‰"],
+  "unit.mass": ["kg", "g", "t"],
+  "unit.volume": ["L", "ml", "m³"],
+  "unit.space": ["㎡", "km", "m", "cm", "mm"],
+  "unit.energy": ["kwh", "kw", "mwh"],
+  "unit.duration": ["h", "min", "s", "ms"],
+  "per_unit.time": ["ms", "s", "min", "h"],
+  "measure.duration": ["h", "min", "s", "ms"]
+}

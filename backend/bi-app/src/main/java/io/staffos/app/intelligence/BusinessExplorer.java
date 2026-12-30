@@ -70,7 +70,8 @@ public class BusinessExplorer {
             long version,
             Instant expires,
             boolean ready,
-            String epochs) {}
+            String epochs,
+            long revision) {}
 
     private final ConcurrentHashMap<String, Ticket> tickets = new ConcurrentHashMap<>();
     private final SemanticRepository semantics;
@@ -259,6 +260,7 @@ public class BusinessExplorer {
 
     private SemanticModel authorize(Scope scope, Selection request) {
         BusinessQuery.requireSelection(request);
+        planner.requireEnabled(scope, request);
         try {
             agent.session(request.session(), scope);
         } catch (io.staffos.common.BiException unavailable) {
@@ -269,11 +271,14 @@ public class BusinessExplorer {
     }
 
     public List<ValueOption> values(Scope scope, Selection request) {
+        long revision = planner.revision(scope.tenant());
         var model = authorize(scope, request);
         String filter = request.filterKey();
         if (filter == null || request.option() != null) {
             throw hidden();
         }
+        planner.plan(model, scope, request.withoutOption(null), null);
+        String epochs = epochs(model, request);
         java.util.Set<String> available = null;
         for (Measure selected : request.measures()) {
             var asset = OntologyPaths.resolve(model, scope, selected.asset(), request.datasets());
@@ -300,11 +305,14 @@ public class BusinessExplorer {
                 throw invalid("AMBIGUOUS_OBJECT", "有重名或编码冲突，请选择可区分的字段");
             }
         }
-        String epochs = epochs(model, request);
+        if (revision != planner.revision(scope.tenant())
+                || !epochs.equals(epochs(model, request))) {
+            throw OntologyPaths.changed();
+        }
         return unique.entrySet().stream()
                 .map(e ->
                         new ValueOption(
-                                keep(scope, model, request, e.getValue(), false, epochs),
+                                keep(scope, model, request, e.getValue(), false, epochs, revision),
                                 e.getKey()))
                 .toList();
     }
@@ -328,7 +336,8 @@ public class BusinessExplorer {
             Selection request,
             @Nullable String value,
             boolean ready,
-            String epochs) {
+            String epochs,
+            long revision) {
         if (tickets.size() > 20000) {
             throw invalid("TOO_MANY_CHOICES", "暂时无法保留更多选项，请稍后重试");
         }
@@ -343,7 +352,8 @@ public class BusinessExplorer {
                         model.version(),
                         Instant.now().plusSeconds(300),
                         ready,
-                        epochs));
+                        epochs,
+                        revision));
         return key;
     }
 
@@ -363,7 +373,8 @@ public class BusinessExplorer {
             throw hidden();
         }
         paths.current(scope, t.version(), t.access());
-        if (!epochs(semantics.current(scope), t.selection()).equals(t.epochs())
+        if (planner.revision(scope.tenant()) != t.revision()
+                || !epochs(semantics.current(scope), t.selection()).equals(t.epochs())
                 || !tickets.remove(key, t)) {
             throw hidden();
         }
@@ -371,31 +382,55 @@ public class BusinessExplorer {
     }
 
     public Prepared prepare(Scope scope, Selection request) {
+        return prepare(scope, request, planner.revision(scope.tenant()));
+    }
+
+    private Prepared prepare(Scope scope, Selection request, long revision) {
         var model = authorize(scope, request);
         String value = null;
         if (request.option() != null) {
             var choice =
                     consume(request.option(), scope, request.session(), request.datasets(), false);
-            var original =
-                    new Selection(
-                            request.session(),
-                            request.datasets(),
-                            request.measures(),
-                            request.groupKey(),
-                            request.filterKey(),
-                            null,
-                            request.relation(),
-                            request.asOf(),
-                            request.start(),
-                            request.end());
+            var original = request.withoutOption();
             if (!choice.selection().equals(original)) {
                 throw hidden();
             }
             value = choice.value();
         }
         var plan = planner.plan(model, scope, request, value);
-        String id = keep(scope, model, request, value, true, epochs(model, request));
+        if (revision != planner.revision(scope.tenant())) {
+            throw OntologyPaths.changed();
+        }
+        String id = keep(scope, model, request, value, true, epochs(model, request), revision);
         return new Prepared(id, plan.title(), plan.descriptions(), tickets.get(id).expires());
+    }
+
+    /** 对象问句只生成一次性计划，确认前不执行，也不将原始问句写入示例或学习记录。 */
+    public Prepared interpret(Scope scope, String session, String text, List<String> datasets) {
+        if (text == null
+                || text.isBlank()
+                || text.length() > 320
+                || session == null
+                || session.isBlank()) {
+            throw invalid("MISSING_CONDITIONS", "请指定会话和完整的对象问题");
+        }
+        long revision = planner.revision(scope.tenant());
+        boolean facts = planner.enabled(scope.tenant(), false);
+        boolean history = planner.enabled(scope.tenant(), true);
+        if (!facts && !history) {
+            throw invalid("PILOT_DISABLED", "尚未启用对象问题预览");
+        }
+        var model = semantics.current(scope);
+        var request =
+                ObjectQuestion.interpret(
+                        session, text, datasets, catalog(scope, datasets), model, queries);
+        if (request.links().isEmpty() && !facts
+                || !request.links().isEmpty() && !history
+                || request.measures().size() > 1 && !facts) {
+            throw invalid("PILOT_DISABLED", "该对象分析能力尚未启用");
+        }
+        paths.current(scope, model.version(), queries.accessFingerprint(scope));
+        return prepare(scope, request, revision);
     }
 
     public QueryResult run(Scope scope, Execute request) {
@@ -408,7 +443,8 @@ public class BusinessExplorer {
         var plan = planner.plan(model, scope, selection, ticket.value());
         var result = queries.execute(plan.query(), plan.view(), scope);
         paths.current(scope, ticket.version(), ticket.access());
-        if (!ticket.epochs().equals(epochs(model, selection))) {
+        if (ticket.revision() != planner.revision(scope.tenant())
+                || !ticket.epochs().equals(epochs(model, selection))) {
             throw OntologyPaths.changed();
         }
         planner.plan(semantics.current(scope), scope, selection, ticket.value());
@@ -439,7 +475,9 @@ public class BusinessExplorer {
                 "text",
                 result.rows().isEmpty()
                         ? "当前范围没有数据"
-                        : "已按确认的业务定义取数，共 " + result.rowCount() + " 行。");
+                        : result.truncated()
+                                ? "已按确认的业务定义取数，仅展示部分结果。"
+                                : "已按确认的业务定义取数，共 " + result.rowCount() + " 行。");
         payload.put("result", result);
         payload.put("source", "ontology");
         payload.put("understood", plan.descriptions());

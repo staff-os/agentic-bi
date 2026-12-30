@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 700" role="img" aria-labelledby="title desc">
+  <title id="title">从数据表到可信答案</title>
+  <desc id="desc">现有建模和普通问数流程，及建议新增的核对步骤。业务对象需要独立审批，普通问数可直接使用已发布数据集。</desc>
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif; fill:#292925 }
+      .title { font-weight:700; font-size:30px }
+      .name { font-size:19px; font-weight:600 }
+      .note { font-size:15px; fill:#575852 }
+      .line { stroke:#595c55; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round }
+    </style>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+      <path d="M2 1L9 5L2 9" class="line"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="700" fill="#fff"/>
+  <text x="38" y="53" class="title">从数据表到可信答案</text>
+  <path d="M40 67 Q163 63 302 67" stroke="#c9e3d3" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <text x="1081" y="50" class="note" text-anchor="end">智析 BI　 /　实线为现有流程，虚线为设计建议</text>
+  <g transform="translate(0 92)">
+    <rect x="33" y="0" width="1054" height="174" rx="16" fill="#f6f9f5" stroke="#c5d6c7"/>
+    <text x="58" y="38" class="name">01　建模与发布</text>
+    <text x="1060" y="37" text-anchor="end" class="note">管理员确认一行代表什么，哪些指标可以相加</text>
+    <g transform="translate(58 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">同步目录</text>
+      <text x="111" y="63" text-anchor="middle" class="note">表、字段、键、注释</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)"/>
+    </g>
+    <g transform="translate(318 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">生成数据集草稿</text>
+      <text x="111" y="63" text-anchor="middle" class="note">粒度、时间、关联、单位</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)"/>
+    </g>
+    <g transform="translate(578 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">审核并发布</text>
+      <text x="111" y="63" text-anchor="middle" class="note">校验关联与变更影响</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)"/>
+    </g>
+    <g transform="translate(838 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">业务对象与关系</text>
+      <text x="111" y="63" text-anchor="middle" class="note">独立建议、审批与验证</text>
+    </g>
+  </g>
+  <g transform="translate(0 288)">
+    <rect x="33" y="0" width="1054" height="174" rx="16" fill="#f5f8fb" stroke="#c5d3df"/>
+    <text x="58" y="38" class="name">02　普通问数</text>
+    <text x="1060" y="37" text-anchor="end" class="note">使用当前权限和已发布口径。缺少条件时先澄清</text>
+    <g transform="translate(58 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">会话分流</text>
+      <text x="111" y="63" text-anchor="middle" class="note">区分咨询、问数和归因</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)"/>
+    </g>
+    <g transform="translate(318 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">绑定业务含义</text>
+      <text x="111" y="63" text-anchor="middle" class="note">选表、指标、取值、条件</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)"/>
+    </g>
+    <g transform="translate(578 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">编译语义查询</text>
+      <text x="111" y="63" text-anchor="middle" class="note">核对口径、粒度和权限</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)"/>
+    </g>
+    <g transform="translate(838 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white"/>
+      <text x="111" y="36" text-anchor="middle" class="name">返回答案</text>
+      <text x="111" y="63" text-anchor="middle" class="note">结果、限制、血缘与回放</text>
+    </g>
+  </g>
+  <g transform="translate(0 484)">
+    <rect x="33" y="0" width="1054" height="174" rx="16" fill="#fdf9f2" stroke="#bba680" stroke-dasharray="7 5"/>
+    <text x="58" y="38" class="name">03　建议优先补强</text>
+    <text x="1060" y="37" text-anchor="end" class="note">先在隔离环境对照，再决定是否改变线上判断</text>
+    <g transform="translate(58 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white" stroke-dasharray="6 4"/>
+      <text x="111" y="36" text-anchor="middle" class="name">保存建模依据</text>
+      <text x="111" y="63" text-anchor="middle" class="note">复合键、时效、来源版本</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)" stroke-dasharray="4 3"/>
+    </g>
+    <g transform="translate(318 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white" stroke-dasharray="6 4"/>
+      <text x="111" y="36" text-anchor="middle" class="name">逐项核对要求</text>
+      <text x="111" y="63" text-anchor="middle" class="note">遗漏、冲突、越界、歧义</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)" stroke-dasharray="4 3"/>
+    </g>
+    <g transform="translate(578 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white" stroke-dasharray="6 4"/>
+      <text x="111" y="36" text-anchor="middle" class="name">核对实际结果</text>
+      <text x="111" y="63" text-anchor="middle" class="note">独立复算并检查整段追问</text>
+      <path d="M230 44 Q241 43 252 44" class="line" marker-end="url(#tip)" stroke-dasharray="4 3"/>
+    </g>
+    <g transform="translate(838 62)">
+      <path d="M11 0 Q112 -1 211 0 Q222 0 222 11 L222 76 Q222 87 210 87 Q105 88 11 87 Q0 87 0 76 L0 11 Q0 0 11 0Z" class="line" style="fill:white" stroke-dasharray="6 4"/>
+      <text x="111" y="36" text-anchor="middle" class="name">新业务首测</text>
+      <text x="111" y="63" text-anchor="middle" class="note">按领域、题型和风险分组</text>
+    </g>
+  </g>
+</svg>

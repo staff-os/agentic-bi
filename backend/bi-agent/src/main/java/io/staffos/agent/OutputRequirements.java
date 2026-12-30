@@ -8,6 +8,7 @@ import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.agent.nlq.TimeChoice;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.SemanticModel;
@@ -18,9 +19,12 @@ import org.jspecify.annotations.Nullable;
 
 /** 所有解析路径共享的执行前核对。明确要求的输出单位、排列方向不能在解析时消失。 */
 final class OutputRequirements {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
     private static final Pattern UNIT =
             Pattern.compile(
-                    "(?:多少|几)\\s*(千克|公斤|毫克|克|吨|毫升|升|公升|立方米|立方|平方米|平方公里|公里|千米|厘米|毫米|米|小时|分钟|秒钟?|天|千瓦时|度|美元|欧元|人民币)[呢吗啊呀]?[。?？!！]?$");
+                    LEXICON.expand(
+                            "(?:多少|几)\\s*({{output.unit}}|秒钟?|{{output.secondary}})[呢吗啊呀]?[。?？!！]?$"));
 
     private OutputRequirements() {}
 
@@ -76,6 +80,11 @@ final class OutputRequirements {
         var parsed = (ParseOutcome.Understood) outcome;
         var sorted = DatasetPicker.ordered(message, parsed);
         var q = sorted.query();
+        var time = q.time();
+        if (io.staffos.agent.nlq.TableIntent.explicitDay(message)
+                && (time == null || time.range() == null)) {
+            return clarify(message, "未核实指定日期，不能按默认时间范围查询。请确认日期字段和统计范围。");
+        }
         if (message.matches(".*(?:逐行|每(?:一)?(?:条|行|笔)).*(?:乘以|乘上|×).*(?:汇总|合计|求和|加总).*")
                 && q.metrics().stream()
                         .map(io.staffos.query.protocol.SemanticQuery.MetricRef::projection)
@@ -233,7 +242,7 @@ final class OutputRequirements {
         String amount = measured.group(2);
         String unit = amount.startsWith("件") ? "件" : "钱".equals(amount) ? "人民币" : canonical(amount);
         if (QueryRequirements.wouldDrop(core, "")
-                || core.matches(".*(?:和|与|且|但|只|未|不|[，,、0-9]).*")) {
+                || core.matches(LEXICON.expand(".*(?:{{output.modifier}}|[，,、0-9]).*"))) {
             return false;
         }
         return c.options().stream()
@@ -300,22 +309,10 @@ final class OutputRequirements {
                 || !q.orderBy().isEmpty()
                 || q.filters() != null
                 || parsed.followUp() != null
-                || !text.matches(".*(?:、|和|与|以及).*")) {
+                || !text.matches(".*(?:、|和|与|及|并列|同时).*")) {
             return parsed;
         }
-        var byPosition =
-                new java.util.TreeMap<Integer, io.staffos.query.protocol.SemanticQuery.MetricRef>();
-        for (var ref : q.metrics()) {
-            var m = model.metric(ref.metric()).orElse(null);
-            if (m == null || ref.projection() != null) {
-                return parsed;
-            }
-            int pos = text.indexOf(m.name());
-            if (pos < 0 || pos != text.lastIndexOf(m.name()) || byPosition.put(pos, ref) != null) {
-                return parsed;
-            }
-        }
-        var sorted = List.copyOf(byPosition.values());
+        var sorted = MetricSequence.order(text, q.metrics(), model);
         if (sorted.equals(q.metrics())) {
             return parsed;
         }

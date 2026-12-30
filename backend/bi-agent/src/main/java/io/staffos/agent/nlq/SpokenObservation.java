@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.semantic.model.Metric;
 import java.util.regex.Pattern;
@@ -7,6 +8,8 @@ import org.jspecify.annotations.Nullable;
 
 /** 核对原始记录的有效性。空白、有值、零值、非零对应四种不同的条件。 */
 record SpokenObservation(String field, Kind kind, String unit) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     enum Kind {
         EMPTY("为空"),
         PRESENT("非空（含零）"),
@@ -21,10 +24,10 @@ record SpokenObservation(String field, Kind kind, String unit) {
     }
 
     private static final String ABSENT =
-            "(?:为空|空白|没填(?:写)?|未填(?:写)?|空缺|缺失|没值|未记录|没登记|未登记|没有登记|没有填写?)";
+            LEXICON.expand("(?:为空|空白|没填(?:写)?|未填(?:写)?|{{observed.empty}}|没有填写?)");
     private static final String KNOWN =
             "(?:有值|非空|不为空|已填(?:写)?|有填写?|填了|已登记|已记录|有登记|有记录|(?:留下了|有)有效数值)";
-    private static final String ZERO = "(?:不为|不等于|为|等于|是|正好为)(?:零|0)";
+    private static final String ZERO = LEXICON.expand("(?:{{observed.operator}})(?:零|0)");
     private static final Pattern TEST =
             Pattern.compile(
                     "^(.{1,48}?)(" + ABSENT + "|" + KNOWN + "|" + ZERO + ")([^，,、的]{0,8})$");
@@ -37,7 +40,7 @@ record SpokenObservation(String field, Kind kind, String unit) {
             Pattern.compile("[，,](?:零|0|零值)(?:也|都)(?:要)?(?:算|计入|算上)$");
 
     static @Nullable SpokenObservation parse(String text, Metric count, SpokenRowLimits limits) {
-        String body = text.replaceFirst("^(?:统计|请统计|请问|查询|计算|查看|筛选)?的?", "");
+        String body = text.replaceFirst(LEXICON.expand("^(?:{{observed.request}})?的?"), "");
         var inclusive = INCLUDE_ZERO.matcher(body);
         boolean includeZero = inclusive.find();
         if (includeZero) {

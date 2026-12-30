@@ -8,6 +8,7 @@ import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -87,13 +88,14 @@ public final class Suggestions {
     /** A split dimension or a filtered value with a child level: 按省份拆开 / 华南各省份呢. */
     private static List<String> drills(QuestionFrame f, SemanticModel model, Scope scope) {
         List<String> out = new ArrayList<>();
+        Set<String> sources = metricDatasets(f, model);
         for (String d : f.dimensions()) {
-            children(d, model, scope).forEach(c -> out.add("按" + c.name() + "拆开"));
+            children(d, model, scope, sources).forEach(c -> out.add("按" + c.name() + "拆开"));
         }
         for (Map.Entry<String, List<String>> e : f.filters().entrySet()) {
             if (e.getValue().size() == 1) {
                 String value = e.getValue().get(0);
-                children(e.getKey(), model, scope)
+                children(e.getKey(), model, scope, sources)
                         .forEach(c -> out.add(value + "各" + c.name() + "呢"));
             }
         }
@@ -105,18 +107,43 @@ public final class Suggestions {
         if (!f.dimensions().isEmpty()) {
             return List.of();
         }
+        Set<String> sources = metricDatasets(f, model);
         return model.dimensions().stream()
                 .filter(d -> d.parent() == null)
                 .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
                 .filter(d -> !f.filters().containsKey(d.key()))
+                .filter(d -> presentOnAll(model, sources, d.key()))
                 .map(d -> "按" + d.name() + "拆开")
                 .toList();
     }
 
-    private static List<Dimension> children(String key, SemanticModel model, Scope scope) {
+    private static List<Dimension> children(
+            String key, SemanticModel model, Scope scope, Set<String> sources) {
         return model.dimensions().stream()
                 .filter(d -> key.equals(d.parent()))
                 .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                .filter(d -> presentOnAll(model, sources, d.key()))
                 .toList();
+    }
+
+    private static Set<String> metricDatasets(QuestionFrame f, SemanticModel model) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (String metric : f.metrics()) {
+            out.addAll(model.datasetsOf(metric));
+        }
+        return out;
+    }
+
+    private static boolean presentOnAll(
+            SemanticModel model, Set<String> sources, String dimension) {
+        if (sources.isEmpty()) {
+            return true;
+        }
+        for (String key : sources) {
+            if (model.dataset(key).flatMap(ds -> ds.fieldForDimension(dimension)).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 }

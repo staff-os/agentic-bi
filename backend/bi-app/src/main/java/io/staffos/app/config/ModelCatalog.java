@@ -414,6 +414,41 @@ public class ModelCatalog {
         }
     }
 
+    /** 每次分析固定一个租户的问数路由。中途路由或密钥变更就放弃本轮建议，禁止静默换供应商。 */
+    io.staffos.modeling.SemanticInference.Model modeling(Scope scope) {
+        var tenant = scope.tenant();
+        var initial = read(tenant);
+        var settings = initial.settings();
+        String id = options(settings).routing().query();
+        requireActive(settings, id);
+        if (RULES.equals(id)) {
+            throw new IllegalStateException("该租户未启用问数模型");
+        }
+        var target = target(tenant, settings, id);
+        LlmClient client =
+                ENV.equals(id)
+                        ? new CompatibleLlmClient(
+                                deployment.baseUrl(),
+                                deployment.model(),
+                                deployment.apiKey(),
+                                deployment.timeoutSeconds(),
+                                fastQwen)
+                        : measured(tenant, find(settings, id));
+        return (actor, system, user) -> {
+            if (!actor.equals(scope) || read(tenant).revision() != initial.revision()) {
+                throw new IllegalStateException("建模期间身份或模型已变更");
+            }
+            return observe(
+                    target,
+                    ModelMeter.Purpose.MODELING,
+                    false,
+                    () ->
+                            io.staffos.agent.nlq.ModelCallTrace.measure(
+                                    () -> client.complete(system, user)),
+                    ignored -> false);
+        };
+    }
+
     LlmClient measured(String tenant, Entry model) {
         return (system, user) -> {
             long start = System.nanoTime();

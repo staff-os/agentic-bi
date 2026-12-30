@@ -5,6 +5,7 @@ import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.Turn;
@@ -14,6 +15,7 @@ import io.staffos.agent.route.IntentPolicy;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -30,10 +32,32 @@ record Dialogue(
         QuestionParser parser,
         IntentRouter router,
         SessionEventStore events,
-        io.staffos.query.QueryService queries) {
-    record Result(Intent intent, String text, @Nullable QuestionFrame previous, boolean lost) {
+        io.staffos.query.QueryService queries,
+        LanguageRouting languages) {
+    private static final Vocabulary LEXICON = Vocabulary.of("dialogue");
+
+    Dialogue(
+            SemanticRepository semantics,
+            QuestionParser parser,
+            IntentRouter router,
+            SessionEventStore events,
+            io.staffos.query.QueryService queries) {
+        this(semantics, parser, router, events, queries, new LanguageRouting());
+    }
+
+    record Result(
+            Intent intent,
+            String text,
+            @Nullable QuestionFrame previous,
+            boolean lost,
+            @Nullable EditHistory history,
+            @Nullable ParseOutcome reading) {
         Result(Intent intent, String text, @Nullable QuestionFrame previous) {
-            this(intent, text, previous, false);
+            this(intent, text, previous, false, null, null);
+        }
+
+        Result(Intent intent, String text, @Nullable QuestionFrame previous, boolean lost) {
+            this(intent, text, previous, lost, null, null);
         }
     }
 
@@ -43,17 +67,23 @@ record Dialogue(
      * @param lost 之前只有追问、没有任何结果
      */
     private record Context(
-            @Nullable QuestionFrame previous, String metric, String dataset, boolean lost) {}
+            @Nullable QuestionFrame previous,
+            String metric,
+            String dataset,
+            boolean lost,
+            @Nullable EditHistory history) {}
 
     private static final Pattern ASKS_ABOUT =
-            Pattern.compile("(?!.*(?:你|我|咱|觉得|怎么|什么|如何|干嘛))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*");
+            Pattern.compile(
+                    LEXICON.expand(
+                            "(?!.*(?:{{chat.pronoun}}))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*"));
 
     /** 「不分工作日」「只看休息日」只改日期范围，没有别的取数字眼。 */
     private static final Pattern KIND_OF_DAY = Pattern.compile("工作日|休息日|节假日|法定假日");
 
     private Context context(String sessionId, Scope scope, Ask how) {
         if (how.fresh()) {
-            return new Context(null, "", "", false);
+            return new Context(null, "", "", false, null);
         }
         var all = events.after(sessionId, 0);
         var history = EditHistory.before(all, all.isEmpty() ? 0 : all.getLast().seq());
@@ -70,14 +100,14 @@ record Dialogue(
             if (EventType.ANSWER.equals(event.type())) {
                 var last = history.last();
                 if (last == null || !canContinue(history, all.getLast(), scope)) {
-                    return new Context(null, metric, dataset, history.pending() != null);
+                    return new Context(null, metric, dataset, history.pending() != null, null);
                 }
                 if (!history.reusable(
                         queries, scope, history.pending() == null ? List.of() : how.datasets())) {
-                    return new Context(null, metric, dataset, true);
+                    return new Context(null, metric, dataset, true, null);
                 }
                 var frame = EditHistory.context(last, queries);
-                return new Context(frame, metric, dataset, false);
+                return new Context(frame, metric, dataset, false, history);
             }
             asked |= EventType.CLARIFICATION.equals(event.type());
             if (!focused
@@ -94,7 +124,33 @@ record Dialogue(
                 break;
             }
         }
-        return new Context(null, metric, dataset, asked);
+        return new Context(null, metric, dataset, asked, null);
+    }
+
+    /** 上一轮未得出结果且本轮措辞像追问时直接要求补全条件，返回 true 表示已发出澄清。 */
+    boolean rejectLostFollowUp(String sessionId, String message, Turn turn, Scope scope) {
+        if (!turn.lost()
+                || !io.staffos.agent.nlq.RuleBasedQuestionParser.incomplete(
+                        message, io.staffos.agent.nlq.Day.of(queries, scope))) {
+            return false;
+        }
+        clarify(
+                sessionId,
+                message,
+                new ParseOutcome.Clarify(
+                        "上一个问题还没有查出结果，不能沿用它的条件。请把时间、筛选条件和指标说完整。", "replace", message, List.of()));
+        return true;
+    }
+
+    /** 校验追问能否沿用上一轮结果；已加载且复用通过的历史直接返回源事件序号，否则返回 -1。 */
+    long followUpParent(SessionEvent user, Scope scope, @Nullable EditHistory loadedHistory) {
+        if (loadedHistory != null && loadedHistory.source() > 0) {
+            return loadedHistory.source();
+        }
+        var history = EditHistory.before(events, user);
+        return canContinue(history, user, scope) && history.reusable(queries, scope, List.of())
+                ? history.source()
+                : -1;
     }
 
     /** 只有本次确实在回答最近的追问时才沿用起点。历史点选和失败的编辑不能解锁上文。 */
@@ -152,7 +208,7 @@ record Dialogue(
         if (intent == Intent.ANALYSIS
                 && !IntentRouter.dataCue(text)
                 && new SemanticSearch().mentions(model, text, scope).isEmpty()
-                && !text.matches(".*(销售|交易|库存|订单|转化|价格|收入|经营|业绩|退款|成本|销量|数据|指标|归因|异常).*")) {
+                && !text.matches(LEXICON.expand(".*({{chat.business}}).*"))) {
             return Intent.UNKNOWN;
         }
         if (intent != Intent.QUERY || IntentRouter.dataCue(text)) {
@@ -180,7 +236,7 @@ record Dialogue(
         } catch (RuntimeException ignored) {
             // 模型不可用或返回非约定标签时，继续使用本地引导，禁止自动执行模型给出的指令。
         }
-        if (text.matches(".*(了解|业务|关注|关心|想知道|研究|从哪|销售|经营).*")) {
+        if (text.matches(LEXICON.expand(".*({{chat.interest}}).*"))) {
             return Intent.DISCOVERY;
         }
         return Intent.UNKNOWN;
@@ -220,7 +276,8 @@ record Dialogue(
             boolean preview,
             AgentService.GoalResponder goals,
             Answers answers,
-            @Nullable IntentPilot pilot) {
+            @Nullable IntentPilot pilot,
+            QuestionCheck checks) {
         String sid = user.sessionId();
         boolean file =
                 how.datasets().size() == 1
@@ -231,6 +288,12 @@ record Dialogue(
                                 .orElse(false);
         if (file) {
             return handle(sid, text, scope, how);
+        }
+        if (!preview && how.choice() == null) {
+            var interpreted = languageQuery(sid, text, scope, how);
+            if (interpreted != null) {
+                return interpreted;
+            }
         }
         boolean eligible = pilot != null && pilot.enabled(scope.tenant());
         if (eligible) {
@@ -247,7 +310,7 @@ record Dialogue(
             return null;
         }
         if (!preview
-                && new ProjectionTurn(events, queries, semantics, answers)
+                && new ProjectionTurn(events, queries, semantics, answers, checks)
                         .handle(user, text, scope, how)) {
             return null;
         }
@@ -256,6 +319,11 @@ record Dialogue(
             pilot.shadow(text, result.intent());
         }
         return result;
+    }
+
+    private boolean languageIntent(String text) {
+        var intent = router.route(text);
+        return intent == Intent.QUERY || intent == Intent.UNKNOWN;
     }
 
     private boolean verified(String text, Scope scope) {
@@ -314,7 +382,7 @@ record Dialogue(
         var previous = context.previous();
         String focus = context.metric();
         if (intent == Intent.QUERY && focus.isBlank()) {
-            return new Result(intent, text, previous, context.lost());
+            return new Result(intent, text, previous, context.lost(), context.history(), null);
         }
         var limited = DatasetLimits.limitTo(model, how.datasets());
         if (intent != Intent.QUERY) {
@@ -431,5 +499,75 @@ record Dialogue(
                         "details",
                         e.details()));
         events.append(sessionId, EventType.TURN_DONE, Map.of("error", true));
+    }
+
+    private @Nullable Result languageQuery(String sid, String text, Scope scope, Ask how) {
+        if (languages.eligible(text, scope)
+                && languageIntent(text)
+                && !verified(text, scope)
+                && router.mixed(text).isEmpty()) {
+            var model = semantics.current(scope);
+            var ctx = context(sid, scope, how);
+            var turn = new Turn(ctx.previous(), null, ctx.lost());
+            var reading =
+                    languages.parse(
+                            text,
+                            DatasetLimits.limitTo(model, how.datasets()),
+                            scope,
+                            turn,
+                            queries);
+            if (reading != null) {
+                events.routedVersion(model.version());
+                events.append(sid, EventType.INTENT, Map.of("intent", Intent.QUERY.name()));
+                return new Result(
+                        Intent.QUERY, text, ctx.previous(), ctx.lost(), ctx.history(), reading);
+            }
+        }
+        return null;
+    }
+
+    boolean rejectOutside(
+            String sessionId,
+            String message,
+            ParseOutcome.Understood local,
+            SemanticModel model,
+            List<String> datasets) {
+        var outside = DatasetLimits.outsideMetrics(local, model, datasets);
+        if (outside.isEmpty()) {
+            return false;
+        }
+        events.append(sessionId, EventType.OUT_OF_SCOPE, DatasetLimits.refusal(message, outside));
+        events.append(sessionId, EventType.TURN_DONE, Map.of());
+        return true;
+    }
+
+    void proposed(
+            String sessionId,
+            io.staffos.skill.Skill skill,
+            io.staffos.agent.plan.TaskGraph graph,
+            @Nullable QuestionFrame frame,
+            boolean manual,
+            boolean controlled,
+            @Nullable String engine) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("planId", graph.id());
+        if (engine != null) {
+            payload.put("engine", engine);
+        }
+        if (controlled) {
+            payload.put("adjustable", true);
+        }
+        payload.put("skill", skill.name());
+        payload.put("description", skill.description());
+        payload.put("nodes", graph.nodes());
+        payload.put("requiresConfirmation", manual);
+        payload.put("understood", frame == null ? List.of() : frame.understood());
+        events.append(sessionId, EventType.PLAN_PROPOSED, payload);
+        if (manual) {
+            events.append(
+                    sessionId,
+                    EventType.TURN_DONE,
+                    Map.of("awaiting", "plan", "planId", graph.id()));
+        }
     }
 }

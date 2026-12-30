@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import io.staffos.agent.nlq.SpokenField;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums;
@@ -14,12 +15,14 @@ import org.jspecify.annotations.Nullable;
 
 /** 对原字段判空条件做受控修改，不能把“有填”解释成“非零”。 */
 record PresenceEdit(String action, String field, String state, @Nullable String prior) {
-    private static final String MISSING = "为空|空值|空白|未填写|没有填写|没填|未填|缺失|没登记|未登记";
-    private static final String PRESENT = "非空|有值|有填|填了|已填|已填写|已登记|有记录";
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
+    private static final String MISSING = LEXICON.alternatives("presence.empty");
+    private static final String PRESENT = LEXICON.alternatives("presence.filled");
     private static final String STATES = "(?:" + MISSING + "|" + PRESENT + ")";
     private static final Pattern SELECT =
             Pattern.compile(
-                    "^(改为|改成看|改成|换为|换成|改看|改用|只看|仅看|只保留|只统计|只计算|仅统计|限定|筛选|新增条件|再限定)(.{0,36}?)("
+                    LEXICON.expand("^({{presence.replace}})(.{0,36}?)(")
                             + STATES
                             + "|为零|不为零)(?:的)?(?:记录|部分|条件|筛选|数据)?$");
     private static final Pattern REMOVE =
@@ -129,7 +132,7 @@ record PresenceEdit(String action, String field, String state, @Nullable String 
         if (action.equals("取消")) {
             return requested == missing && clauses.remove(old);
         }
-        if (!field().isEmpty() && !action.matches("改为|改成|换为|换成|改看|改用|改成看")) {
+        if (!field().isEmpty() && !action.matches(LEXICON.alternatives("presence.change"))) {
             return false;
         }
         clauses.set(clauses.indexOf(old), FilterNode.leaf(old.field(), "is_null", requested));

@@ -7,9 +7,10 @@ import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
-import io.staffos.agent.nlq.Day;
 import io.staffos.agent.nlq.EntityLookup;
+import io.staffos.agent.nlq.MultilingualQueries;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
@@ -39,7 +40,6 @@ import io.staffos.skill.Skill;
 import io.staffos.skill.SkillRegistry;
 import io.staffos.skill.SkillTier;
 import java.time.Clock;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -106,6 +106,19 @@ public final class AgentService {
 
     private volatile GoalResponder goals = (session, text, who, keys, store) -> false;
     private volatile @Nullable IntentPilot pilot;
+    private volatile QuestionCheck checks = QuestionCheck.SHADOW;
+
+    public void multilingual(java.util.function.Function<String, MultilingualQueries.Mode> mode) {
+        dialogue.languages().configure(mode);
+    }
+
+    public void languageObserver(java.util.function.BiConsumer<String, String> observer) {
+        dialogue.languages().observe(observer);
+    }
+
+    public void queryChecks(QuestionCheck.Mode mode, Consumer<QuestionCheck.Result> observer) {
+        checks = new QuestionCheck(mode, observer);
+    }
 
     public void useIntentPilot(IntentPilot intentPilot) {
         this.pilot = intentPilot;
@@ -184,15 +197,7 @@ public final class AgentService {
 
     /** The session if the caller owns it. */
     public Session session(String id, Scope scope) {
-        Session s =
-                sessions.find(id)
-                        .orElseThrow(
-                                () -> new BiException(ErrorCode.NOT_FOUND, "No session " + id));
-        if (!s.owner().equals(scope.userId()) || !s.tenant().equals(scope.tenant())) {
-            throw new BiException(
-                    ErrorCode.PERMISSION_DENIED, "Session " + id + " belongs to another user");
-        }
-        return s;
+        return sessions.owned(id, scope);
     }
 
     public List<Session> sessions(Scope scope) {
@@ -202,19 +207,7 @@ public final class AgentService {
     /** Renames or pins one of the caller's sessions. */
     public Session updateSession(
             String id, Scope scope, @Nullable String title, @Nullable Boolean pinned) {
-        Session s = session(id, scope);
-        if (title != null) {
-            String t = title.strip();
-            if (t.isEmpty()) {
-                throw new BiException(ErrorCode.INVALID_QUERY, "会话标题不能为空");
-            }
-            s = s.withTitle(t);
-        }
-        if (pinned != null) {
-            s = s.withPinned(pinned);
-        }
-        sessions.update(s);
-        return s;
+        return sessions.edit(id, scope, title, pinned);
     }
 
     /** Deletes one of the caller's sessions with its events. */
@@ -275,18 +268,35 @@ public final class AgentService {
             }
             String text = replay.text();
             choice = replay.choice();
-            var result = dialogue.dispatch(user, text, scope, how, preview, goals, answers, pilot);
+            var result =
+                    dialogue.dispatch(
+                            user, text, scope, how, preview, goals, answers, pilot, checks);
             if (result == null) {
                 return;
             }
-            if (result.intent() == Intent.QUERY) {
+            if (result.reading() != null) {
+                var model = semantics.current(scope);
+                var turn = new Turn(result.previous(), null, result.lost());
+                var limited = DatasetLimits.limitTo(model, how.datasets());
+                respond(
+                        user,
+                        text,
+                        scope,
+                        turn,
+                        result.reading(),
+                        null,
+                        model,
+                        limited,
+                        result.history());
+            } else if (result.intent() == Intent.QUERY) {
                 answer(
                         user,
                         result.text(),
                         scope,
                         new Turn(result.previous(), choice, choice == null && result.lost()),
                         how.datasets(),
-                        how.modelId());
+                        how.modelId(),
+                        result.history());
             } else if (result.intent() == Intent.REPORT || result.intent() == Intent.ANALYSIS) {
                 propose(
                         sessionId,
@@ -320,17 +330,10 @@ public final class AgentService {
             Scope scope,
             Turn turn,
             List<String> datasets,
-            String modelId) {
+            String modelId,
+            @Nullable EditHistory loadedHistory) {
         String sessionId = user.sessionId();
-        if (turn.lost() && RuleBasedQuestionParser.incomplete(message, Day.of(queries, scope))) {
-            dialogue.clarify(
-                    sessionId,
-                    message,
-                    new ParseOutcome.Clarify(
-                            "上一个问题还没有查出结果，不能沿用它的条件。请把时间、筛选条件和指标说完整。",
-                            "replace",
-                            message,
-                            List.of()));
+        if (dialogue.rejectLostFollowUp(sessionId, message, turn, scope)) {
             return;
         }
         Turn.Choice choice = turn.choice();
@@ -350,9 +353,9 @@ public final class AgentService {
                     choices == null ? null : choices.chosen(message, choice.value(), model, scope);
             ParseOutcome fits = picked == null ? null : picked.outcome();
             if (fits == null) {
-                answer(user, message, scope, Turn.NEW, List.of(choice.value()), modelId);
+                answer(user, message, scope, Turn.NEW, List.of(choice.value()), modelId, null);
             } else {
-                respond(user, message, scope, turn, fits, picked, model, model);
+                respond(user, message, scope, turn, fits, picked, model, model, loadedHistory);
             }
             return;
         }
@@ -362,11 +365,7 @@ public final class AgentService {
                         ? null
                         : DatasetLimits.locally(rules, message, model, scope, turn);
         if (local != null) {
-            List<String> outside = DatasetLimits.outsideMetrics(local, model, datasets);
-            if (!outside.isEmpty()) {
-                events.append(
-                        sessionId, EventType.OUT_OF_SCOPE, DatasetLimits.refusal(message, outside));
-                events.append(sessionId, EventType.TURN_DONE, Map.of());
+            if (dialogue.rejectOutside(sessionId, message, local, model, datasets)) {
                 return;
             }
             // 限定后的模型不含这个维度，继续解析会把它当作没说过。
@@ -375,7 +374,16 @@ public final class AgentService {
                             message, model, limited, scope, turn, datasets, local)) {
                 var rebound = picker.localList(message, local, limited, scope, turn);
                 if (rebound != null) {
-                    respond(user, message, scope, turn, rebound, null, model, limited);
+                    respond(
+                            user,
+                            message,
+                            scope,
+                            turn,
+                            rebound,
+                            null,
+                            model,
+                            limited,
+                            loadedHistory);
                     return;
                 }
                 offerAlternatives(sessionId, message, local, model, limited, scope);
@@ -395,7 +403,7 @@ public final class AgentService {
         ParseOutcome settled = picked == null ? null : picked.outcome();
         var decision = settled == null ? outcome : settled;
         DatasetPicker.requireAccess(decision, message, limited, scope, turn, datasets);
-        respond(user, message, scope, turn, decision, picked, model, limited);
+        respond(user, message, scope, turn, decision, picked, model, limited, loadedHistory);
     }
 
     /** 反问，或取数并回答。 */
@@ -407,7 +415,8 @@ public final class AgentService {
             ParseOutcome outcome,
             DatasetChoices.@Nullable Reply picked,
             SemanticModel model,
-            SemanticModel limited) {
+            SemanticModel limited,
+            @Nullable EditHistory loadedHistory) {
         String sessionId = user.sessionId();
         outcome = picker.checked(message, outcome, limited, scope, turn, picked == null);
         if (outcome instanceof ParseOutcome.Clarify c) {
@@ -429,20 +438,22 @@ public final class AgentService {
         var requested = (ParseOutcome.Understood) outcome;
         var u = OutputRequirements.metricOrder(message, requested, limited);
         long parent = 0;
-        if (turn.previous() != null && u.followUp() != null) {
-            var history = EditHistory.before(events, user);
-            if (!dialogue.canContinue(history, user, scope)
-                    || !history.reusable(queries, scope, List.of())) {
-                dialogue.clarify(
-                        sessionId,
-                        message,
-                        new ParseOutcome.Clarify(
-                                "之前的口径或权限已变化，请重新说明指标、日期和条件。", "replace", message, List.of()));
-                return;
-            }
-            parent = history.source();
+        if (turn.previous() != null
+                && u.followUp() != null
+                && (parent = dialogue.followUpParent(user, scope, loadedHistory)) < 0) {
+            dialogue.clarify(
+                    sessionId,
+                    message,
+                    new ParseOutcome.Clarify(
+                            "之前的口径或权限已变化，请重新说明指标、日期和条件。", "replace", message, List.of()));
+            return;
         }
         if (!EditHistory.current(events, user)) {
+            return;
+        }
+        var issue = checks.verifyTurn(queries, message, limited, scope, turn, u);
+        if (issue != null) {
+            dialogue.clarify(sessionId, message, issue);
             return;
         }
         QueryService.Answer r;
@@ -547,6 +558,11 @@ public final class AgentService {
         ParseOutcome outcome =
                 parser.parse(message, model, scope, new Turn(null, choice), modelId, true);
         if (outcome instanceof ParseOutcome.Understood u) {
+            var issue = checks.verify(queries, message, model, scope, null, u.query());
+            if (issue != null) {
+                dialogue.clarify(sessionId, message, issue);
+                return;
+            }
             frame = u.frame();
             if (intent == Intent.ANALYSIS) {
                 RuleBasedQuestionParser.checkPlan(frame);
@@ -587,7 +603,13 @@ public final class AgentService {
         boolean controlled = !manual && skill.name().equals("anomaly-attribution");
         if (controlled) {
             var resolved = java.util.Objects.requireNonNull(frame);
-            var analysis = new Analysis(sessionId, message, resolved, datasets, dimensions(graph));
+            var analysis =
+                    new Analysis(
+                            sessionId,
+                            message,
+                            resolved,
+                            datasets,
+                            ReportPlanning.dimensions(graph));
             sessions.startAnalysis(graph.id(), analysis);
         }
         publishPlan(
@@ -600,13 +622,6 @@ public final class AgentService {
                 manual,
                 controlled,
                 outcome instanceof ParseOutcome.Understood u ? u.engine() : null);
-    }
-
-    private static List<String> dimensions(TaskGraph graph) {
-        return graph.nodes().stream()
-                .filter(n -> n.tool().equals("dimension_drilldown"))
-                .map(n -> (String) n.params().get("dimension"))
-                .toList();
     }
 
     private void publishPlan(
@@ -639,26 +654,8 @@ public final class AgentService {
         } else {
             plans.put(graph.id(), st);
         }
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("planId", graph.id());
-        if (engine != null) {
-            payload.put("engine", engine);
-        }
-        if (controlled) {
-            payload.put("adjustable", true);
-        }
-        payload.put("skill", skill.name());
-        payload.put("description", skill.description());
-        payload.put("nodes", graph.nodes());
-        payload.put("requiresConfirmation", manual);
-        payload.put("understood", frame == null ? List.of() : frame.understood());
-        events.append(sessionId, EventType.PLAN_PROPOSED, payload);
-        if (manual) {
-            events.append(
-                    sessionId,
-                    EventType.TURN_DONE,
-                    Map.of("awaiting", "plan", "planId", graph.id()));
-        } else {
+        dialogue.proposed(sessionId, skill, graph, frame, manual, controlled, engine);
+        if (!manual) {
             runner.run(st, controlled);
         }
     }

@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.DimensionRef;
@@ -16,16 +17,15 @@ import org.jspecify.annotations.Nullable;
 
 /** 以已授权目录为词表。只在整句的目标、范围和输出要求都能表达时才给出计划。 */
 record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates dates) {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern CLEAN =
-            Pattern.compile("^(?:请问|请|帮我|查询|统计|计算|求|看看|看一下|查看|的|[，,]){1,4}");
+            Pattern.compile(LEXICON.expand("^(?:{{query.prefix}}|[，,]){1,4}"));
     private static final Pattern SUM =
-            Pattern.compile(
-                    "(?:合计|总和|共计|一共|一起|总计|加起来|合起来|合并算|合并统计|累计|一共是|总共|总额|总计是|共)(?:有|是)?(?:多少|几)?$");
-    private static final Pattern END = Pattern.compile("(?:一下|是多少|有多少|多少|几|多少呢|是多少呢|多少了|共计多少)$");
-    private static final Pattern START =
-            Pattern.compile("^(?:合计|总和|一共|共计|总计|累计|总共|共|合并统计|合起来|汇总|的|总共用|共用|用了?)");
-    private static final Pattern PLAIN =
-            Pattern.compile("^(?:在|只看|只算|仅看|仅算|只统计|只合计|限定|只考虑|仅统计|其中|把|将|来自|属于)");
+            Pattern.compile(LEXICON.expand("(?:{{query.total}})(?:有|是)?(?:多少|几)?$"));
+    private static final Pattern END = Pattern.compile(LEXICON.expand("(?:{{query.suffix}})$"));
+    private static final Pattern START = Pattern.compile(LEXICON.expand("^(?:{{query.sum}}|用了?)"));
+    private static final Pattern PLAIN = Pattern.compile(LEXICON.expand("^(?:{{query.filter}})"));
     private static final String NUM = "(?:[1-9][0-9]?|[一二两三四五六七八九十])";
     private static final String LINK = "(?:以及|或者|和|与|、|跟|或|及)";
     private static final Pattern MEMBERS =
@@ -34,7 +34,7 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
                             + NUM
                             + ")"
                             + SpokenMembers.CLASSIFIER
-                            + "(?:合并|合计|合并统计|加起来|合在一起|合起来|共计)?$");
+                            + LEXICON.expand("(?:{{catalog.merge}})?$"));
 
     ParseOutcome.@Nullable Understood read(String raw) {
         String body = CLEAN.matcher(raw.replaceFirst("[。？?！!]$", "")).replaceFirst("");
@@ -46,6 +46,14 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
         if (body.isEmpty()) {
             return null;
         }
+        var filteredTotal = new RecordPredicate(this).total(body);
+        if (filteredTotal != null) {
+            return filteredTotal;
+        }
+        var scoped = new ScopedReport(this).read(body);
+        if (scoped != null) {
+            return scoped;
+        }
         var reportList = new ListedMeasures(this).read(body);
         if (reportList != null) {
             return reportList;
@@ -54,8 +62,9 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
         if (paired != null) {
             return paired;
         }
-        if (source.count() != null) {
-            var row = new RecordPredicate(this).read(body, source.count());
+        var counter = source.count();
+        if (counter != null) {
+            var row = new RecordPredicate(this).read(body, counter);
             if (row != null) {
                 return row;
             }
@@ -75,7 +84,7 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
         var total = measure(body);
         if (total != null
                 && additive(total)
-                && (body.matches(".*(?:多少|合计|总和|总计|汇总|共计).*")
+                && (body.matches(LEXICON.expand(".*(?:{{catalog.total}}).*"))
                         || !raw.equals(body) && body.equals(total.name()))) {
             return answer(total, null, List.of(), null, null, null);
         }
@@ -105,7 +114,8 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
             var main = SUM.matcher(end).replaceFirst("");
             String term = START.matcher(main).replaceFirst("");
             if ((!main.equals(end)
-                            || !main.equals(term) && main.matches("^(?:合计|总和|共计|总计|累计|汇总).*"))
+                            || !main.equals(term)
+                                    && main.matches(LEXICON.expand("^(?:{{catalog.sum}}).*")))
                     && !additive(m)) {
                 continue;
             }
@@ -131,7 +141,7 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
     ParseOutcome.@Nullable Understood filtered(String body) {
         if (body.length() < 4
                 || body.contains("占")
-                || body.matches(".*(?:排名|最低|最高|平均值|逐行|按每|去重|区间|扣除|加权).*")) {
+                || body.matches(LEXICON.expand(".*(?:{{query.rank}}).*"))) {
             return null;
         }
         var result = new ArrayList<Choice>();
@@ -153,7 +163,7 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
                     continue;
                 }
                 var phrase = PLAIN.matcher(text).replaceFirst("");
-                if (phrase.isBlank() || phrase.matches("(?:各|每|总|按|所有|全部|合计|总计|共计|总共|一共)")) {
+                if (phrase.isBlank() || phrase.matches(LEXICON.expand("(?:{{query.scope}})"))) {
                     continue;
                 }
                 result.add(new Choice(m, phrase));
@@ -183,6 +193,12 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
         String phrase = PLAIN.matcher(text).replaceFirst("").replaceFirst("的$", "");
         if (phrase.isBlank()) {
             return null;
+        }
+        if (phrase.matches(LEXICON.expand(".*(?:{{catalog.negative}}).*"))) {
+            var filter = NamedConditions.read(phrase, source.dimensions());
+            if (filter != null) {
+                return NamedConditions.verified(filter, source) ? filter : null;
+            }
         }
         var explicit = Pattern.compile("^(.{1,22}?)(?:等于|是|为|=)(.{1,36})$").matcher(phrase);
         if (explicit.matches()) {
@@ -291,7 +307,7 @@ record CatalogRequest(SpokenCalculations source, SpokenValues values, Dates date
         return new ParseOutcome.Understood(query, QuestionFrame.fromQuery(query, hints), "rule");
     }
 
-    private String describe(FilterNode test) {
+    String describe(FilterNode test) {
         if (!test.isLeaf()) {
             var parts = test.and() != null ? test.and() : test.or();
             return "（"

@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.TimeSpec;
@@ -12,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 
 /** 按句法把动作、记录对象和集合组合起来。没有归属的限定不能删除。 */
 record SpokenClauses(SpokenCalculations source) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final Pattern PAIRS =
             Pattern.compile(
                     "^([^，,]{1,30}的[^，,]{1,24})[，,]?(?:以及|或者|和|与|或)([^，,]{1,30}的[^，,]{1,24}?)(?:[，,](?:合在一起|合并后|加起来|一起|合起来)?|(?:合起来|合在一起|合并后|加起来)[，,]?|(?:这)?(?:两|二|2)(?:项|组|种组合|个组合)(?:的|合计|总计)?)(.+)$");
@@ -23,12 +26,11 @@ record SpokenClauses(SpokenCalculations source) {
     private static final Pattern AMOUNT = Pattern.compile("^(.{2,12}?)了?多少(.{2,16})$");
 
     static boolean supports(String text) {
-        if (text.matches(
-                ".*(?:全量|总和|空缺|填了|已填|为零|等于零|是零|不为零|正好为|没值|未记录|已记录|没有登记|没有填写|未登记|没登记|合起来|之比|乘上|×|减总|减掉|加权).*")) {
+        if (text.matches(LEXICON.expand(".*(?:{{clause.value}}|×|减总|减掉|加权).*"))) {
             return true;
         }
         return text.matches(
-                ".*(?:平均|均值|占|除以|率|几成|比重|加上|减去|乘以|平摊|均摊|每.+中|计算|比|低于|高于|超过|少于|多于|换算|折合|对应|扣减|等于|为空|空白|没填|未填|有值|非空|有效数值|缺失|或|以外|之外|多少|几|合计|合在一起|差额|前者|后者|加起来).*");
+                LEXICON.expand(".*(?:{{clause.operation}}|每.+中|{{clause.connector}}).*"));
     }
 
     static boolean paired(String text) {
@@ -37,7 +39,7 @@ record SpokenClauses(SpokenCalculations source) {
         }
         var pair = PAIRS.matcher(text.replaceFirst("^[^，,]{1,24}[，,](?!和|与|或|以及)", ""));
         return (PAIRS.matcher(text).matches() || pair.matches())
-                && text.matches(".*(?:合在一起|合起来|合并后|加起来|一起|合计|总和|合并算|总计|多少|几).*");
+                && text.matches(LEXICON.expand(".*(?:{{clause.combine}}).*"));
     }
 
     private record Term(Dimension dimension, String value) {
@@ -62,7 +64,7 @@ record SpokenClauses(SpokenCalculations source) {
 
     ParseOutcome.@Nullable Understood read(String text, Dates dates) {
         String body = text.replaceFirst("^" + Pattern.quote(source.ds().name()) + "[的，,]?", "");
-        var pairs = PAIRS.matcher(body.replaceFirst("^(?:只看|仅看|只算|只合计|仅统计|只统计)", ""));
+        var pairs = PAIRS.matcher(body.replaceFirst(LEXICON.expand("^(?:{{clause.select}})"), ""));
         if (pairs.matches()) {
             var metric = total(pairs.group(3));
             if (metric == null) {
@@ -157,7 +159,7 @@ record SpokenClauses(SpokenCalculations source) {
     private @Nullable Metric total(String text) {
         String term =
                 text.replaceFirst("^(?:一共|总共|共计|合计|共)", "")
-                        .replaceFirst("(?:合计|总和|总计|合并算|合并统计|合起来|加起来)$", "");
+                        .replaceFirst(LEXICON.expand("(?:{{clause.sum}})$"), "");
         var order = REORDER.matcher(term);
         var action = AMOUNT.matcher(term);
         var found = new ArrayList<Metric>();

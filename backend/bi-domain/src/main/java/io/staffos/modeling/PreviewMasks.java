@@ -40,7 +40,7 @@ public final class PreviewMasks {
             int level = published.getOrDefault(name, 0);
             // Level 0 is also what publishing records for columns the dataset left out.
             if (type == DataSourceType.FILE || level == 0 && !modeled.contains(name)) {
-                level = Math.max(level, inferred(type, c, name));
+                level = Math.max(level, inferred(type, c, c.name()));
             }
             if (level > clearance) {
                 masked.add(name);

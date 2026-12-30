@@ -69,7 +69,7 @@ public class VectorIndex {
                                                 + client.dimensions()
                                                 + "|"
                                                 + client.revision()
-                                        : "local-v1"));
+                                        : "local-v2"));
         if (cache.size() >= 16 && !cache.containsKey(ns)) {
             cache.clear();
         }
@@ -142,7 +142,7 @@ public class VectorIndex {
             var encoded =
                     client != null
                             ? client.embed(texts)
-                            : texts.stream().map(local::encode).toList();
+                            : batch.stream().map(local::document).toList();
             for (int i = 0; i < batch.size(); i++) {
                 vectors.put(batch.get(i).key(), encoded.get(i));
             }

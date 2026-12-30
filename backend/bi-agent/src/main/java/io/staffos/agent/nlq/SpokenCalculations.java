@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.MetricRef;
@@ -26,6 +27,8 @@ record SpokenCalculations(
         List<Metric> metrics,
         List<Dimension> dimensions,
         @Nullable Metric count) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     record Selection(Dimension dimension, String value) {}
 
     record Plan(
@@ -40,11 +43,9 @@ record SpokenCalculations(
         if (pricing != null) {
             return pricing;
         }
-        if (text.matches(".*(?:前者|后者|扣减|差额|总.+(?:加上|减去|减总|减掉)).*")) {
-            var expression = new SpokenArithmetic(this).declared(text, dates);
-            if (expression != null) {
-                return expression;
-            }
+        var expression = new SpokenArithmetic(this).declared(text, dates);
+        if (expression != null) {
+            return expression;
         }
         var compound = new SpokenClauses(this).read(text, dates);
         if (compound != null || SpokenClauses.paired(text)) {
@@ -88,7 +89,7 @@ record SpokenCalculations(
     }
 
     private ParseOutcome.@Nullable Understood aggregate(String text, Dates dates) {
-        if (!text.matches(".*(?:平均|均值|占|除以|率|几成|比重|加上|减去|乘以).*")) {
+        if (!text.matches(LEXICON.expand(".*(?:{{calculation.operator}}).*"))) {
             return null;
         }
         if (text.matches(".*(?:均值|平均).*")) {
@@ -171,7 +172,8 @@ record SpokenCalculations(
     private ParseOutcome.@Nullable Understood withinGroup(String text, Dates dates) {
         var parts =
                 Pattern.compile(
-                                "^(.+?)(?:里|之?中)[，,]?(.+?)(?:占了?|的占比是?)(?:百分之多少|多大比例|几成|多少|多少比例|多少百分比)$")
+                                LEXICON.expand(
+                                        "^(.+?)(?:里|之?中)[，,]?(.+?)(?:占了?|的占比是?)(?:{{calculation.share}})$"))
                         .matcher(text);
         if (!parts.matches()) {
             return null;
@@ -352,12 +354,11 @@ record SpokenCalculations(
 
     private String group(String body, boolean top, List<String> groups) {
         for (var dim : dimensions) {
-            var name = Pattern.quote(dim.name());
-            if (top
-                    && dim.name().endsWith("组")
-                    && dimensions.stream().filter(d -> d.name().endsWith("组")).count() == 1) {
-                name = "(?:" + name + "|组)";
+            var names = RecordLanguage.dimensionNames(dim, dimensions);
+            if (names.isEmpty()) {
+                continue;
             }
+            var name = RecordLanguage.literal(names);
             var match =
                     Pattern.compile(
                                     "^(?:"
@@ -640,43 +641,46 @@ record SpokenCalculations(
                         + base.name());
     }
 
-    private @Nullable Plan rate(String stem) {
-        if (count == null || stem.length() < 2) {
+    private @Nullable Plan rate(String definition) {
+        if (count == null || definition.length() < 2) {
             return null;
         }
-        String word = source(stem);
-        var noun = count.name().replaceFirst("数$", "").replaceFirst("通话", "电话");
-        if (noun.length() >= 2) {
-            word = word.replaceFirst("^" + Pattern.quote(noun) + "的?", "");
-        }
-        if (ds.name().length() >= 4) {
-            word =
-                    word.replaceFirst(
-                            "^" + Pattern.quote(ds.name().substring(ds.name().length() - 2)) + "的",
-                            "");
+        String word = source(definition);
+        for (String noun : RecordLanguage.nouns(count)) {
+            if (word.startsWith(noun)) {
+                word = word.substring(noun.length()).replaceFirst("^的", "");
+                break;
+            }
         }
         var select = selection(word, true);
         if (select != null) {
             return subset(count, select);
         }
-        // 损耗必须有唯一的总量依据，且两个重量指标都是同源、同单位、未加过滤的求和。
-        if (!word.equals("损耗")) {
+        // 仅同量纲部分与明确以来源命名的总量可以组成隐含比率，双侧均需唯一、可加并且不带过滤。
+        if (!RecordLanguage.WORDS.is("ratio.component", word)) {
             return null;
         }
-        var loss = measure(word + "重量");
-        if (loss == null || !plainSum(loss) || loss.unit().isBlank()) {
-            return null;
-        }
-        var totals =
-                metrics.stream()
-                        .filter(m ->
-                                !m.equals(loss)
-                                        && m.unit().equals(loss.unit())
-                                        && plainSum(m)
-                                        && m.name().endsWith("重量")
-                                        && ds.name().endsWith(m.name().replaceFirst("重量$", "")))
+        String label = word;
+        var sums = metrics.stream().filter(this::plainSum).filter(this::summable).toList();
+        var partial =
+                sums.stream()
+                        .filter(m -> RecordLanguage.quantityStem(m.name()).equals(label))
                         .toList();
-        return totals.size() == 1 ? division(loss, totals.getFirst()) : null;
+        if (partial.size() != 1) {
+            return null;
+        }
+        var part = partial.getFirst();
+        var totals =
+                sums.stream()
+                        .filter(m -> !m.equals(part) && m.unit().equals(part.unit()))
+                        .filter(m -> {
+                            String stem = RecordLanguage.quantityStem(m.name());
+                            return stem.length() >= 2
+                                    && !stem.equals(m.name())
+                                    && RecordLanguage.base(ds.name()).endsWith(stem);
+                        })
+                        .toList();
+        return totals.size() == 1 ? division(part, totals.getFirst()) : null;
     }
 
     boolean plainSum(Metric m) {
@@ -690,10 +694,15 @@ record SpokenCalculations(
         if (count == null) {
             return trimmed;
         }
-        String noun = count.name().replaceFirst("(?:记录数|数量|数)$", "");
-        for (String name : List.of(ds.name(), noun, noun.replaceFirst("通话", "电话"))) {
-            if (name.length() >= 2) {
-                trimmed = trimmed.replaceFirst("的?" + Pattern.quote(name) + "$", "");
+        var labels = new ArrayList<>(RecordLanguage.nouns(count));
+        labels.add(ds.name());
+        for (String name :
+                labels.stream()
+                        .sorted(java.util.Comparator.comparingInt(String::length).reversed())
+                        .toList()) {
+            if (name.length() >= 2 && trimmed.endsWith(name)) {
+                trimmed = trimmed.substring(0, trimmed.length() - name.length());
+                break;
             }
         }
         return trimmed.replaceFirst("的$", "");
@@ -740,22 +749,23 @@ record SpokenCalculations(
             if (label.startsWith("是否") && label.substring(2).equals(input)) {
                 term = "是";
             }
-            if (label.endsWith("行业")) {
-                term = term.replaceFirst("行业$", "");
-            }
-            if (label.endsWith("等级")) {
-                term = term.replaceFirst("果$", "");
-            }
-            if (label.startsWith("客户")) {
-                term = term.replaceFirst("客户$", "");
-            }
             if (term.isBlank()) {
                 continue;
             }
-            var wanted = state ? List.of(term, "已" + term) : List.of(term);
+            var options = new java.util.LinkedHashSet<String>();
+            options.add(term);
+            if (state) {
+                options.add("已" + term);
+            }
+            for (var suffix : RecordLanguage.qualifiers(dim)) {
+                if (term.endsWith(suffix) && term.length() > suffix.length()) {
+                    options.add(term.substring(0, term.length() - suffix.length()));
+                }
+            }
+            var wanted = options.stream().map(dim::normalize).distinct().toList();
             var matches = queries.values(dim.key(), ds, model, scope, wanted);
             if (matches.isEmpty() || !matches.get().complete()) {
-                continue;
+                return null;
             }
             for (String value : matches.get().values()) {
                 if (wanted.contains(value)) {
@@ -807,27 +817,7 @@ record SpokenCalculations(
             if (prefix == null) {
                 continue;
             }
-            String term =
-                    source(prefix)
-                            .replaceFirst(
-                                    "给" + Pattern.quote(ds.name().replaceFirst("通话$", "")) + "打$",
-                                    "");
-            if (term.length() >= 2
-                    && ds.name().startsWith(term)
-                    && table.nouns().stream()
-                            .anyMatch(noun ->
-                                    prefix.endsWith(noun)
-                                            && prefix.length()
-                                                    == noun.length() + source(prefix).length())) {
-                term = "";
-            }
-            // 记录名之前的签订动作只适用于合同，业务限定必须是数据集名称的后缀。
-            if (count.name().endsWith("合同数")
-                    && term.matches("(?:签|签订|签署)的.{2,}")
-                    && ds.name().endsWith(term.substring(term.indexOf("的") + 1))) {
-                term = "";
-            }
-
+            String term = RecordLanguage.averageSubject(ds, count, source(prefix), prefix, table);
             var select = term.isEmpty() ? null : qualified(term);
             if (!term.isEmpty() && select == null) {
                 continue;

@@ -1,6 +1,14 @@
 import type { AssetRef, TimeBinding } from './ontology'
 
 export type Term = { key: string; name: string }
+export type QueryPilots = {
+  revision: number
+  language: 'OFF' | 'SHADOW' | 'ACTIVE'
+  multiFact: boolean
+  temporal: boolean
+}
+export type FactCalculation = 'DIFFERENCE' | 'RATIO'
+export type FactGrain = 'day' | 'week' | 'month' | 'quarter' | 'year'
 export interface ObjectCard {
   ref: AssetRef
   label: string
@@ -32,9 +40,27 @@ export interface BusinessSelection {
   filterKey: string | null
   option: string | null
   relation: AssetRef | null
+  relations?: AssetRef[]
+  calculation?: FactCalculation | null
+  grain?: FactGrain | null
   asOf: string | null
   start: string
   end: string
+}
+
+/** 跨事实的两条路径必须指向同一目标版本，且归属时点类型完全一致。 */
+export function alignedPaths(paths: PathCard[], first: PathCard, peer: ObjectCard) {
+  return paths.filter(
+    (p) =>
+      p.source.id === peer.ref.id &&
+      p.source.revision === peer.ref.revision &&
+      p.target.id === first.target.id &&
+      p.target.revision === first.target.revision &&
+      p.target.kind === first.target.kind &&
+      p.mode === first.mode &&
+      p.precision === first.precision &&
+      p.groups.some((g) => first.groups.some((d) => d.key === g.key)),
+  )
 }
 export interface ValueOption {
   id: string
@@ -59,6 +85,14 @@ export function businessApi(call: <T>(path: string, init?: RequestInit) => Promi
   const post = <T>(op: string, data: unknown) =>
     call<T>('/api/v1/ontology/explore/' + op, { method: 'POST', body: JSON.stringify(data) })
   return {
+    settings: () => call<QueryPilots>('/api/v1/ontology/explore/pilots'),
+    configure: (settings: QueryPilots) =>
+      call<QueryPilots>('/api/v1/ontology/explore/pilots', {
+        method: 'PUT',
+        body: JSON.stringify(settings),
+      }),
+    interpret: (session: string, text: string, datasets: string[]) =>
+      post<Prepared>('interpret', { session, text, datasets }),
     catalog: (datasets: string[]) => post<BusinessCatalog>('catalog', { datasets }),
     values: (q: BusinessSelection) => post<ValueOption[]>('values', q),
     prepare: (q: BusinessSelection) => post<Prepared>('prepare', q),

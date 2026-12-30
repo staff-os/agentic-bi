@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import io.staffos.agent.nlq.EditPeriod;
 import io.staffos.agent.nlq.SpokenOrder;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -9,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 
 /** 识别用户明确要求修改的槽位。所有表达都要完整匹配，未识别的残余要求留给用户确认。 */
 final class EditLanguage {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
     private static final String NUMBER = EditPeriod.NUMBER;
     private static final Pattern POSITION =
             Pattern.compile(
@@ -31,7 +34,7 @@ final class EditLanguage {
                             + ")(?:个|项|名|条)?$");
     static final Pattern EXTREME =
             Pattern.compile(
-                    "^(?:改看|只看|仅显示|仅看|只显示|只取)(.{0,24}?)(最高|最多|最低|最少|前|后)的?("
+                    LEXICON.expand("^(?:{{change.filter}})(.{0,24}?)({{change.rank}})的?(")
                             + NUMBER
                             + ")(?:个|名|项)?(?:的)?(.{0,25})$");
 
@@ -40,7 +43,7 @@ final class EditLanguage {
     /** 这些片段依赖前态。失败后的增量指令不能作为新问题自动查数。 */
     static boolean continuation(String text) {
         return text.matches(
-                        "^(?:那|再|还|继续|另外|接着|其余|改为|改成|换成|换为|只看|只要|再加|新增|加上|保留|删除|移除|取消|去掉|不要|筛选|仅看|排序|倒序|升序|降序|反转|取前|前[一二两三四五六七八九十0-9]|按|上次|刚才|第.+列).*")
+                        LEXICON.expand("^(?:{{clause.prefix}}|前[一二两三四五六七八九十0-9]|按|上次|刚才|第.+列).*"))
                 || text.matches(".+呢[？?。]?")
                 || text.matches(
                         "^(?:(?:今日|昨天|昨日|上周|本周|上个?月|本月|(?:[0-9]{4}年)?[0-9一二两三四五六七八九十]{1,3}月(?:[0-9一二两三四五六七八九十]{1,3}[日号])?)(?:[，,。？?].*)?|同比|环比)$");
@@ -48,7 +51,8 @@ final class EditLanguage {
 
     static boolean operation(String text) {
         return text.matches(
-                        "^(?:只留下?|只算|仅(?:看|显示)|限定为|再限定|还要包括|另外包括|改查|改看|改用|在这部分里|顺序倒过来|变成按|第.+项换成|把.+排除掉|只保留第).+")
+                        LEXICON.expand(
+                                "^(?:只留下?|只算|仅(?:看|显示)|{{members.apply}}|第.+项换成|把.+排除掉|只保留第).+"))
                 || text.matches("反转排序|(?:顺序|排序)(?:反过来|倒过来|反转)")
                 || DROP.matcher(text.split("[，,]", 2)[0]).matches()
                 || EditRanking.looksLike(text)
@@ -70,15 +74,15 @@ final class EditLanguage {
         String first = text.split("[，,；;]", 2)[0].strip();
         return RatioEdit.parse(first) != null
                 || EditPeriod.command(first)
-                        && (!first.matches("^(?:那)?(?:今天|昨天|本周|上周|本月|上月|上个月)$")
+                        && (!first.matches(LEXICON.expand("^(?:那)?(?:{{change.period}})$"))
                                 || !first.equals(text))
                 || first.matches(
-                        "^(?:时间范围|统计时间|统计日期|日期|查询时间|时间|时间段)(?:往前|向前)?(?:改到|改为|换为|用|换成|改成|调整到|调整为|改看|切换到).+")
+                        LEXICON.expand("^(?:{{change.time}})(?:往前|向前)?(?:{{change.replace}}).+"))
                 || first.matches(
-                        "^(?:追加|再加上|再加|加上|再增加|也算上|也加上|增加筛选|增加条件|保留原|去掉其中|移除|剔除|删除成员|把.+也加|把.+也算|新增分组|分组改|改按|指标改|指标换|换个指标|只改指标).+")
-                || first.matches("^(?:改为|换成|改成|换为|改到|换到)(?!按|第).+")
+                        LEXICON.expand("^(?:{{members.add}}|把.+也加|把.+也算|{{change.group}}).+"))
+                || first.matches(LEXICON.expand("^(?:{{change.verb}})(?!按|第).+"))
                 || first.matches("^(?:顺序|排序)(?:倒过来|反转|反过来)$")
-                || first.matches("^(?:升序|降序|从高到低|从低到高|由大到小|由小到大)(?:排序|排列|排|列出|展示)?$");
+                || first.matches(LEXICON.expand("^(?:{{change.order}})(?:排序|排列|排|列出|展示)?$"));
     }
 
     static @Nullable Integer limit(String word) {
@@ -104,7 +108,7 @@ final class EditLanguage {
         }
         return word.replaceFirst("^(?:如果)?(?:在这部分里|在此范围内|在这些结果中)", "")
                 .replaceFirst("^(?:只留下|只留(?!下)|只算|限定为)", "只看")
-                .replaceFirst("^(?:还要包括|另外包括|再包括|追加|加上|再增加|也算上|也加上)", "再加上")
+                .replaceFirst(LEXICON.expand("^(?:{{members.combine}})"), "再加上")
                 .replaceFirst("^(?:增加筛选|增加条件)", "新增条件")
                 .replaceFirst("^(?:去掉其中|删除成员|移除其中|剔除)", "去掉")
                 .replaceFirst("^(?:把|将)(.+?)(?:也)?(?:加进去|加进来|算上|算进去|一起算)$", "再加上$1")

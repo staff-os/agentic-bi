@@ -1,6 +1,7 @@
 package io.staffos.modeling;
 
 import io.staffos.datasource.TableMeta;
+import io.staffos.language.Vocabulary;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -9,22 +10,30 @@ import org.jspecify.annotations.Nullable;
 
 /** 从表注释和列注释推导业务名称：表记录的是什么、外键代表什么角色、字段在口语中怎么说。 */
 final class FieldNames {
-    /** 表注释里说明存储形式、与业务对象无关的词尾。 */
+
+    private static final Vocabulary TERMS = Vocabulary.of("modeling");
     private static final Pattern STORAGE =
             Pattern.compile(
-                    "(?:基础|基本|主)?(?:信息|资料|档案|明细|流水|登记|数据|主数据|字典|台账|列表|清单|维度|维|主|事实)?(?:表|记录)?$");
-
-    private static final Pattern MASTER =
-            Pattern.compile("信息|资料|档案|主数据|字典|维表|维度|主表|配置|参数|名录|目录|关系|映射|日历");
-
-    private static final Pattern SUMMARY = Pattern.compile("日报|周报|月报|日汇总|月汇总|汇总|统计|快照|日结|月结");
-
+                    TERMS.rx("storage.prefix")
+                            + "?"
+                            + TERMS.rx("storage.kind")
+                            + "?"
+                            + TERMS.rx("storage.suffix")
+                            + "?$");
+    private static final Pattern MASTER = TERMS.pattern("table.master");
+    private static final Pattern SUMMARY = TERMS.pattern("table.summary");
     private static final Pattern KEY_SUFFIX =
-            Pattern.compile("(?:的)?(?:唯一)?(?:ID|标识|编号|编码|代码|主键|外键|号)$", Pattern.CASE_INSENSITIVE);
-
-    /** 单独出现时说不清属于哪个对象的列名。 */
-    private static final Set<String> BARE =
-            Set.of("名称", "编码", "编号", "代码", "类型", "类别", "分类", "状态", "级别", "等级", "简称", "全称", "姓名");
+            Pattern.compile(
+                    TERMS.rx("key.possessive")
+                            + "?"
+                            + TERMS.rx("key.unique")
+                            + "?"
+                            + TERMS.rx("key.suffix")
+                            + "$",
+                    Pattern.CASE_INSENSITIVE);
+    private static final Pattern OWNER = Pattern.compile("^" + TERMS.rx("field.ownership"));
+    private static final Pattern NAME = Pattern.compile(TERMS.rx("field.name") + "$");
+    private static final Pattern HEAD = Pattern.compile(TERMS.rx("noun.head") + "$");
 
     private FieldNames() {}
 
@@ -52,10 +61,8 @@ final class FieldNames {
 
     /** 「订单」对应「充电订单」：四字以上的名称常被省略限定词。 */
     static @Nullable String head(String noun) {
-        return noun.length() >= 4
-                        && noun.matches(".*(?:订单|工单|运单|合同|发票|单据|账单|保单|处方|病历|挂号|记录|凭证|任务|计划)$")
-                ? noun.substring(noun.length() - 2)
-                : null;
+        var head = HEAD.matcher(noun);
+        return head.find() && head.start() >= 2 ? head.group() : null;
     }
 
     /** 去掉「ID」「编号」一类后缀，得到键指向的对象。 */
@@ -83,21 +90,21 @@ final class FieldNames {
 
     /** 维表字段在事实表里的名称。 */
     static String qualified(String name, String noun, String role) {
-        String own = name.replaceFirst("^所[在属]", "");
+        String own = OWNER.matcher(name).replaceFirst("");
         if (!role.isEmpty()) {
-            return role + (BARE.contains(own) ? noun : "") + own;
+            return role + (TERMS.is("key.bare", own) ? noun : "") + own;
         }
-        return BARE.contains(name) ? noun + name : name;
+        return TERMS.is("key.bare", name) ? noun + name : name;
     }
 
     /** 口语中的其他说法：「所在城市」常说「城市」，「供应商名称」常说「供应商」。 */
     static List<String> synonyms(String name) {
         Set<String> out = new LinkedHashSet<>();
-        String own = name.replaceFirst("^所[在属]", "");
+        String own = OWNER.matcher(name).replaceFirst("");
         if (own.length() >= 2 && !own.equals(name)) {
             out.add(own);
         }
-        String object = own.replaceFirst("(?:名称|全称|姓名|名)$", "");
+        String object = NAME.matcher(own).replaceFirst("");
         if (object.length() >= 2 && !object.equals(own)) {
             out.add(object);
         }

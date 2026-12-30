@@ -1,0 +1,5 @@
+{
+  "ontology.private": ["password", "token"],
+  "ontology.amount": ["amount", "revenue"],
+  "ontology.nonAdditive": ["rate", "ratio", "price", "balance", "stock", "avg"]
+}

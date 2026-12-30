@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Metric;
@@ -14,11 +15,13 @@ import org.jspecify.annotations.Nullable;
 
 /** 从单条记录限定中提取字段、比较符和单位，返回仍需解释的文本。 */
 record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric> metrics) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final Pattern AND = Pattern.compile("并且|而且|同时|且|并");
     private static final Pattern COMPARE =
             Pattern.compile(
-                    "^(.+?)(大于等于|小于等于|不低于|不少于|不高于|不超过|达到|至少|至多|超过|大于|高于|少于|低于|不到|小于|(?:正好|恰好)?等于|正好|恰好|为|是|=|在)?"
-                        + "(-?[0-9]{1,12}(?:\\.[0-9]{1,6})?)([\\p{IsHan}a-zA-Z%]{1,10}?)(以上|以下)?$");
+                    LEXICON.expand(
+                            "^(.+?)({{row.compare}}|(?:正好|恰好)?等于|正好|恰好|为|是|=|在)?(-?[0-9]{1,12}(?:\\.[0-9]{1,6})?)([\\p{IsHan}a-zA-Z%]{1,10}?)(以上|以下)?$"));
 
     /** 多条条件必须共同修饰同一个记录计数。整句核实完成后才写入查询。 */
     boolean conjunction(String text, Metric count, List<Extra.RowLimit> rows) {
@@ -63,7 +66,8 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
     private static String numeric(String term) {
         var match =
                 Pattern.compile(
-                                "^(.+?(?:至少|至多|达到|超过|大于|小于|低于|不超过|等于))([一二两三四五六七八九])([十百千万]?)([^一二两三四五六七八九十百千万零点]+)$")
+                                LEXICON.expand(
+                                        "^(.+?(?:{{row.bound}}))([一二两三四五六七八九])([十百千万]?)([^一二两三四五六七八九十百千万零点]+)$"))
                         .matcher(term);
         if (!match.matches()) {
             return term;
@@ -92,16 +96,7 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
         if (id.sensitivity() > scope.clearance() || id.calculated()) {
             return false;
         }
-        return switch (id.semanticType()) {
-            case IDENTIFIER -> true;
-            case TIME -> id.key().equals(ds.timeField()) && count.name().endsWith("记录数");
-            case DIMENSION ->
-                    id.sensitivity() == 0
-                            && Objects.toString(id.description(), "")
-                                    .split("：", 2)[0]
-                                    .matches("(?i)(?:.+编号|.+单号|合同号|流水号|.*[批轮场班]号|.+[_-]id)");
-            default -> false;
-        };
+        return RecordLanguage.identity(ds, id, count);
     }
 
     boolean matchesObject(Metric count, String object, String unit) {
@@ -208,7 +203,8 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
             var pattern =
                     Pattern.compile(
                             Pattern.quote(stem)
-                                    + "(?:花了)?(超过|大于|低于|不到|小于|在)?([0-9]{1,10})(?:到([0-9]{1,10}))?((?!(?:以上|以下|之间)的)[\\p{IsHan}]{1,6}?)?(以上|以下|之间)?的");
+                                    + LEXICON.expand(
+                                            "(?:花了)?({{row.boundary}})?([0-9]{1,10})(?:到([0-9]{1,10}))?((?!(?:以上|以下|之间)的)[\\p{IsHan}]{1,6}?)?(以上|以下|之间)?的"));
             var m = pattern.matcher(rest);
             if (!m.find()) {
                 continue;

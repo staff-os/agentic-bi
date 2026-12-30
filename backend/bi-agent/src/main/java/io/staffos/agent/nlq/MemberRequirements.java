@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dimension;
@@ -11,20 +12,24 @@ import java.util.regex.Pattern;
 
 /** 成员列表的数量约束属于原问题，不能因更换解析路径而消失。 */
 public final class MemberRequirements {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern COUNT =
             Pattern.compile(
                     "(?<![0-9一二两三四五六七八九十])("
                             + SpokenMembers.NUMBER
                             + ")"
                             + SpokenMembers.CLASSIFIER);
-    private static final Pattern POOL = Pattern.compile("(?:合并为|合并成|合为|合成|看成|算作)一组[，,]?这?$");
+    private static final Pattern POOL =
+            Pattern.compile(LEXICON.expand("(?:{{member.merge}})一组[，,]?这?$"));
     private static final Pattern JOINT = Pattern.compile("以及|或者|和|与|及|、|或");
-    private static final Pattern INTRO = Pattern.compile("(?:这|那|上述|以上|这共|一共)$");
+    private static final Pattern INTRO = Pattern.compile(LEXICON.expand("(?:{{member.context}})$"));
     private static final Pattern EXCLUDE = Pattern.compile(".*(?:排除|不含|剔除|去掉|除了?)[^，,；;]*$");
 
     private static final Pattern PREFIX =
             Pattern.compile(
-                    "^(?:请问|请|帮我|只看|只算|只统计|仅统计|仅看|仅算|统计|限定|看看|筛选|排除|去掉|除了?|剔除|不含|把|将|按|从|在|再|的|[，,]|今天|昨日|昨天|上周末|(?:上上?|这|本|下)个?(?:月|周|季度|年)|(?:20[0-9]{2}年)?[0-9一二三四五六七八九十]{1,3}月份?(?:[0-9一二三四五六七八九十]{1,3}[日号])?)(?:(?<=月|月份)(?:头|前|最后|末尾)"
+                    LEXICON.expand(
+                                    "^(?:{{member.prefix}}|除了?|{{member.scope}}|[，,]|今天|昨日|昨天|上周末|(?:上上?|这|本|下)个?(?:月|周|季度|年)|(?:20[0-9]{2}年)?[0-9一二三四五六七八九十]{1,3}月份?(?:[0-9一二三四五六七八九十]{1,3}[日号])?)(?:(?<=月|月份)(?:头|前|最后|末尾)")
                             + SpokenMembers.NUMBER
                             + "天)?");
 
@@ -104,7 +109,7 @@ public final class MemberRequirements {
         }
         String suffix = rest.substring(0, 1);
         return dim.name().endsWith(suffix)
-                && rest.substring(1).matches("^(?:的|总计|一共|共|合计|加起来|分别|[，,]|$).*")
+                && rest.substring(1).matches(LEXICON.expand("^(?:{{member.sum}}|[，,]|$).*"))
                 && model.dimensions().stream()
                                 .filter(d -> d.name().endsWith(suffix))
                                 .limit(2)

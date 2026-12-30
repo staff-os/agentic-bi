@@ -10,7 +10,9 @@ import { DatasetEditor } from './DatasetEditor'
 import { OntologyCatalog } from './OntologyCatalog'
 
 const ReconciliationPage = lazy(() => import('./ReconciliationPage'))
+const ModelingDesk = lazy(() => import('./ModelingDesk'))
 type Page =
+  | { kind: 'modeling' }
   | { kind: 'reconcile' }
   | { kind: 'list' }
   | { kind: 'ontology' }
@@ -126,9 +128,25 @@ export function DatasetsView({
           setState={setCatalog}
           onCreate={() => setPage({ kind: 'create' })}
           onReconcile={reconcile}
+          onModeling={() => setPage({ kind: 'modeling' })}
           onOntology={() => setPage({ kind: 'ontology' })}
           onOpen={(key) => setPage({ kind: 'edit', key })}
         />
+      )}
+      {page.kind === 'modeling' && options && (
+        <Suspense fallback={<p role="status">读取建模任务…</p>}>
+          <ModelingDesk
+            key={user}
+            options={options}
+            initialSource={catalog.source}
+            onReconcile={reconcile}
+            onBack={() => setPage({ kind: 'list' })}
+            onOpen={(key) => {
+              setCatalog({ ...initialDatasetCatalog, split: catalog.split, selected: key })
+              setPage({ kind: 'edit', key })
+            }}
+          />
+        </Suspense>
       )}
       {page.kind === 'ontology' && (
         <OntologyCatalog user={user} onBack={() => setPage({ kind: 'list' })} />

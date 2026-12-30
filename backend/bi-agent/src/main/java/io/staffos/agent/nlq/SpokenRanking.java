@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Metric;
@@ -10,12 +11,16 @@ import org.jspecify.annotations.Nullable;
 
 /** 多次声明的排名依据必须指向同一列。原始指标、方向、分组与限制同时生效。 */
 record SpokenRanking(SpokenColumns columns, List<Dimension> dimensions) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final Pattern WHICH =
             Pattern.compile(
-                    "^哪(?:个|家|部|类|种|处|座|位|条|台|项)?(.{1,16}?)的(.{2,24}?)(最低|垫底|最高|最多|最少)[？?，,](?:请)?(?:列出?|显示|展示)(.{1,16}?)[和与、](.{2,24})$");
+                    LEXICON.expand(
+                            "^哪(?:{{rank.counter}})?(.{1,16}?)的(.{2,24}?)(最低|垫底|最高|最多|最少)[？?，,](?:请)?(?:列出?|显示|展示)(.{1,16}?)[和与、](.{2,24})$"));
     private static final Pattern EXTREME =
             Pattern.compile(
-                    "^(?:按|根据)的?(.{2,24}?)[，,](?:请)?(?:找出|取|列出|显示)(.{1,20}?)最([长短高低多少])的?([1-9][0-9]?|[一二两三四五六七八九十])(?:个|家|种|处|座|名)?(.{1,16}?)(?:[，,](?:并|同时)?(?:列出|显示|展示)(.{2,24}))?$");
+                    LEXICON.expand(
+                            "^(?:按|根据)的?(.{2,24}?)[，,](?:请)?(?:找出|取|列出|显示)(.{1,20}?)最([长短高低多少])的?([1-9][0-9]?|[一二两三四五六七八九十])(?:{{rank.place}})?(.{1,16}?)(?:[，,](?:并|同时)?(?:列出|显示|展示)(.{2,24}))?$"));
     private static final Pattern BY = Pattern.compile("^(.{2,24}?)按(.{1,16}?)(?:分组)?$");
 
     @Nullable QuestionFrame read(String raw, Dates dates) {

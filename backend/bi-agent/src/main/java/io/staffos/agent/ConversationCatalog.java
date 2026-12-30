@@ -4,6 +4,7 @@ import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentPolicy;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
@@ -21,6 +22,8 @@ import java.util.stream.Collectors;
 
 /** 只投影本轮能使用的业务名称和口径。目录问答不编译查询，也不读取业务行。 */
 final class ConversationCatalog {
+    private static final Vocabulary LEXICON = Vocabulary.of("dialogue");
+
     private final SemanticModel model;
     private final Scope scope;
     private final List<Metric> metrics;
@@ -255,7 +258,7 @@ final class ConversationCatalog {
                         ? "不客气！"
                         : q.matches(".*(再见|拜拜).*")
                                 ? "再见，随时可以回来接着分析。"
-                                : q.matches(".*(天气|讲个笑话|写首诗|聊聊天|陪我聊|星期几|几点了).*")
+                                : q.matches(LEXICON.expand(".*({{chat.social}}).*"))
                                         ? "我主要帮你找数据、理解指标和分析业务。想看看有哪些可用数据吗？"
                                         : q.matches(".*(好的|明白了|知道了).*")
                                                 ? "好的，有需要可以继续问我。"
@@ -332,22 +335,22 @@ final class ConversationCatalog {
             list(out, named, "这些数据集可用于问数。");
             return out;
         }
-        boolean related = q.matches(".*(关联|相关|推荐|入手|业务|情况|销售|转化|退款|库存|订单|交易|用什么|用哪些).*");
+        boolean related = q.matches(LEXICON.expand(".*({{description.context}}).*"));
         if (related
                 || !mentioned.isEmpty()
                 || matched
-                || !q.matches(".*(数据集|数据源|哪些数据|什么数据|可用数据|能查什么|可以查什么|哪些表|数据目录).*")) {
+                || !q.matches(LEXICON.expand(".*({{description.source}}).*"))) {
             String term =
-                    q.replaceAll("我想|了解一下|有哪些|有什么|推荐|可用的?|数据集|指标|相关的?|关联的?|情况|可以看|公司|[，。？? ]", "")
+                    LEXICON.pattern("catalog.filler")
+                            .matcher(q)
+                            .replaceAll("")
+                            .replaceAll("[，。？? ]", "")
                             .strip();
             if (!mentioned.isEmpty()) {
                 term = mentioned.getFirst().name();
             }
             if ((term.isBlank() || q.matches(".*(它|这个指标|该指标).*")) && !focus.isBlank()) {
                 term = model.metric(focus).map(Metric::name).orElse("");
-            }
-            if (term.contains("销售") && !term.contains("销售额")) {
-                term += " 销售额";
             }
             List<String> ranked = parser.recommend(term, model, scope, modelId);
 
@@ -376,11 +379,12 @@ final class ConversationCatalog {
     }
 
     private static boolean reference(String q) {
-        return q.matches(".*(这个|这张|这份|它|刚才|上面|上述|该指标|该数据集).*")
+        return q.matches(LEXICON.expand(".*({{description.pronoun}}).*"))
                 || q.strip()
                         .matches(
-                                "(那|还有|还|都)?(能|可以|支持|可)?(按|从)?(哪些|什么|有哪些|有什么)?(维度|指标|字段|口径|单位|怎么|如何|是怎么)(分析|拆分|分组|计算|统计|算|有哪些|是什么)?[的吗呢？?。"
-                                    + " ]*");
+                                LEXICON.expand(
+                                        "(那|还有|还|都)?(能|可以|支持|可)?(按|从)?(哪些|什么|有哪些|有什么)?({{description.term}})({{description.question}})?[的吗呢？?。"
+                                            + " ]*"));
     }
 
     private Map<String, Object> describe(

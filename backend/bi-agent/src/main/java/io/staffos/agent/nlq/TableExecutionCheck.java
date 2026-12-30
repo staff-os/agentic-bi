@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.SemanticModel;
@@ -10,17 +11,21 @@ import java.util.regex.Pattern;
 
 /** 取数前对照原话检查尚未绑定的证据。规则和模型的单表候选均须检查。 */
 public final class TableExecutionCheck {
+    private static final Vocabulary LEXICON = Vocabulary.of("table");
+
     private TableExecutionCheck() {}
 
     private static final Pattern NUMBER = Pattern.compile("[0-9]");
-    private static final Pattern WHEN = Pattern.compile("什么时候|哪天|哪一年|何时|哪年|哪月|几月|日期|批号|出厂时间|生产时间");
+    private static final Pattern WHEN = Pattern.compile(LEXICON.alternatives("execution.time"));
     private static final Pattern UNIT =
-            Pattern.compile("每(盒|瓶|个|包|件|本|张|公斤|斤|日)|一(盒|瓶|包|天|斤)|规格|每平方|产自|原产|进口|著作|作者|品牌为|产地");
+            Pattern.compile(
+                    LEXICON.expand("每({{execution.unit}})|一(盒|瓶|包|天|斤)|{{execution.context}}"));
     private static final Pattern EXPLICIT =
-            Pattern.compile("最短|最长|最远|最近距离|多快|最贵|最便宜|差值|之差|相差|差多少|各占|总共有几种|不重复");
+            Pattern.compile(LEXICON.alternatives("execution.extreme"));
     private static final Pattern COUNTING =
-            Pattern.compile("(多少|几)(个|家|只|种|条|部|款|座|张|台|套|把|件|辆|名|位|所|本)");
-    private static final Pattern QUANTITY = Pattern.compile("数量|件数|库存量|人数|套数|台数|家数|个数|人次|总数");
+            Pattern.compile(LEXICON.expand("(多少|几)({{execution.counter}})"));
+    private static final Pattern QUANTITY =
+            Pattern.compile(LEXICON.alternatives("execution.measure"));
     private static final String DETAIL = "还有日期、规格或实体条件未落实到查询中，请明确这些条件对应的列。";
     private static final String COUNT = "请确认要统计符合条件的记录条数，还是读取表里已有的数量、人数或库存指标。";
 
@@ -76,8 +81,9 @@ public final class TableExecutionCheck {
             return Optional.of(COUNT);
         }
         if (query.detailRows()
-                && (rest.matches(".*(求和|加起来|一共|总共|合计|之和|均值|最小值|最大值).*")
-                        || target.name().matches(".*(日期|时间|批号|编码|代码|编号).*"))) {
+                && (rest.matches(LEXICON.expand(".*({{execution.aggregate}}).*"))
+                        || target.name()
+                                .matches(LEXICON.expand(".*({{execution.reference}}).*")))) {
             return Optional.of("请确认要逐条查看的字段及格式，或说明是否需要汇总。");
         }
         return Optional.empty();
@@ -94,11 +100,7 @@ public final class TableExecutionCheck {
         if (!COUNTING.matcher(text).find()) {
             return false;
         }
-        if (text.matches(".*(几|多少)个?频道.*") && !target.name().matches(".*(频道|台).*")) {
-            return true;
-        }
-        if (text.matches(".*(几|多少)家公司.*")
-                && !target.name().matches(".*(企业|公司|单位|证券|股票|商户|名称|简称).*")) {
+        if (!TableTarget.confirmedCount(text, target, dict, entities)) {
             return true;
         }
         return !entities.isEmpty()
@@ -137,21 +139,8 @@ public final class TableExecutionCheck {
         }
         var filters = query.filters();
         var thresholds = TableReasoner.constraints(text, entities);
-        int expected =
-                filters == null
-                        ? 0
-                        : (int)
-                                filters.leaves().stream()
-                                        .filter(f ->
-                                                vocabulary.columns().stream()
-                                                        .anyMatch(c ->
-                                                                c.measure()
-                                                                        && c.field()
-                                                                                .equals(f.field())))
-                                        .count();
-        if (expected != thresholds.size()) {
-            throw new IllegalArgumentException("阈值未完整对应");
-        }
+        var context = new TableReasoner.Context(text, text, vocabulary, entities, thresholds);
+        verifyThresholds(context, query);
         for (var condition : thresholds) {
             erase(rest, condition.start(), condition.end());
         }
@@ -174,5 +163,61 @@ public final class TableExecutionCheck {
 
     private static void erase(StringBuilder text, int start, int end) {
         text.replace(start, end, " ".repeat(end - start));
+    }
+
+    /** 与原句的每个数值条件一对一核对，不能以条件数量相等代替字段、比较方向和数值相等。 */
+    static void verifyThresholds(TableReasoner.Context context, SemanticQuery query) {
+        var filters = query.filters();
+        var fields =
+                context.table().columns().stream()
+                        .filter(TableVocabulary.Column::measure)
+                        .collect(
+                                java.util.stream.Collectors.toMap(
+                                        TableVocabulary.Column::field, c -> c));
+        var remaining = new java.util.ArrayList<io.staffos.query.protocol.FilterNode>();
+        if (filters != null) {
+            filters.leaves().stream()
+                    .filter(f -> fields.containsKey(f.field()))
+                    .forEach(remaining::add);
+        }
+        if (filters != null
+                && remaining.size() > 1
+                && remaining.size() == filters.leaves().size()) {
+            boolean either = TableReasoner.alternative(context.text());
+            var conjunction = filters.and();
+            if (either != (filters.or() != null)
+                    || (either && remaining.size() != 2)
+                    || conjunction != null && conjunction.size() != remaining.size()) {
+                throw new IllegalArgumentException("数值条件的连接关系未核实");
+            }
+        }
+        for (var threshold : context.conditions()) {
+            var matched =
+                    remaining.stream()
+                            .filter(f -> threshold.op().equals(f.op()))
+                            .filter(f ->
+                                    matches(context, fields.get(f.field()), threshold, f.value()))
+                            .findFirst()
+                            .orElseThrow(() -> new IllegalArgumentException("阈值对应的字段、方向或单位未核实"));
+            remaining.remove(matched);
+        }
+        if (!remaining.isEmpty()) {
+            throw new IllegalArgumentException("存在未声明的数值条件");
+        }
+    }
+
+    private static boolean matches(
+            TableReasoner.Context context,
+            TableVocabulary.Column field,
+            TableReasoner.Constraint threshold,
+            Object value) {
+        if (!(value instanceof Number number)
+                || !TableEvidence.supportsConstraint(context, field, threshold)) {
+            return false;
+        }
+        var wanted =
+                MetricQuantity.threshold(
+                        threshold.number(), threshold.scale(), threshold.unit(), field);
+        return wanted != null && wanted.compareTo(new java.math.BigDecimal(number.toString())) == 0;
     }
 }

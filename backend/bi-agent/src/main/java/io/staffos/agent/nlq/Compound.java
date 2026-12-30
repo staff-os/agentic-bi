@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.agent.nlq.Extra.Streak;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
 import java.time.DayOfWeek;
@@ -20,10 +21,11 @@ import org.jspecify.annotations.Nullable;
  * @param rest 去掉连续变化后的文字，长度不变
  */
 record Compound(@Nullable Streak streak, String rest) {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final String NUMBER = "([0-9]+|[一二两三四五六七八九十]+)";
     private static final String PERIOD = "\\s*(个?月|个?季度|周|个?星期|天|日)";
-    private static final String MOVE =
-            "(持续下降|持续上升|持续上涨|持续增长|下降|下滑|下跌|减少|降低|走低|回落|上升|上涨|增长|增加|提升|提高|走高|升高)了?";
+    private static final String MOVE = LEXICON.expand("({{change.series}})了?");
     private static final Pattern STREAK =
             Pattern.compile(
                     "(?:(?:最近|近|过去)\\s*)?连续\\s*"
@@ -37,7 +39,7 @@ record Compound(@Nullable Streak streak, String rest) {
                             + NUMBER
                             + PERIOD);
 
-    private static final String FALLS = "(?s).*(?:降|跌|滑|少|低|回落).*";
+    private static final String FALLS = LEXICON.expand("(?s).*(?:{{sequence.falling}}).*");
 
     /**
      * @param plain 指标名已替换为空格的问题

@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.semantic.model.Metric;
 import java.util.ArrayList;
@@ -9,7 +10,9 @@ import org.jspecify.annotations.Nullable;
 
 /** 只组合能分别核实的限定。维度间排除取交集，同维度多个取值合成一次排除。 */
 record QualifiedRequest(CatalogRequest request) {
-    private static final String NEGATIVE = "(?:不含|不要|不包括|不包含|排除|剔除|去掉)";
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
+    private static final String NEGATIVE = LEXICON.expand("(?:{{qualified.exclude}})");
     private static final Pattern EXCLUDE =
             Pattern.compile(
                     "^"
@@ -109,7 +112,7 @@ record QualifiedRequest(CatalogRequest request) {
             return null;
         }
         String scope = clauses.group(1);
-        String stem = metric.name().replaceFirst("(?:费用|成本|开销|单数|金额|数量|次数|用量|支出|费)$", "");
+        String stem = metric.name().replaceFirst(LEXICON.expand("(?:{{qualified.measure}})$"), "");
         if (stem.length() >= 2
                 && !stem.equals(metric.name())
                 && scope.startsWith(stem)
@@ -119,7 +122,7 @@ record QualifiedRequest(CatalogRequest request) {
             if (value != null
                     && "eq".equals(value.op())
                     && request.selection(scope) == null
-                    && !member.matches("^(?:不|未|非|排除|其他|除|全部|所有|各|每).*")) {
+                    && !member.matches(LEXICON.expand("^(?:{{qualified.scope}}).*"))) {
                 return request.answer(metric, value, List.of(), null, null, null);
             }
         }
@@ -201,7 +204,7 @@ record QualifiedRequest(CatalogRequest request) {
                         .filter(src::plainSum)
                         .filter(src::summable)
                         .filter(m -> !m.unit().isEmpty() && amount.startsWith(m.unit()))
-                        .filter(m -> m.name().matches(".*(?:使用量|用量|数量|耗用量|消耗量|耗用数)$"))
+                        .filter(m -> m.name().matches(LEXICON.expand(".*(?:{{qualified.usage}})$")))
                         .toList();
         if (candidates.size() != 1) {
             return null;
@@ -237,7 +240,7 @@ record QualifiedRequest(CatalogRequest request) {
                 .anyMatch(w ->
                         w.equals(noun)
                                 || w.equals("用" + noun + "量")
-                                || w.replaceFirst("(?:消耗量|用量|使用量|用数|使用数|数量|用量合计|用量总计)$", "")
+                                || w.replaceFirst(LEXICON.expand("(?:{{qualified.quantity}})$"), "")
                                         .equals(noun));
     }
 }

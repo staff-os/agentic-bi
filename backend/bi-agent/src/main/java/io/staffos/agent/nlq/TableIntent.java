@@ -3,6 +3,7 @@ package io.staffos.agent.nlq;
 import io.staffos.agent.nlq.TableVocabulary.Column;
 import io.staffos.agent.nlq.TableVocabulary.Hit;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.DimensionRef;
@@ -22,40 +23,51 @@ import org.jspecify.annotations.Nullable;
 
 /** 从一次问数中分别提取返回对象、筛选条件和统计方式，执行前不允许静默丢弃约束。 */
 public final class TableIntent {
+    private static final Vocabulary LEXICON = Vocabulary.of("table");
+
     private TableIntent() {}
+
+    private static final Pattern SINGLE_DAY =
+            Pattern.compile(LEXICON.expand("大?前天|{{day.relative}}"));
+
+    public static boolean explicitDay(String text) {
+        return SINGLE_DAY.matcher(text).find();
+    }
 
     private static final Pattern COUNT =
             Pattern.compile(
-                    "(?:多少|几)(?:个|家|部|只|支|座|款|条|笔|所|种|名|位|项|辆|行|间|档|张|艘|单)|(?:公司|城市|证券|股票|企业|院线|影院|电影|指标|记录|门店|订单|客户|产品|品牌|项目|地区|银行|商品|店铺|人员|学校)(?:一共|总共|共有|总计|合计|大概|到底|是|有|数为|数量是)*多少(?:啊|呢|个|$|[?,。])|(?:公司|城市|证券|股票|企业|影院|电影|指标|记录|门店|客户|项目)(?:数量|总数|家数)|多少(?:公司|城市|证券|股票|企业|影院|电影|指标|记录|门店|客户|项目)");
+                    LEXICON.expand(
+                            "(?:多少|几)(?:{{count.counter}})|(?:{{count.object}})(?:{{count.modifier}})*多少(?:啊|呢|个|$|[?,。])|(?:{{count.subject}})(?:数量|总数|家数)|多少(?:{{count.subject}})"));
     static final Pattern STRONG_COUNT =
             Pattern.compile(
-                    "(?:多少|几)(?:个|家|部|只|支|座|条|所|种|名|位|行|间)(?:公司|企业|城市|证券|股票|电影|影院|门店|客户|品牌|产品|记录|项目|地区|银行|学校)|有几(?:家|只|支|部|座|条)(?:[?啊呢]|$)");
-    static final Pattern COMPARISON =
-            Pattern.compile(
-                    "(不超过|不低于|不少于|不高于|大于等于|小于等于|超过|高于|大于|多于|低于|不到|小于|少于|低过|超出|不足|等于|达到|>=|<=|>|<|=|超|为|是|在)了?\\s*(-?\\d+(?:\\.\\d+)?)(万亿|千亿|百亿|千万|百万|十万|亿|万|千|百)?(%|美元|元|块|股|人次|平方米|平方|平米|平|公里|公斤|[个家人名枚株台套件张次天只瓶支本条辆户岁米块双对箱桶袋])?(以上|以下)?");
+                    LEXICON.expand(
+                            "(?:多少|几)(?:{{count.strictCounter}})(?:{{count.strictObject}})|有几(?:{{count.noun}})(?:[?啊呢]|$)"));
+    static final Pattern COMPARISON = NumericComparison.expression(false);
     private static final Pattern PENDING =
             Pattern.compile(
-                    "大于|小于|高于|低于|不少于|不足|不超过|超过|少于|多于|以上|以下|不到|等于|不止|同时满足|至少|至多|之间|[<>]|除了|剔除|不含|非本|未达|不包括|排名|前[一二三四五六七八九十0-9]|同比|环比|趋势|去年|今年|昨天|今天|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|占比|比重|比例|增长|下降|去重|不同|还有|、|或者|以及|和|与|及|还是|分别按");
+                    LEXICON.expand(
+                            "{{pending.condition}}|[<>]|{{pending.exclusion}}|前[一二三四五六七八九十0-9]|{{pending.time}}|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|{{pending.aggregate}}|、|{{pending.join}}"));
     private static final Pattern TIMED =
             Pattern.compile(
-                    "排名|前[一二三四五六七八九十0-9]|同比|环比|趋势|去年|今年|昨天|今天|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|每[日天月年]");
-    private static final Pattern SUM =
-            Pattern.compile("合计|总计|总和|求和|一共|加起来|总共|相加|加在一起|总额|共计|累加|合起来|共有|总有|总量|总数|总是多少");
+                    LEXICON.expand(
+                            "排名|前[一二三四五六七八九十0-9]|{{pending.time}}|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|每[日天月年]"));
+    private static final Pattern SUM = Pattern.compile(LEXICON.alternatives("aggregate.sum"));
     private static final Pattern AVG = Pattern.compile("平均|均值|算术均");
     private static final Pattern MAX = Pattern.compile("最大|最高|最多|峰值");
     private static final Pattern MIN = Pattern.compile("最小|最低|最少");
-    private static final Pattern DETAIL = Pattern.compile("分别|逐条|逐笔|各自|明细|每一条|逐行");
+    private static final Pattern DETAIL = Pattern.compile(LEXICON.alternatives("detail.mode"));
     private static final Pattern UNRESOLVED =
-            Pattern.compile("不|没有|排除|之外|或者|(?<![如假])若|[=\\d]|按.+分|排名|每日|每天|每月|每年|所有|哪些|哪家|哪一");
+            Pattern.compile(
+                    LEXICON.expand("不|没有|排除|之外|或者|(?<![如假])若|[=\\d]|按.+分|{{unresolved.scope}}"));
 
     /** 逐条记录的属性，加在一起没有意义。 */
     private static final Pattern SEPARATE =
-            Pattern.compile("日期|时间|年月|年份|编号|编码|代码|号码|单价|[均市收定]盘?价|比率|比例|占比|[率%]");
+            Pattern.compile(LEXICON.expand("{{detail.field}}|[均市收定]盘?价|比率|比例|占比|[率%]"));
 
     private static final Pattern QUANTITY = Pattern.compile("数量|人数|[台件套册个家]数");
     private static final Pattern TOTAL_COUNT =
             Pattern.compile(
-                    "(?:公司|企业|区域|城市|股票|证券|项目|产品|门店|客户|记录)(?:一共|总共|共)有多少个?[?。]*$|(?:多少|几)[个家条种]");
+                    LEXICON.expand("(?:{{entity.name}})(?:一共|总共|共)有多少个?[?。]*$|(?:多少|几)[个家条种]"));
     private static final String UNREAD = "没有识别到「";
     private static final String CLARIFY = "请明确要查看的字段、筛选条件，以及要逐条查看还是计算总数。";
 
@@ -112,6 +124,7 @@ public final class TableIntent {
             String modelId,
             ParseOutcome.@Nullable Understood local) {
         if (datasets.size() == 1
+                && !explicitDay(message)
                 && turn.previous() == null
                 && turn.choice() == null
                 && (local == null || !local.source().startsWith("verified:"))) {
@@ -359,11 +372,13 @@ public final class TableIntent {
                         .replace("有没有", "有")
                         .replace("不好意思", "")
                         .replaceAll("[能是可好]不[能是可好]", "");
-        if (PENDING.matcher(rest).find() || UNRESOLVED.matcher(rest).find()) {
+        if (explicitDay(rest) || PENDING.matcher(rest).find() || UNRESOLVED.matcher(rest).find()) {
             return clarify(
                     question,
                     "有筛选、比较或时间范围尚未绑定，请明确字段和条件。",
-                    TIMED.matcher(rest).find() ? Unclear.TIME_OR_RANK : Unclear.NESTED);
+                    explicitDay(rest) || TIMED.matcher(rest).find()
+                            ? Unclear.TIME_OR_RANK
+                            : Unclear.NESTED);
         }
         return bind(question, dict, prior, request, rest);
     }
@@ -477,7 +492,7 @@ public final class TableIntent {
         // 「全国最低价」这类列本身就是统计结果，不再取一次最低。
         String label = column.name();
         String rest = text;
-        for (String word : List.of("最低", "最高", "最大", "最小", "平均", "总数", "总量", "合计", "累计")) {
+        for (String word : LEXICON.terms("target.statistics")) {
             rest = label.contains(word) ? rest.replace(word, "") : rest;
         }
         var operations = operations(rest);
@@ -495,9 +510,8 @@ public final class TableIntent {
         }
         String label = TableVocabulary.normalize(target.name());
         String residue =
-                rest.replace(label, "")
-                        .replaceAll("请问|请|查询|我想知道|统计|一共|总共|个|多少|几|家|有|是|条|行|吗|呢|[?。]", "");
-        return residue.replaceAll("分别|各自|逐行|逐条|明细|总和|求和|平均值|平均|最小值|最大值|最[高低大小多少]|合计", "").isEmpty();
+                rest.replace(label, "").replaceAll(LEXICON.expand("{{request.prefix}}|[?。]"), "");
+        return residue.replaceAll(LEXICON.expand("{{request.mode}}|最[高低大小多少]|合计"), "").isEmpty();
     }
 
     private static @Nullable Column entity(TableVocabulary dict, String rest) {
@@ -505,46 +519,16 @@ public final class TableIntent {
                 dict.dimensions().stream()
                         .filter(d -> d.metric(AggFunction.COUNT) != null)
                         .toList();
-        var named =
-                dims.stream()
-                        .filter(d -> rest.contains(TableVocabulary.normalize(d.name())))
-                        .toList();
-        var noun =
-                Pattern.compile(
-                                "(?:多少|几)(?:个|家|座|条|种|所|名|间)?(公司|企业|城市|证券|股票|电影|影院|门店|客户|品牌|产品|项目|地区|银行|学校)")
-                        .matcher(rest);
-        if (named.isEmpty() && noun.find()) {
-            String subject = noun.group(1);
-            String words =
-                    switch (subject) {
-                        case "公司", "企业", "股票", "证券" -> "公司|企业|证券|股票|代码|简称|名称";
-                        case "电影" -> "电影|影片|片名|名称";
-                        case "客户" -> "客户|顾客|用户";
-                        default -> subject;
-                    };
-            var options =
-                    dims.stream().filter(d -> d.name().matches(".*(" + words + ").*")).toList();
-            if (options.size() == 1) {
-                return options.getFirst();
-            }
-            if (options.isEmpty()) {
-                return null;
-            }
+        // 已发布的同义词参与候选。同名或只知道行业类型都不足以选择计数列。
+        var aliases =
+                dims.stream().filter(d -> d.labels().stream().anyMatch(rest::contains)).toList();
+        if (aliases.size() == 1) {
+            return aliases.getFirst();
         }
-        if (named.size() == 1) {
-            return named.getFirst();
+        if (!aliases.isEmpty()) {
+            return null;
         }
-        var labels =
-                dims.stream()
-                        .filter(d ->
-                                d.name()
-                                        .matches(
-                                                ".*(名称|简称|城市|公司|股票|证券|指标|院线|影片|地区|品牌|客户|影院|产品|企业|门店|项目|名称|姓名)$"))
-                        .toList();
-        if (labels.size() == 1) {
-            return labels.getFirst();
-        }
-        return dims.size() == 1 ? dims.getFirst() : null;
+        return dims.size() == 1 && !TableUnread.meaningful(rest) ? dims.getFirst() : null;
     }
 
     private static @Nullable Request read(String text, List<Hit> hits) {
@@ -568,15 +552,17 @@ public final class TableIntent {
             } else {
                 String tail = text.substring(end, next);
                 var m = COMPARISON.matcher(tail);
-                if (m.find()
-                        && m.start() <= 9
-                        && !tail.substring(0, m.start()).matches(".*[和与或,;。].*")) {
-                    String op = operator(m.group(1), m.group(5));
+                if (m.find()) {
+                    if (!NumericComparison.qualifier(tail.substring(0, m.start()))) {
+                        return null;
+                    }
+                    String op = NumericComparison.resolve(m.group(1), m.group(5));
                     if (op == null) {
                         return null;
                     }
                     BigDecimal number =
-                            scale(m.group(2), m.group(3), m.group(4), h.column().name());
+                            MetricQuantity.threshold(
+                                    m.group(2), m.group(3), m.group(4), h.column());
                     if (number == null) {
                         return null;
                     }
@@ -613,12 +599,14 @@ public final class TableIntent {
                 return null;
             }
             String gap = text.substring(start, right.start());
-            if (!gap.matches(".*(?:或者|或是|或|和|与|以及|并且|而且|同时|还有|及|、).*")) {
+            if (!gap.matches(LEXICON.expand(".*(?:{{alternative.join}}|、).*"))) {
                 continue;
             }
             boolean or = gap.contains("或");
             if (left.entity() && right.entity() && left.column().equals(right.column())) {
-                if (gap.length() > 12 || !gap.matches("(?:和|与|或|还有|以及|或者|[、,]|那个|这个|及|还有那个)+")) {
+                if (gap.length() > 12
+                        || !gap.matches(
+                                LEXICON.expand("(?:{{subject.join}}|[、,]|那个|这个|及|还有那个)+"))) {
                     return null;
                 }
             } else if (!constrains(left, conditions) || !constrains(right, conditions)) {
@@ -633,7 +621,7 @@ public final class TableIntent {
             remaining.replace(
                     start,
                     right.start(),
-                    Pattern.compile("或者|或是|或|和|与|以及|并且|而且|同时|还有|及|、")
+                    Pattern.compile(LEXICON.expand("{{alternative.join}}|、"))
                             .matcher(gap)
                             .replaceAll(m -> " ".repeat(m.group().length())));
         }
@@ -642,99 +630,6 @@ public final class TableIntent {
 
     private static boolean constrains(Hit hit, List<Condition> conditions) {
         return hit.entity() || conditions.stream().anyMatch(c -> c.hit().equals(hit));
-    }
-
-    static @Nullable String operator(String op, @Nullable String suffix) {
-        if (suffix != null) {
-            return suffix.equals("以上") ? "gte" : "lte";
-        }
-        return switch (op) {
-            case "低于", "不到", "小于", "少于", "低过", "不足", "<" -> "lt";
-            case "不超过", "不高于", "小于等于", "<=" -> "lte";
-            case "不低于", "不少于", "大于等于", ">=" -> "gte";
-            case "为", "是", "=", "等于", "达到" -> "eq";
-            case "在" -> null;
-            default -> "gt";
-        };
-    }
-
-    static @Nullable BigDecimal scale(
-            String raw, @Nullable String magnitude, @Nullable String unit, String name) {
-        if (raw.length() > 24) {
-            return null;
-        }
-        var number = new BigDecimal(raw);
-        if ("%".equals(unit) && !name.matches(".*(%|％|率|同比|环比|占比|涨幅|跌幅|增速|换手|涨跌).*")) {
-            return null;
-        }
-        String header = TableVocabulary.normalize(name);
-        if ("美元".equals(unit) && !header.contains("美元")) {
-            return null;
-        }
-        if ("股".equals(unit) && !header.contains("股")) {
-            return null;
-        }
-        if (unit != null && unit.startsWith("平") && !header.matches(".*(平|面积|m2|m²).*")) {
-            return null;
-        }
-        if (magnitude == null && (unit == null || "%".equals(unit))) {
-            return number;
-        }
-        if (header.contains("%")) {
-            return null;
-        }
-        // 无单位标注时不能假设底表一定存元、平方米或股。
-        int base = unitExponent(header);
-        if (base < 0) {
-            return magnitude == null ? number : null;
-        }
-        int places =
-                magnitude == null
-                        ? 0
-                        : switch (magnitude) {
-                            case "十万" -> 5;
-                            case "百万" -> 6;
-                            case "千万" -> 7;
-                            case "百亿" -> 10;
-                            case "千亿" -> 11;
-                            case "百" -> 2;
-                            case "千" -> 3;
-                            case "万" -> 4;
-                            case "亿" -> 8;
-                            default -> 12;
-                        };
-        return number.scaleByPowerOfTen(places - base);
-    }
-
-    private static int unitExponent(String header) {
-        if (header.contains("万亿")) {
-            return 12;
-        }
-        if (header.contains("千亿")) {
-            return 11;
-        }
-        if (header.contains("百亿")) {
-            return 10;
-        }
-        if (header.contains("亿")) {
-            return 8;
-        }
-        if (header.contains("千万")) {
-            return 7;
-        }
-        if (header.contains("百万")) {
-            return 6;
-        }
-        if (header.contains("十万")) {
-            return 5;
-        }
-        if (header.contains("万")) {
-            return 4;
-        }
-        if (header.contains("千")) {
-            return 3;
-        }
-        return header.matches(".*(元|平方米|平米|人次|[(]股[)]).*") ? 0 : -1;
     }
 
     static ParseOutcome query(
@@ -798,7 +693,7 @@ public final class TableIntent {
             }
             var by =
                     candidates.stream()
-                            .filter(c -> c.name().matches(".*(名称|简称|公司|城市|地区|品牌|产品)"))
+                            .filter(c -> c.name().matches(LEXICON.expand(".*({{subject.label}})")))
                             .findFirst()
                             .orElse(candidates.getFirst());
             dims.add(DimensionRef.of(by.dimension()));

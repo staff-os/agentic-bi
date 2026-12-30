@@ -7,6 +7,7 @@ import io.staffos.agent.nlq.QueryRequirements;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -22,6 +23,7 @@ record MetricChoices(
         Scope scope,
         RuleBasedQuestionParser rules,
         QueryService queries) {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
 
     Clarify offer(Clarify c) {
         if (!"append".equals(c.kind())
@@ -154,12 +156,13 @@ record MetricChoices(
     private String substitute(String word, String metric) {
         int at = message.indexOf(word);
         String before = message.substring(0, at);
-        if (!before.isEmpty() && !before.matches(".*(?:的|看|统计|查询|查看|实际|[，,\\s])$")) {
+        if (!before.isEmpty()
+                && !before.matches(LEXICON.expand(".*(?:{{choice.verb}}|[，,\\s])$"))) {
             before += "的";
         }
         String after =
                 message.substring(at + word.length())
-                        .replaceFirst("(?:是多少|多少|得怎么样|怎么样|如何|呢)?[？?。！!\\s]*$", "");
+                        .replaceFirst(LEXICON.expand("(?:{{choice.ending}})?[？?。！!\\s]*$"), "");
         return before + metric + after;
     }
 

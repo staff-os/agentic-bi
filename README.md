@@ -281,6 +281,22 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 完整文档导航与推荐阅读顺序见 **[设计文档总索引](docs/design/README.md)**。
 
+要了解从接入业务表到返回答案的完整流程，可先读[问数技术设计与演进方案](docs/design/nlq-architecture-and-generalization.md)。文中区分现有实现、工程复测和待验证的自动建模与陌生业务改进方案。
+
+[P0 实施与复验](docs/design/nlq-p0-delivery.md)说明完整身份键如何从建模进入业务对象建议、共享维度如何隔离画像，以及如何观察和启用问数执行前的原句核对。
+
+[整库建模 P1](docs/design/database-modeling-p1.md)位于「企业 → 数据集 → 更多数据集操作 → 整库建模」。先在同一来源内分析已同步表，按业务粒度拆分，再由管理员一次确认多份独立草稿。默认不读业务行，支持有限验键、任务恢复和失败项重试。
+
+[问数 P2](docs/design/nlq-p2-delivery.md)由租户管理员在「企业 → 数据集 → 业务对象 → 发布包与效果跟踪 → 问数试点设置」分别启用。普通问数支持按已发布名称、别名解释多语言问题。「问数 → 对象问数」支持先核对条件，再按共同属性、发生时或指定观察日对齐同一来源的多份数据集。新能力默认关闭。
+
+[问数 P3](docs/design/nlq-p3-delivery.md)将整库推断的业务别名、共同实体和组合条件接入普通问数。管理员在整库建模候选中查看、搜索词义及其依据，发布时核对共享维度。组合条件沿用「多语言召回」试点，区分逐条筛选与分组汇总后筛选。不会自动发布或覆盖已发布的词义。
+
+[问数语言包](docs/design/language-packs.md)统一管理建模、路由、时间、条件和对象问数使用的词义。为已有语法增加语言时，在 [bi-core 语言目录](backend/bi-core/src/main/resources/io/staffos/language)登记语言并提供相应的字面词组。文档包含最小示例与回归步骤。
+
+[问数与自动建模规则审查](docs/design/nlq-audit.md)说明字段角色、业务用语、计量单位和成员排除的证据要求，列出缺少依据时应当澄清的场景及回归入口。
+
+[整库建模语义推断](docs/design/semantic-inference.md)通过 `BI_MODELING_INFERENCE=OFF|SHADOW|ACTIVE` 控制，默认关闭。启用时调用租户已配置的问数模型，生成并反查候选别名。共同实体由来源、键对、角色及权限证据决定。发布前核对口径，观察模式也会调用模型。
+
 [多语言问数设计](docs/design/multilingual-nlu-ir.md)的[阶段 0 与阶段 1](docs/design/multilingual-nlu-baseline.md)提供逐题回归对照和离线语义检查。[阶段 2](docs/design/multilingual-intent.md)增加可本地训练的中英意图分类器，默认关闭。首版仍处于工程验证期，不依据分类分数执行查询。
 
 [阶段 2.1 独立实验](docs/design/multilingual-intent-21.md)比较原分类器和 E5、XLM-RoBERTa 的微调结果。候选模型仅用于离线评估，复现见[实验脚本](scripts/nlu/experiments/README.md)。

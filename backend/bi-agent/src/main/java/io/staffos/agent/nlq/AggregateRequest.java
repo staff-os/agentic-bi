@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Metric;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,12 +10,16 @@ import org.jspecify.annotations.Nullable;
 
 /** 组内比例、按单位分摊和每笔均值。所有口径均取目录中的同源、同时间定义。 */
 record AggregateRequest(CatalogRequest request) {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern RATIO =
             Pattern.compile(
-                    "^(?:按|按照|各|每个?)(.{1,18}?)(?:分别)?(?:内部|分组|统计|汇总|分|里|中|的|，|,|各自|按|看|算|计算){1,4}(.+?)占(.+)$");
+                    LEXICON.expand(
+                            "^(?:按|按照|各|每个?)(.{1,18}?)(?:分别)?(?:{{aggregate.context}}|，|,|各自|按|看|算|计算){1,4}(.+?)占(.+)$"));
     private static final Pattern RATE =
             Pattern.compile(
-                    "^每(?:个|一)?(.{2,12}?)(?:平均|分摊|平摊)(?:用|消耗|产出|收取|产生|支出)?了?多少(.{1,16}?)[，,](?:用|按)?(?:总量|合计|总额)除以总(.{1,14})$");
+                    LEXICON.expand(
+                            "^每(?:个|一)?(.{2,12}?)(?:平均|分摊|平摊)(?:{{aggregate.verb}})?了?多少(.{1,16}?)[，,](?:用|按)?(?:总量|合计|总额)除以总(.{1,14})$"));
     private static final Pattern AVERAGE =
             Pattern.compile(
                     "^(?:按|按照|各个?|每个)(.{1,20}?)(?:分别)?(?:统计|计算|查看|汇总)?每(?:一)?(.{1,18}?)的?平均(.{2,30})$");

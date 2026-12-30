@@ -81,22 +81,7 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
 
     /** 单位本身带「万」时不再把数值写成几万，否则读回来会相差一万倍。 */
     static BigDecimal scale(String unit) {
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile("^(百万|千万|[百千万亿])").matcher(unit);
-        if (!m.find()) {
-            return BigDecimal.ONE;
-        }
-        return switch (m.group(1)) {
-            case "百" -> BigDecimal.valueOf(100);
-            case "千" ->
-                    unit.startsWith("千克") || unit.startsWith("千米") || unit.startsWith("千瓦")
-                            ? BigDecimal.ONE
-                            : BigDecimal.valueOf(1000);
-            case "万" -> WAN;
-            case "百万" -> BigDecimal.valueOf(1_000_000);
-            case "千万" -> BigDecimal.valueOf(10_000_000);
-            default -> YI;
-        };
+        return MetricQuantity.scale(unit);
     }
 
     /**

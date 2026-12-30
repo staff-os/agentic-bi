@@ -1,0 +1,14 @@
+{
+  "group.postfix": ["別", "ごとに"],
+  "rank.top": ["上位"],
+  "rank.bottom": ["下位"],
+  "sort.ascending": ["昇順"],
+  "sort.descending": ["降順"],
+  "binary.pair": ["と"],
+  "sum": ["合計"],
+  "filler": ["の", "を表示", "を教えて"],
+  "predicate.where": ["ただし"],
+  "predicate.positive": ["が"],
+  "stop": ["説明", "実行しない", "検索しない"],
+  "route.extra": ["を表示"]
+}

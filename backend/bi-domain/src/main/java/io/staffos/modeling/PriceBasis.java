@@ -1,5 +1,6 @@
 package io.staffos.modeling;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
 import io.staffos.query.protocol.QuantityUnit;
@@ -14,7 +15,8 @@ import org.jspecify.annotations.Nullable;
 
 /** 单价必须同时有价格含义、币种和计价基准。不能把“金额”列加上分母就当成价格。 */
 record PriceBasis(String name, String currency, String basis) {
-    private static final String MONEY = "(?:人民币元|人民币|元|美元|欧元|港币|港元|美金|CNY|USD|RMB|EUR|HKD)";
+    private static final Vocabulary TERMS = Vocabulary.of("measures");
+    private static final String MONEY = TERMS.rx("unit.currency");
     private static final String DENOMINATOR = "[\\p{IsHan}a-zA-Z]{1,6}";
     private static final Pattern RATE =
             Pattern.compile("(?i)^(" + MONEY + ")\\s*[/／]\\s*(" + DENOMINATOR + ")$");
@@ -28,8 +30,7 @@ record PriceBasis(String name, String currency, String basis) {
     private static final Pattern NAMED =
             Pattern.compile(
                     "(?i)^(?:[\\p{IsHan}a-z0-9]{0,26}(?:单价|单位价格)|(?:[a-z0-9]+_)*unit_price)$");
-    private static final Pattern UNSAFE =
-            Pattern.compile("均价|平均|累计|期初|期末|库存|余额|总价|折扣|税率|占比|估算|参考|建议|目标");
+    private static final Pattern UNSAFE = TERMS.pattern("currency.excluded");
 
     String unit() {
         return currency + "/" + basis;

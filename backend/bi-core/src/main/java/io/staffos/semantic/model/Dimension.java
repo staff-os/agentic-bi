@@ -99,9 +99,20 @@ public record Dimension(
      * @param aliases other spellings
      * @param label what a stored code stands for, shown in results; null shows the value itself
      */
-    public record DimensionValue(String value, List<String> aliases, @Nullable String label) {
+    public record DimensionValue(
+            String value,
+            List<String> aliases,
+            @Nullable String label,
+            @com.fasterxml.jackson.annotation.JsonInclude(
+                            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                    List<String> excludedBy) {
         public DimensionValue {
             aliases = io.staffos.common.Copies.list(aliases);
+            excludedBy = io.staffos.common.Copies.list(excludedBy);
+        }
+
+        public DimensionValue(String value, List<String> aliases, @Nullable String label) {
+            this(value, aliases, label, List.of());
         }
 
         public DimensionValue(String value, List<String> aliases) {
@@ -119,7 +130,7 @@ public record Dimension(
             }
             List<String> next = new java.util.ArrayList<>(aliases);
             next.add(alias);
-            return new DimensionValue(value, next, label);
+            return new DimensionValue(value, next, label, excludedBy);
         }
     }
 }

@@ -84,13 +84,13 @@ public final class QueryParser {
     static final Set<String> ROLLUPS = Set.of("none", "total", "detail");
     static final Set<String> CACHE = Set.of("prefer", "bypass", "only");
 
-    private final JsonMapper mapper = JsonMapper.builder().build();
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     /** Parses JSON text. */
     public SemanticQuery parse(String json) {
         JsonNode root;
         try {
-            root = mapper.readTree(json);
+            root = MAPPER.readTree(json);
         } catch (JacksonException e) {
             throw invalid("Query is not valid JSON: " + e.getOriginalMessage());
         }

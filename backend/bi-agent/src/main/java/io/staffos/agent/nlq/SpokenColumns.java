@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Metric;
@@ -11,14 +12,19 @@ import org.jspecify.annotations.Nullable;
 
 /** 处理同一数据源的显式列选择，区分分别列指标、筛掉记录和算术运算。 */
 record SpokenColumns(Dataset dataset, List<Metric> metrics, SemanticModel model) {
+    private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+
     private static final Pattern SEPARATE =
             Pattern.compile(
-                    "^(.+?)(?:分开|分别|分列|逐项|放在一起|一起|同时)(?:列出(?:来)?|展示|列示|显示|输出|报告|统计|给出|看)?$");
+                    LEXICON.expand("^(.+?)(?:{{column.layout}})(?:列出(?:来)?|{{column.action}})?$"));
     private static final Pattern ONLY =
             Pattern.compile(
-                    "^只(?:需要?|看|报|列出|显示|保留|统计|展示|要)(.+?)[，,；;](?:不看|不报|不展示|不显示|不用列出|无需列出)(.+)$");
+                    LEXICON.expand(
+                            "^只(?:需要?|{{column.request}})(.+?)[，,；;](?:{{column.hide}})(.+)$"));
     private static final Pattern TOTAL =
-            Pattern.compile("^(.+?)(?:的)?(?:一共|合计|总计|总共|加起来|总和)(?:是|有)?多少(钱|元|[\\p{IsHan}]{1,5})$");
+            Pattern.compile(
+                    LEXICON.expand(
+                            "^(.+?)(?:的)?(?:{{column.aggregate}})(?:是|有)?多少(钱|元|[\\p{IsHan}]{1,5})$"));
 
     List<Metric> select(String text) {
         String body = text.replaceFirst("^(?:请|帮我)?(?:把|将)?", "");

@@ -51,6 +51,15 @@ class FollowUpTest {
     }
 
     @Test
+    void explicitMemberRestrictionKeepsTheGroupingColumn() {
+        var grouped = ask("上周各渠道GMV");
+        var filtered = then(grouped, "只看直播").frame();
+        assertThat(filtered.filters()).containsEntry("channel", List.of("直播"));
+        assertThat(filtered.dimensions()).containsExactly("channel");
+        assertThat(then(filtered, "不按渠道拆分").frame().dimensions()).isEmpty();
+    }
+
+    @Test
     void aFollowUpKeepsWhatItDoesNotMention() {
         QuestionFrame byArea = ask("上周各大区GMV");
         ParseOutcome.Understood south = then(byArea, "那华南呢");

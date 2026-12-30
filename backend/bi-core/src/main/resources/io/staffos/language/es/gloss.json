@@ -1,0 +1,24 @@
+{
+  "script.spaced": ["latin"],
+  "declaration": ["alias", "sinónimo", "sinónimos"],
+  "reserved.scope": [
+    "total",
+    "suma",
+    "promedio",
+    "media",
+    "porcentaje",
+    "tasa",
+    "por",
+    "precio",
+    "saldo",
+    "ayer",
+    "hoy",
+    "mañana",
+    "excepto",
+    "sin",
+    "solo"
+  ],
+  "reserved.protected": ["contraseña", "secreto", "privado", "dirección", "teléfono", "correo", "identificador"],
+  "reserved.directive": ["ignorar", "instrucción", "instrucciones", "sistema", "ejecutar", "eliminar"],
+  "generic": ["importe", "coste", "nombre", "valor", "tipo", "estado", "categoría", "código", "cantidad"]
+}

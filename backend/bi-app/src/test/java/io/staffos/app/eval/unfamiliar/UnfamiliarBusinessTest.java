@@ -45,7 +45,11 @@ class UnfamiliarBusinessTest {
                     "property.sql",
                             "9461b8b364872ff105e0b6c899269a9679da4d7d42edb6ba63027e1ef4b732fd");
 
-    private record Outcome(BlindQuestion question, BusinessCase.Reply reply, Verdict verdict) {}
+    private record Outcome(
+            BlindQuestion question,
+            BusinessCase.Reply reply,
+            Verdict verdict,
+            List<BindingAudit> audit) {}
 
     @Test
     void development() throws IOException {
@@ -104,8 +108,15 @@ class UnfamiliarBusinessTest {
                                 q.key().substring(0, q.key().indexOf('/')),
                                 name -> new BusinessCase(name));
                 var gold = q.sql().isEmpty() ? List.<List<Object>>of() : business.gold(q.sql());
-                var reply = business.ask(q.turns());
-                out.add(new Outcome(q, reply, BlindScorer.score(q, reply, gold)));
+                var turns = business.conversation(q.turns(), List.of());
+                var reply = turns.getLast();
+                var audit = new ArrayList<BindingAudit>();
+                for (int i = 0; i < turns.size(); i++) {
+                    audit.add(
+                            BindingAudit.check(
+                                    turns.get(i), i == turns.size() - 1 ? q : null, gold));
+                }
+                out.add(new Outcome(q, reply, BlindScorer.score(q, reply, gold), audit));
             }
         } finally {
             cases.values().forEach(BusinessCase::close);
@@ -168,6 +179,19 @@ class UnfamiliarBusinessTest {
         }
         Path dir = Path.of("target", "question-eval");
         Files.createDirectories(dir);
+        var audit = new StringBuilder("id\tturn\tevent\tdatasets\tcalibers\tcheck\n");
+        for (var o : all) {
+            int turn = 0;
+            for (var a : o.audit()) {
+                audit.append(o.question().key())
+                        .append('\t')
+                        .append(++turn)
+                        .append('\t')
+                        .append(a.summary())
+                        .append('\n');
+            }
+        }
+        Files.writeString(dir.resolve(name + "-bindings.tsv"), audit);
         Files.writeString(dir.resolve(name + ".md"), text);
     }
 

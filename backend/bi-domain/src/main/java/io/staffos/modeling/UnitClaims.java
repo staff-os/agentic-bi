@@ -1,6 +1,7 @@
 package io.staffos.modeling;
 
 import io.staffos.datasource.TableMeta;
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -9,16 +10,21 @@ import java.util.regex.Pattern;
 
 /** 合并独立声明。货币种类和数值倍率分别核对，不能将“币种为人民币”等同于“单位为元”。 */
 final class UnitClaims {
+    private static final Vocabulary TERMS = Vocabulary.of("measures");
+
     private static final Pattern BRACKETS =
             Pattern.compile(
                     "[（(\\[【]\\s*(?:(?:计量)?单位\\s*[:：=]?\\s*)?([^()（）\\[\\]【】]{1,20}?)\\s*[)）\\]】]");
     private static final Pattern MARKER =
             Pattern.compile(
-                    "(?i)(计价基准|计量单位|金额单位|单位|币种|币别|货币|倍率|currency|unit|scale)\\s*[:：=]\\s*([^\\s,，;；。()（）\\[\\]【】]+)");
+                    "(?i)(" + TERMS.rxGroup("claim") + ")\\s*[:：=]\\s*([^\\s,，;；。()（）\\[\\]【】]+)");
     private static final Pattern ISO =
-            Pattern.compile("(?i)(?<![a-z])(?:CNY|RMB|USD|EUR|HKD)(?![a-z])");
+            Pattern.compile(
+                    "(?i)(?<![a-z])"
+                            + Vocabulary.of("measures", "und").rx("unit.currency")
+                            + "(?![a-z])");
     private static final Pattern MONETARY =
-            Pattern.compile("(?:人民币元?|美元|美金|港元|港币|欧元|百万元|千万元|万元|千元|百元|亿元)");
+            Pattern.compile(TERMS.rx("currency.explicit") + "|" + TERMS.rx("unit.scaled"));
     private final Set<String> units = new LinkedHashSet<>();
     private final Set<String> currencies = new LinkedHashSet<>();
     private final Set<String> factors = new LinkedHashSet<>();
@@ -49,11 +55,11 @@ final class UnitClaims {
         while (named.find()) {
             String key = named.group(1);
             String value = named.group(2);
-            if (key.matches("(?i)币种|币别|货币|currency")) {
+            if (TERMS.is("claim.currency", key)) {
                 currency(value);
-            } else if (key.matches("(?i)倍率|scale")) {
+            } else if (TERMS.is("claim.factor", key)) {
                 factors.add(value);
-            } else if ("计价基准".equals(key)) {
+            } else if (TERMS.is("claim.basis", key)) {
                 invalid = true;
             } else {
                 required(value);

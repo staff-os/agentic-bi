@@ -181,6 +181,42 @@ public final class QueryService implements Today {
         return answer(query, scope).result();
     }
 
+    /**
+     * 轻量级内部探测查询（用于对比期覆盖检查等）：沿用完整的编译、权限、行过滤、并发调度与结果缓存，
+     * 但不写入跨实例下载存储、不额外查询时效与质量记录。
+     */
+    public QueryResult probe(SemanticQuery query, Scope scope) {
+        return measurements.request(
+                Path.EXECUTE,
+                () -> {
+                    var compiled = compile(query, scope);
+                    String dataVersion = versions.version(compiled.dataSource());
+                    var rows =
+                            new Rows(limits.previewRows(), Integer.MAX_VALUE, false, Kind.SEMANTIC);
+                    String key = "probe|" + cacheKey(compiled, dataVersion, rows);
+                    String requested = compiled.query().effectiveOptions().cache();
+                    String cacheMode =
+                            compiled.snapshotCutoff() != null && !"only".equals(requested)
+                                    ? "bypass"
+                                    : requested;
+                    if (!"bypass".equals(cacheMode)) {
+                        var hit = measurements.stage(Stage.CACHE, () -> cache.get(key));
+                        if (hit.isPresent()) {
+                            return hit.get();
+                        }
+                        if ("only".equals(cacheMode)) {
+                            throw new BiException(
+                                    ErrorCode.NOT_FOUND, "No cached result for this query");
+                        }
+                    }
+                    QueryResult result =
+                            measurements.execution(
+                                    () -> run(compiled, scope, dataVersion, rows, false));
+                    cache.put(key, Objects.requireNonNull(result));
+                    return result;
+                });
+    }
+
     /** 问数需要同时保存用户原始要求和引擎本次真正采用的范围。 */
     public record Answer(SemanticQuery effective, QueryResult result) {}
 
@@ -225,25 +261,7 @@ public final class QueryService implements Today {
 
     private QueryResult cached(CompiledQuery compiled, Scope scope, Rows rows) {
         String dataVersion = versions.version(compiled.dataSource());
-        String key =
-                Hashing.shortSha256(
-                        compiled.fingerprint()
-                                + "|"
-                                + compiled.warnings()
-                                + "|"
-                                // Row rules can name single users, which only shows in the filters
-                                // of the SQL.
-                                + compiled.sqlHash()
-                                + "|"
-                                + compiled.calibers()
-                                + "|"
-                                + compiled.aclFingerprint()
-                                + "|"
-                                + compiled.modelVersion()
-                                + "|"
-                                + dataVersion
-                                + "|"
-                                + rows);
+        String key = cacheKey(compiled, dataVersion, rows);
         // 新快照可能比后台记录的数据版本先到达。普通最新查询重新选日，显式只读缓存仍严格遵守。
         String requested = compiled.query().effectiveOptions().cache();
         String cacheMode =
@@ -426,7 +444,37 @@ public final class QueryService implements Today {
                 new ResultStore.Stored(scope.userId(), scope.tenant(), rows, result.lineage()));
     }
 
+    private static String cacheKey(CompiledQuery compiled, String dataVersion, Rows rows) {
+        return Hashing.shortSha256(
+                compiled.fingerprint()
+                        + "|"
+                        + compiled.warnings()
+                        + "|"
+                        // Row rules can name single users, which only shows in the filters
+                        // of the SQL.
+                        + compiled.sqlHash()
+                        + "|"
+                        + compiled.calibers()
+                        + "|"
+                        + compiled.aclFingerprint()
+                        + "|"
+                        + compiled.modelVersion()
+                        + "|"
+                        + dataVersion
+                        + "|"
+                        + rows);
+    }
+
     private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion, Rows rows) {
+        return run(compiled, scope, dataVersion, rows, !rows.exact());
+    }
+
+    private QueryResult run(
+            CompiledQuery compiled,
+            Scope scope,
+            String dataVersion,
+            Rows rows,
+            boolean persistResult) {
         Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
         Duration requested = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
         Duration timeout =
@@ -495,7 +543,7 @@ public final class QueryService implements Today {
                         compiled.maskedFields(),
                         compiled.params().stream().map(String::valueOf).toList());
         String resultId = Ids.newId("res");
-        if (!rows.exact()) {
+        if (persistResult) {
             var stored = new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage);
             measurements.stage(
                     Stage.STORE,

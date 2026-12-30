@@ -39,10 +39,66 @@ public class BusinessQuery {
             @Nullable Ref relation,
             @Nullable String asOf,
             LocalDate start,
-            LocalDate end) {
+            LocalDate end,
+            List<Ref> relations,
+            @Nullable String calculation,
+            @Nullable String grain) {
         public Selection {
             datasets = io.staffos.common.Copies.list(datasets);
             measures = io.staffos.common.Copies.list(measures);
+            relations = io.staffos.common.Copies.list(relations);
+        }
+
+        /** 保留单路径的原调用契约。 */
+        public Selection(
+                String session,
+                List<String> datasets,
+                List<Measure> measures,
+                @Nullable String groupKey,
+                @Nullable String filterKey,
+                @Nullable String option,
+                @Nullable Ref relation,
+                @Nullable String asOf,
+                LocalDate... range) {
+            this(
+                    session,
+                    datasets,
+                    measures,
+                    groupKey,
+                    filterKey,
+                    option,
+                    relation,
+                    asOf,
+                    range.length == 2 ? range[0] : null,
+                    range.length == 2 ? range[1] : null,
+                    List.of(),
+                    null,
+                    null);
+        }
+
+        public List<Ref> links() {
+            return relation == null ? relations : List.of(relation);
+        }
+
+        Selection withoutOption() {
+            return withoutOption(filterKey);
+        }
+
+        Selection withoutOption(@Nullable String key) {
+            return new Selection(
+                    session,
+                    datasets,
+                    measures,
+                    groupKey,
+                    key,
+                    null,
+                    relation,
+                    asOf,
+                    start,
+                    end,
+                    relations,
+                    calculation,
+                    grain);
         }
     }
 
@@ -57,6 +113,30 @@ public class BusinessQuery {
     private final OntologyPaths paths;
     private final PermissionEngine permissions;
     private final QueryService queries;
+    private java.util.function.ToLongFunction<String> settingsRevision = t -> 0;
+    private java.util.function.Predicate<String> multiple = t -> false;
+    private java.util.function.Predicate<String> temporal = t -> false;
+
+    public void pilots(
+            java.util.function.Predicate<String> multiFact,
+            java.util.function.Predicate<String> history) {
+        multiple = multiFact;
+        temporal = history;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configure(QueryPilots settings) {
+        pilots(t -> settings.current(t).multiFact(), t -> settings.current(t).temporal());
+        settingsRevision = t -> settings.current(t).revision();
+    }
+
+    long revision(String tenant) {
+        return settingsRevision.applyAsLong(tenant);
+    }
+
+    boolean enabled(String tenant, boolean history) {
+        return (history ? temporal : multiple).test(tenant);
+    }
 
     public BusinessQuery(OntologyPaths paths, PermissionEngine permissions, QueryService queries) {
         this.paths = paths;
@@ -76,8 +156,22 @@ public class BusinessQuery {
                 || selection.start().plusYears(10).isBefore(selection.end())) {
             throw invalid("MISSING_CONDITIONS", "请选择会话、一至五个指标和不超过十年的完整日期范围");
         }
-        if (selection.relation() == null && selection.asOf() != null) {
+        if (selection.relation() != null && !selection.relations().isEmpty()
+                || selection.relations().size() > 5) {
+            throw invalid("AMBIGUOUS_OBJECT", "请为每份事实只指定一条有效关系");
+        }
+        if (selection.links().isEmpty() && selection.asOf() != null) {
             throw invalid("TIME_ROLE_REQUIRED", "请先指定按观察时点归属的关系");
+        }
+        if (selection.grain() != null
+                && !List.of("day", "week", "month", "quarter", "year")
+                        .contains(selection.grain())) {
+            throw invalid("GRAIN_MISMATCH", "请明确选择日、周、月、季度或年");
+        }
+        if (selection.calculation() != null
+                && (selection.measures().size() != 2
+                        || !List.of("DIFFERENCE", "RATIO").contains(selection.calculation()))) {
+            throw invalid("GRAIN_MISMATCH", "差额和比例需要两个明确、有序的指标");
         }
     }
 
@@ -98,6 +192,7 @@ public class BusinessQuery {
 
     public Plan plan(SemanticModel model, Scope scope, Selection request, @Nullable String value) {
         requireSelection(request);
+        requireEnabled(scope, request);
         var objects = new ArrayList<OntologyAsset>();
         var metrics = new ArrayList<MetricRef>();
         var roles = new ArrayList<String>();
@@ -105,13 +200,22 @@ public class BusinessQuery {
         var refs = new LinkedHashSet<Ref>();
         for (var selected : request.measures()) {
             var asset = OntologyPaths.resolve(model, scope, selected.asset(), request.datasets());
+            permissions.requireDomain(model, asset.domain(), scope, "业务对象");
             Metric m = metric(model, scope, asset, selected.metric());
             var ref = new MetricRef(m.key(), m.defaultCaliber(), null);
             if (metrics.contains(ref)) {
                 throw invalid("AMBIGUOUS_OBJECT", "同一指标出现多次，请选择一个来源");
             }
             var c = model.caliber(m.defaultCaliber()).orElseThrow(OntologyPaths::hidden);
-            if (asset.occurredAt() != null && !Objects.equals(asset.occurredAt(), c.timeField())) {
+            if (asset.occurredAt() != null && !Objects.equals(asset.occurredAt(), c.timeField())
+                    || eventPath(model, scope, request, asset)
+                            && !Objects.equals(
+                                    Objects.requireNonNullElse(
+                                            asset.occurredAt(),
+                                            model.dataset(asset.dataset())
+                                                    .orElseThrow()
+                                                    .timeField()),
+                                    c.timeField())) {
                 throw invalid("TIME_ROLE_REQUIRED", "事件时间与指标口径不一致");
             }
             metrics.add(ref);
@@ -128,42 +232,36 @@ public class BusinessQuery {
         var profile = first.profile();
         if (objects.stream().map(OntologyAsset::id).distinct().count() > 1) {
             commonGrain(scope, model, objects, request);
+            roles.add("各事实按各自业务时间独立汇总，再按共同范围对齐。缺少的分支不补零。");
         }
         String group = request.groupKey();
         SemanticModel view = model;
-        if (request.relation() == null) {
+        if (request.links().isEmpty()) {
             if (group != null) {
                 requireGroup(model, scope, objects, group);
             }
         } else {
-            var link = OntologyPaths.resolve(model, scope, request.relation(), request.datasets());
-            var relation = link.relation();
-            if (relation == null
-                    || !relation.source().equals(OntologyPaths.ref(first))
-                    || objects.stream().anyMatch(a -> !first.id().equals(a.id()))
-                    || group == null) {
-                throw hidden();
+            if (group == null) {
+                throw invalid("MISSING_CONDITIONS", "请指定按关系归属的分组维度");
             }
-            var r = paths.bind(model, scope, link, request.asOf());
-            paths.requireCertified(model, scope, link, request.asOf());
-            view = r.apply(model, group, scope, permissions);
-            refs.add(request.relation());
-            refs.add(relation.target());
-            roles.add(
-                    link.label()
-                            + " · "
-                            + switch (relation.timeBinding().mode()) {
-                                case AT_EVENT -> "按业务发生时间归属";
-                                case AS_OF -> "按 " + request.asOf() + " 的归属";
-                                case STATIC -> "按固定关系";
-                                case VERSION_KEY -> "按版本键归属";
-                            });
+            var projection =
+                    paths.project(
+                            model,
+                            scope,
+                            objects,
+                            request.links(),
+                            request.datasets(),
+                            group,
+                            request.asOf());
+            view = projection.view();
+            refs.addAll(projection.references());
+            roles.addAll(projection.descriptions());
         }
         var filter = filter(model, scope, objects, request.filterKey(), value);
         var time =
                 new TimeSpec(
                         null,
-                        null,
+                        request.grain(),
                         TimeSpec.TimeRange.absolute(request.start(), request.end()),
                         List.of(),
                         profile == null ? null : profile.zone(),
@@ -173,7 +271,7 @@ public class BusinessQuery {
                         SemanticQuery.VERSION,
                         null,
                         metrics,
-                        List.of(),
+                        calculation(request, model, roles),
                         group == null ? List.of() : List.of(DimensionRef.of(group)),
                         filter,
                         null,
@@ -194,6 +292,19 @@ public class BusinessQuery {
         if (filter != null) {
             roles.add(model.dimension(filter.field()).orElseThrow().name() + "已限定为所选取值");
         }
+        String grain = request.grain();
+        if (grain != null) {
+            roles.add(
+                    "按"
+                            + switch (grain) {
+                                case "day" -> "日";
+                                case "week" -> "周";
+                                case "month" -> "月";
+                                case "quarter" -> "季度";
+                                default -> "年";
+                            }
+                            + "分别核算");
+        }
         String title =
                 request.start()
                         + " 至 "
@@ -203,6 +314,70 @@ public class BusinessQuery {
                         + String.join("、", labels);
         return new Plan(
                 view, q, List.copyOf(refs), List.copyOf(roles), title, compiled.aclFingerprint());
+    }
+
+    void requireEnabled(Scope scope, Selection request) {
+        long distinct = request.measures().stream().map(Measure::asset).distinct().count();
+        boolean needsMulti =
+                distinct > 1 && (request.groupKey() == null || !request.links().isEmpty())
+                        || request.calculation() != null
+                        || request.grain() != null && (distinct > 1 || request.links().isEmpty());
+        if (needsMulti && !multiple.test(scope.tenant())
+                || !request.relations().isEmpty() && !temporal.test(scope.tenant())
+                || !request.links().isEmpty()
+                        && request.grain() != null
+                        && !temporal.test(scope.tenant())) {
+            throw invalid("PILOT_DISABLED", "该查询扩展尚未启用或已停用，请重新选择");
+        }
+    }
+
+    private static boolean eventPath(
+            SemanticModel model, Scope scope, Selection request, OntologyAsset asset) {
+        return request.links().stream()
+                .map(r -> OntologyPaths.resolve(model, scope, r, request.datasets()).relation())
+                .anyMatch(r ->
+                        r != null
+                                && r.source().equals(OntologyPaths.ref(asset))
+                                && r.timeBinding().mode() == OntologyAsset.Mode.AT_EVENT);
+    }
+
+    private static List<SemanticQuery.Derived> calculation(
+            Selection request, SemanticModel model, List<String> descriptions) {
+        if (request.calculation() == null) {
+            return List.of();
+        }
+        var first = request.measures().getFirst();
+        var second = request.measures().getLast();
+        var a = model.metric(first.metric()).orElseThrow(OntologyPaths::hidden);
+        var b = model.metric(second.metric()).orElseThrow(OntologyPaths::hidden);
+        if (model.datasetsOf(a.key()).equals(model.datasetsOf(b.key()))
+                || a.unit().isBlank()
+                || !a.unit().equals(b.unit())
+                || !additive(a, model)
+                || !additive(b, model)) {
+            throw invalid("GRAIN_MISMATCH", "仅能用两份不同事实中可相加、同单位的已发布总量进行跨事实计算");
+        }
+        if ("DIFFERENCE".equals(request.calculation())) {
+            descriptions.add("差额为 " + a.name() + " 减 " + b.name() + "，单位 " + a.unit());
+            return List.of(
+                    new SemanticQuery.Derived("calculated_value", a.key() + " - " + b.key()));
+        }
+        descriptions.add("合计之比为 " + a.name() + " 除以 " + b.name() + "。分母为零或任一侧缺失时留空，不推断转化关系。");
+        return List.of(
+                new SemanticQuery.Derived(
+                        "metric_ratio", "ratio(" + a.key() + ", " + b.key() + ")"));
+    }
+
+    private static boolean additive(Metric m, SemanticModel model) {
+        var c = model.caliber(m.defaultCaliber()).orElseThrow(OntologyPaths::hidden);
+        var agg = c.aggregation();
+        return c.status() == io.staffos.semantic.model.Enums.CaliberStatus.ACTIVE
+                && c.additivity() == io.staffos.semantic.model.Enums.Additivity.ADDITIVE
+                && agg != null
+                && (agg.fn() == io.staffos.semantic.model.Enums.AggFunction.SUM
+                        || agg.fn() == io.staffos.semantic.model.Enums.AggFunction.COUNT)
+                && !"percent".equals(m.format())
+                && m.key().matches("[a-zA-Z_][a-zA-Z_0-9]*");
     }
 
     private static @Nullable FilterNode filter(
@@ -252,7 +427,7 @@ public class BusinessQuery {
             Scope scope, SemanticModel model, List<OntologyAsset> objects, Selection request) {
         var first = objects.getFirst();
         var common = first.profile();
-        if (common == null || request.relation() != null || request.groupKey() == null) {
+        if (common == null || common.namespace().isBlank() || common.timeRole().isBlank()) {
             throw invalid("GRAIN_MISMATCH", "跨对象分析请确认共同分组字段、编码体系和时间角色");
         }
         var source = model.dataset(first.dataset()).orElseThrow().dataSource();
@@ -262,6 +437,8 @@ public class BusinessQuery {
             var p = a.profile();
             var ds = model.dataset(a.dataset()).orElseThrow();
             if (p == null
+                    || p.timeRole().isBlank()
+                    || !a.domain().equals(first.domain())
                     || !common.namespace().equals(p.namespace())
                     || !common.zone().equals(p.zone())
                     || !common.calendar().equals(p.calendar())

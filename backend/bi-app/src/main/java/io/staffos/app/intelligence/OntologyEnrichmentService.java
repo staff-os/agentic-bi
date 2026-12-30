@@ -65,6 +65,7 @@ public class OntologyEnrichmentService {
     private final RuleProvenanceStore provenanceStore;
     private final SemanticQueryDifferenceStore differenceStore;
     private final Clock clock;
+    private final io.staffos.query.acl.PermissionEngine permissions;
 
     public OntologyEnrichmentService(
             ModelingService modeling,
@@ -73,7 +74,9 @@ public class OntologyEnrichmentService {
             FieldValueProfileStore profileStore,
             RuleProvenanceStore provenanceStore,
             SemanticQueryDifferenceStore differenceStore,
+            io.staffos.query.acl.PermissionEngine permissions,
             Clock clock) {
+        this.permissions = permissions;
         this.modeling = modeling;
         this.dataSources = dataSources;
         this.semantics = semantics;
@@ -320,14 +323,21 @@ public class OntologyEnrichmentService {
         if (source.type() == DataSourceType.FILE) {
             throw new BiException(ErrorCode.INVALID_REQUEST, "文件数据源暂不支持值域画像");
         }
-        TableMeta baseTable =
+        var matches =
                 dataSources.tables(scope.tenant(), source.key()).stream()
                         .filter(t -> t.name().equalsIgnoreCase(draft.base().table()))
-                        .findFirst()
-                        .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "未找到已同步的主表元数据"));
+                        .toList();
+        if (matches.size() != 1 || !draft.segments().isEmpty()) {
+            throw new BiException(ErrorCode.CONFLICT, "需要唯一且已同步的物理主表才能采集画像");
+        }
+        TableMeta baseTable = matches.getFirst();
         Set<String> protectedCols = new LinkedHashSet<>();
         for (DatasetSpec.FieldSpec f : draft.fields()) {
-            if (f.sensitivity() >= SENSITIVE_LEVEL && !f.calculated() && f.column() != null) {
+            if ((f.sensitivity() >= SENSITIVE_LEVEL
+                            || f.sensitivity() > scope.clearance()
+                            || f.suspectedSensitive())
+                    && !f.calculated()
+                    && f.column() != null) {
                 protectedCols.add(f.column().toLowerCase(Locale.ROOT));
             }
         }
@@ -339,7 +349,15 @@ public class OntologyEnrichmentService {
             List<FieldValueProfile> profiles =
                     FieldValueProfiler.profileTable(
                             conn, scope.tenant(), source.key(), baseTable, protectedCols, clock);
-            profileStore.replaceTable(scope.tenant(), source.key(), baseTable.name(), profiles);
+            String binding = ProfileBinding.of(source, draft);
+            if (!binding.equals(
+                    ProfileBinding.of(
+                            dataSources.get(scope.tenant(), source.key()),
+                            resolveDraft(scope, datasetKey)))) {
+                throw new BiException(ErrorCode.CONFLICT, "采集期间画像依据发生变化，请重试");
+            }
+            profileStore.replaceTable(
+                    scope.tenant(), source.key(), baseTable.name(), binding, profiles);
             return profiles;
         } catch (SQLException ex) {
             throw new BiException(ErrorCode.INTERNAL, "值域画像采集失败，请稍后重试");
@@ -353,7 +371,10 @@ public class OntologyEnrichmentService {
         if (draft.base().customSql()) {
             return List.of();
         }
-        return profileStore.listByTable(scope.tenant(), draft.dataSource(), draft.base().table());
+        String binding =
+                ProfileBinding.of(dataSources.get(scope.tenant(), draft.dataSource()), draft);
+        return profileStore.listByTable(
+                scope.tenant(), draft.dataSource(), draft.base().table(), binding);
     }
 
     /** Records a sanitized structural diff when a user edits an AI-generated SemanticQuery. */
@@ -503,51 +524,101 @@ public class OntologyEnrichmentService {
                 .toList();
     }
 
-    /**
-     * Builds sanitized fallback-code notes keyed by dimension key for {@link
-     * io.staffos.agent.nlq.SemanticQueryContextPacker}. Sensitive fields are always excluded.
-     */
+    /** 只有本轮唯一绑定、未受行级限制且采集依据仍有效的主表字段能贡献提示。 */
     public Map<String, String> fallbackNotesForDimensions(
-            String tenant, SemanticModel model, Set<String> dimensionKeys) {
-        if (dimensionKeys == null || dimensionKeys.isEmpty()) {
+            SemanticModel limited, Scope scope, Set<String> dimensionKeys) {
+        if (dimensionKeys.isEmpty()) {
             return Map.of();
         }
-        Map<String, String> out = new LinkedHashMap<>();
-        for (Dataset ds : model.forTenant(tenant).datasets()) {
-            if (ds.customSql() || ds.baseTable().isBlank()) {
+        var model = limited.forTenant(scope.tenant());
+        var current = semantics.current(scope);
+        // 限定范围或补入授权成员都会生成临时版本。逐项比对当前发布对象，不能只比较版本号。
+        record Binding(Dataset dataset, DatasetField field) {}
+        Map<String, List<Binding>> bindings = new LinkedHashMap<>();
+        // 限定模型会移除范围外的指标，但仍可能保留原始数据集目录。
+        var sources =
+                model.metrics().stream()
+                        .filter(m -> SemanticSearch.queryable(model, m, scope))
+                        .filter(m ->
+                                current.metric(m.key())
+                                        .filter(m::equals)
+                                        .filter(v -> SemanticSearch.queryable(current, v, scope))
+                                        .isPresent())
+                        .filter(m -> current.datasetsOf(m.key()).equals(model.datasetsOf(m.key())))
+                        .flatMap(m -> model.datasetsOf(m.key()).stream())
+                        .collect(Collectors.toSet());
+        for (Dataset ds : model.datasets()) {
+            if (!sources.contains(ds.key()) || !SemanticSearch.visible(model, ds.domain(), scope)) {
                 continue;
             }
-            List<FieldValueProfile> profiles = null;
-            for (DatasetField field : ds.fields()) {
+            for (var field : ds.fields()) {
                 String dim = field.dimension();
-                if (dim == null
-                        || !dimensionKeys.contains(dim)
-                        || out.containsKey(dim)
-                        || field.sensitivity() >= SENSITIVE_LEVEL) {
-                    continue;
-                }
-                String colName = extractBaseColumn(ds.baseAlias(), field.expr());
-                if (colName == null) {
-                    continue;
-                }
-                if (profiles == null) {
-                    profiles = profileStore.listByTable(tenant, ds.dataSource(), ds.baseTable());
-                }
-                for (FieldValueProfile p : profiles) {
-                    if (!p.protectedColumn()
-                            && p.columnName().equalsIgnoreCase(colName)
-                            && !p.fallbackCodes().isEmpty()) {
-                        String note =
-                                FallbackValueDetector.formatNote(
-                                        p.fallbackCodes(), p.sampledRows());
-                        if (!note.isBlank()) {
-                            out.put(dim, note);
-                        }
-                    }
+                if (dim != null && dimensionKeys.contains(dim)) {
+                    bindings.computeIfAbsent(dim, k -> new java.util.ArrayList<>())
+                            .add(new Binding(ds, field));
                 }
             }
         }
-        return out;
+        Map<String, String> out = new LinkedHashMap<>();
+        Map<String, List<FieldValueProfile>> loaded = new LinkedHashMap<>();
+        for (var entry : bindings.entrySet()) {
+            if (entry.getValue().size() != 1) {
+                continue;
+            }
+            var binding = entry.getValue().getFirst();
+            var ds = binding.dataset();
+            var field = binding.field();
+            String column = extractBaseColumn(ds.baseAlias(), field.expr());
+            if (column == null
+                    || !eligible(ds, field, scope, column)
+                    || current.dataset(ds.key()).filter(ds::equals).isEmpty()
+                    || !visible(current, scope, entry.getKey())
+                    || !visible(model, scope, entry.getKey())) {
+                continue;
+            }
+            for (var p :
+                    loaded.computeIfAbsent(ds.key(), k -> availableProfiles(current, ds, scope))) {
+                if (!p.protectedColumn()
+                        && column.equalsIgnoreCase(p.columnName())
+                        && !p.fallbackCodes().isEmpty()) {
+                    out.put(
+                            entry.getKey(),
+                            FallbackValueDetector.formatNote(p.fallbackCodes(), p.sampledRows()));
+                }
+            }
+        }
+        return Map.copyOf(out);
+    }
+
+    private static boolean visible(SemanticModel model, Scope scope, String key) {
+        return model.dimension(key)
+                .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                .isPresent();
+    }
+
+    private static boolean eligible(Dataset ds, DatasetField field, Scope scope, String column) {
+        return ds.family() == null
+                && !ds.customSql()
+                && !ds.baseTable().isBlank()
+                && !field.calculated()
+                && !FallbackValueDetector.isProtectedColumnName(column)
+                && field.sensitivity() < SENSITIVE_LEVEL
+                && field.sensitivity() <= scope.clearance();
+    }
+
+    private List<FieldValueProfile> availableProfiles(
+            SemanticModel model, Dataset ds, Scope scope) {
+        try {
+            if (!permissions.rowFilters(model, ds, scope).isEmpty()) {
+                return List.of();
+            }
+            var source = dataSources.get(scope.tenant(), ds.dataSource());
+            return profileStore.listByTable(
+                    scope.tenant(), ds.dataSource(), ds.baseTable(), ProfileBinding.of(source, ds));
+        } catch (BiException unavailable) {
+            // 缺少权限或来源已撤回时只放弃画像，不扩大搜索范围。
+            return List.of();
+        }
     }
 
     private static @Nullable String extractBaseColumn(String baseAlias, String expr) {

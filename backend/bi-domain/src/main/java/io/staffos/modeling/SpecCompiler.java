@@ -535,12 +535,21 @@ public final class SpecCompiler {
                         new PhysicalTable.Column(
                                 name,
                                 c.dataType(),
-                                sensitivity.getOrDefault(name, 0),
+                                // 没有建成可见字段的原始列，也不能经物理目录意外变成公开列。
+                                sensitivity.computeIfAbsent(name, ignored -> omittedLevel(c)),
                                 Objects.toString(c.remarks(), "")));
             }
         }
         b.putTable(new PhysicalTable(spec.dataSource(), meta.name(), MODELED, cols, Map.of()))
                 .own(Owned.TABLE, spec.dataSource() + "." + meta.name(), tenant);
+    }
+
+    private static int omittedLevel(TableMeta.Column column) {
+        int level =
+                Math.max(
+                        FieldInference.fileSensitivity(column.name()),
+                        FieldInference.fileSensitivity(Objects.toString(column.remarks(), "")));
+        return level >= 2 ? level : 0;
     }
 
     /** Whether a metric of the spec aggregates or filters on the field. */

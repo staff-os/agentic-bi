@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import java.util.ArrayList;
@@ -17,12 +18,16 @@ import org.jspecify.annotations.Nullable;
  * @param at where its words start; -1 when there are none
  */
 record Ranking(@Nullable Integer top, boolean ascending, int at) {
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
     /** How many are kept when the question only says 最高. */
     static final int DEFAULT = 10;
 
     private static final Pattern TOP =
             Pattern.compile(
                     "(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9一二两三四五六七八九十天日周年%％]|个?月|个?星期)");
+    private static final Pattern TRAILING_TAKE =
+            Pattern.compile("[，,]?(?:仅|只)?" + Vocabulary.of("request").rx("group.return") + "$");
     private static final Pattern BOTTOM =
             Pattern.compile(
                     "(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9一二两三四五六七八九十天日周年.%％]|个?月|个?星期)");
@@ -58,7 +63,10 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
         String q = text.toLowerCase(Locale.ROOT);
         Matcher t = TOP.matcher(q);
         if (t.find()) {
-            return new Ranking(TimePhrases.number(t.group(1)), false, t.start());
+            var before = q.substring(0, t.start());
+            var ascending = SpokenOrder.direction(TRAILING_TAKE.matcher(before).replaceFirst(""));
+            return new Ranking(
+                    TimePhrases.number(t.group(1)), Boolean.TRUE.equals(ascending), t.start());
         }
         Matcher b = BOTTOM.matcher(q);
         if (b.find()) {
@@ -68,9 +76,8 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
         if (most.find()) {
             if (most.group(2) == null
                     && (FIRST.matcher(q).find()
-                            || q.matches(".*哪一?[个位家条种类座处](?!季度|月|周|星期|年|天|日|小时).*")
-                                    && !q.matches(
-                                            ".*(?:各自|每个|分别|并列|环比|同比|跌幅|下降|降幅|增幅|下滑|上涨|变化).*"))) {
+                            || q.matches(LEXICON.expand(".*哪一?[个位家条种类座处](?!季度|{{rank.period}}).*"))
+                                    && !q.matches(LEXICON.expand(".*(?:{{rank.modifier}}).*")))) {
                 return new Ranking(1, "低少小差短".contains(most.group(1)), most.start());
             }
             return most.group(2) == null

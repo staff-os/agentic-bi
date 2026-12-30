@@ -1,0 +1,5 @@
+{
+  "operator": ["no", "sin", "excepto", "por", "ayer", "hoy"],
+  "form.pago": ["pago", "pagos"],
+  "form.tienda": ["tienda", "tiendas"]
+}

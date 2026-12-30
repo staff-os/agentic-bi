@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Hint;
@@ -18,24 +19,25 @@ import java.util.regex.Pattern;
 
 /** 只对缺少指标的问法提供待确认的业务角度，绝不从相关词直接生成答案。 */
 public final class HintResolver {
-    private static final Pattern MONEY =
-            Pattern.compile("金额|多少钱|元|费用|价格|价值|货值|货款|收入|余额|成本|利润|运费|运货费");
-    private static final Pattern ITEMS = Pattern.compile("件数|几件|多少件|数量|多少货(?!款|值)");
-    private static final Pattern ORDERS = Pattern.compile("几单|多少单|笔数|单数|订单量|几笔");
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
+    private static final Pattern MONEY = Pattern.compile(LEXICON.alternatives("hint.value"));
+    private static final Pattern ITEMS =
+            Pattern.compile(LEXICON.expand("{{hint.item}}|(?:{{hint.goods}})(?!款|值)"));
+    private static final Pattern AMBIGUOUS = LEXICON.pattern("hint.ambiguous");
+    private static final Pattern PAID = LEXICON.pattern("hint.payment");
+    private static final Pattern ORDERS = Pattern.compile(LEXICON.alternatives("hint.orders"));
     private static final Pattern RATIO = Pattern.compile("率|几成|百分之|[%％]");
-    private static final Pattern OTHER =
-            Pattern.compile(
-                    "人数|人次|多久|耗时|天数|到账|净额|目标|周转|预算|申请量|成本|利润|运费|增长率|变化率|货款|运货费|取消|未支付|未付款|复购");
-    private static final Pattern PRIVATE = Pattern.compile("手机|电话|身份证|姓名|账号|地址|邮箱|银行卡|密码|客户编号");
+    private static final Pattern OTHER = Pattern.compile(LEXICON.alternatives("hint.measure"));
+    private static final Pattern PRIVATE = Pattern.compile(LEXICON.alternatives("hint.private"));
     private static final Pattern UNSAFE_SPAN =
-            Pattern.compile(
-                    "损耗|补了|补货|出库|发走|调拨|入库|报废|丢失|破损|几个人|有几个|人头|新用户|老用户|首单|首购|大客户|特价|打折|折扣|按|不|未|没|非|仅|只|除|取消|退订|撤|拒|失败|无效|净|毛利|发票|票据|借|贷款|成本|运费|利息|余额|欠款|应收|到账|进账|利润|手续费|价格|货值|值多少钱|金额占|人均|平均|最高|最低|排名|同比|环比|趋势|增[速幅]|新客|老客|会员|企业客户|复购|预售|超时|超过|大于|小于|低于|以上|以下|至少|至多|分别|以及|和|同时|还有多少种|每个|手机号|身份证|姓名|账号|地址|几人|几位|多少人|几次|多少次|多少台|几台|人数|次数");
-    private static final Pattern CASH = Pattern.compile("钱|款项|总额|实付|块钱|货款|多少元|多少款|的款");
-    private static final Pattern PIECES = Pattern.compile("多少件|几件|多少货|多少个商品");
-    private static final Pattern DEALS =
-            Pattern.compile("几张单|多少张单|张订单|多少桩|几桩|几宗|多少宗|多少笔|多少单|几笔|几单|订单有多少");
-    private static final Pattern VISITS = Pattern.compile("逛|访|看过|来看|浏览|进店|进来");
-    private static final Pattern PURCHASE = Pattern.compile("买|下单|付费|掏钱|掏了钱|成交|支付|付款|消费");
+            Pattern.compile(LEXICON.expand("{{hint.special}}|增[速幅]|{{hint.qualifier}}"));
+    private static final Pattern CASH = Pattern.compile(LEXICON.alternatives("hint.money"));
+    private static final Pattern PIECES = LEXICON.pattern("hint.pieces");
+    private static final Pattern DEALS = Pattern.compile(LEXICON.alternatives("hint.count"));
+    private static final Pattern VISITS = Pattern.compile(LEXICON.alternatives("hint.visit"));
+    private static final Pattern PURCHASE =
+            Pattern.compile(LEXICON.alternatives("hint.transaction"));
 
     private final List<Hint> entries;
     private final QueryService queries;
@@ -124,8 +126,7 @@ public final class HintResolver {
             boolean conversion) {
         var units = vectorMeasures(span);
         if (units.isEmpty()
-                && !span.contains("买卖")
-                && !span.contains("流水")
+                && !AMBIGUOUS.matcher(span).find()
                 && !UNSAFE_SPAN.matcher(span).find()) {
             return previous;
         }
@@ -194,7 +195,7 @@ public final class HintResolver {
     }
 
     private static Set<Measure> vectorMeasures(String text) {
-        String quantity = text.replaceAll("掏了?钱|付完钱|付了钱|付钱", " ");
+        String quantity = PAID.matcher(text).replaceAll(" ");
         var units = measures(quantity);
         if (CASH.matcher(quantity).find()) {
             units.add(Measure.AMOUNT);
@@ -212,19 +213,14 @@ public final class HintResolver {
     }
 
     private static boolean compatible(String text, Hint hint, Set<Measure> units) {
-        if (!units.isEmpty() && !units.contains(hint.measure())) {
+        if (!units.contains(hint.measure())) {
             return false;
         }
         return switch (java.util.Objects.requireNonNull(hint.topic())) {
             case CONVERSION -> conversion(text) && hint.measure() == Measure.RATE;
-            case REFUND -> hint.measure() == Measure.AMOUNT && units.contains(Measure.AMOUNT);
-            case STOCK -> hint.measure() == Measure.ITEMS && units.contains(Measure.ITEMS);
-            case TRADE ->
-                    hint.measure() == Measure.ORDERS && units.contains(Measure.ORDERS)
-                            || hint.measure() == Measure.AMOUNT
-                                    && (units.contains(Measure.AMOUNT)
-                                            || text.contains("买卖")
-                                            || text.contains("流水"));
+            case REFUND -> hint.measure() == Measure.AMOUNT;
+            case STOCK -> hint.measure() == Measure.ITEMS;
+            case TRADE -> hint.measure() == Measure.ORDERS || hint.measure() == Measure.AMOUNT;
         };
     }
 

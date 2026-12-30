@@ -10,8 +10,6 @@ const THEMES: [PortalTheme, string][] = [
 
 export interface AccountMenuProps {
   name: string
-  /** The user's roles, as shown under the name. */
-  role?: string
   theme: PortalTheme
   onTheme: (theme: PortalTheme) => void
   /** Only built-in accounts have a password to change here. */
@@ -25,7 +23,6 @@ const ITEM =
 /** Who is signed in, at the foot of the side bar: appearance, password and signing out. */
 export function AccountMenu({
   name,
-  role,
   theme,
   onTheme,
   onChangePassword,
@@ -73,7 +70,7 @@ export function AccountMenu({
         // Expanded, the button is named by its own text, so what is read matches what is shown.
         aria-label={collapsed ? `账户：${name}` : undefined}
         aria-expanded={open}
-        title={role ? `${name}，${role}` : name}
+        title={name}
         onClick={() => setOpen((o) => !o)}
         className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent py-1.5 text-left text-foreground transition-colors hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
           collapsed ? 'justify-center px-0' : 'px-2'
@@ -85,12 +82,6 @@ export function AccountMenu({
             <span className="min-w-0 flex-1">
               <span className="sr-only">账户：</span>
               <span className="user block truncate text-[13px] font-semibold">{name}</span>
-              {role && (
-                <>
-                  <span className="sr-only">，</span>
-                  <span className="block truncate text-xs text-muted">{role}</span>
-                </>
-              )}
             </span>
             <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
           </>
@@ -108,7 +99,6 @@ export function AccountMenu({
               <span className="user block truncate text-[13px] font-semibold text-foreground">
                 {name}
               </span>
-              {role && <span className="block truncate text-xs text-muted">{role}</span>}
             </p>
           )}
           <div className="px-2.5 pt-1.5 pb-2.5">

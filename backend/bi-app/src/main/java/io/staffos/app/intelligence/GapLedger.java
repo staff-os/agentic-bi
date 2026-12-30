@@ -7,6 +7,7 @@ import io.staffos.app.intelligence.HintStore.HintReplay;
 import io.staffos.app.intelligence.HintStore.Proposal;
 import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Hint;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -22,9 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
 /** 只在同租户内合并相同问法。未经用户显式提交的词面仅用于计算分组摘要。 */
 @Component
 public class GapLedger {
+    private static final Vocabulary LEXICON = Vocabulary.of("governance");
+
     private static final Pattern PREFIX =
             Pattern.compile(
-                    "^(?:(?:请问|帮我|看看|查一下|查询|昨天|今天|前天|本周|上周|这周|本月|上月|上个月|这个月|去年|今年|近[0-9]{1,3}天|过去[0-9]{1,3}天)的?)+");
+                    LEXICON.expand("^(?:(?:{{gap.prefix}}|近[0-9]{1,3}天|过去[0-9]{1,3}天)的?)+"));
     private static final String OPEN =
             " FROM learning_signal WHERE tenant=? AND applied_in IS NULL AND happened_at>=?";
     private final JdbcClient jdbc;
