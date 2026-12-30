@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check:scenarios": "cucumber-js --config cucumber.config.ts --dry-run --tags \"not @skip\" --format summary",
+    "check:scenarios": "node --test verify/verify.test.mjs triage/triage.test.mjs && cucumber-js --config cucumber.config.ts --dry-run --tags \"not @skip\" --format summary",
     "e2e": "node ./scripts/run-cucumber.ts",
     "e2e:smoke": "node ./scripts/run-cucumber.ts -- --tags @smoke",
     "e2e:headed": "node ./scripts/run-cucumber.ts --headed",

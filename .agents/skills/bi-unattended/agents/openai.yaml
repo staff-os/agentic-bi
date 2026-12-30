@@ -1,0 +1,4 @@
+interface:
+  display_name: "智析 BI 无人值守队列"
+  short_description: "按需处理反馈和巡检，独立复核并保留本地候选、证据与人工项"
+  default_prompt: "用 $bi-unattended 处理本地收件箱并生成日报，完成后退出，不推送、不部署。"

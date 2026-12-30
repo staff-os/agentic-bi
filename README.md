@@ -308,6 +308,14 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
+使用 [`$bi-unattended`](docs/design/bi-unattended.md) 按需执行本地队列、独立复核和巡检。队列只准备候选，不写远端。
+
+在 Codex 中用 [`$bi-agent-eval`](docs/design/bi-agent-eval.md) 对比诊断规则和独立答卷，复查历史退化。用 `node e2e/agent-eval/cli.mjs replay e2e/agent-eval/regression . ../eval-run` 执行离线回放。
+
+在 Codex 中用 [`$bi-triage`](docs/design/bi-triage.md) 受理用户反馈，核对部署与主线、执行分组回归并区分待修、待发布和符合预期。
+
+在 Codex 中用 [`$bi-verify`](docs/design/bi-verify.md) 验收智析 BI。输入 `node e2e/verify/map.mjs "已选还问"` 可从反馈查找入口、角色、反例和浏览器场景。历史缺陷支持对照修复前后，真实 StaffOS 登录单独记录。
+
 在 Codex 中使用 [`$bi-delivery`](docs/design/codex-delivery.md) 按目标并行开发、自测并跟进 PR。主线分别核对工程检查 `result` 和当前提交的审查状态 `bi-codex-review`。修复后在原 PR 复审。
 
 后端本地完整检查推荐在仓库根目录执行 `node backend/verify.mjs`，Windows 和 Linux 使用同一命令。追加 `--clean` 从头构建，追加 `--ci` 运行 Docker 测试。脚本使用仓库的 Maven Wrapper，打包后并行执行应用测试、其他模块测试和静态分析。[并行检查说明](docs/design/backend-verification.md)列出了对应门禁和排错方法。

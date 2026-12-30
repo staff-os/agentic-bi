@@ -4,7 +4,7 @@ const defaultTags = 'not @axe and not @external-model'
 const selected = process.env.E2E_CUCUMBER_TAGS || (hasCliTags ? undefined : defaultTags)
 const tags = selected ? `(${selected}) and not @skip` : 'not @skip'
 
-export default {
+const standard = {
   format: [
     'progress',
     'summary',
@@ -14,4 +14,17 @@ export default {
   import: ['features/**/*.ts'],
   paths: ['features/**/*.feature'],
   tags,
+}
+
+export default standard
+
+// 仅在显式指定 triage 时选择地图文件，不能收窄默认回归范围。
+const selectedFiles = process.env.BI_TRIAGE_FILES?.split(',') ?? []
+if (selectedFiles.some((file) => !/^features\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.feature$/.test(file))) {
+  throw Error('验收路径须来自仓库的功能地图')
+}
+export const triage = {
+  ...standard,
+  paths: selectedFiles.length ? selectedFiles : ['features/triage-not-selected.feature'],
+  tags: '(' + defaultTags + ') and not @skip',
 }

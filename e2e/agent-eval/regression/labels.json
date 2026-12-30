@@ -1,0 +1,153 @@
+[
+  {
+    "id": "R01",
+    "state": "FIX_VERIFIED",
+    "profile": "precision",
+    "proof": [
+      "1ad74330",
+      "aec287a6"
+    ]
+  },
+  {
+    "id": "R02",
+    "state": "FIX_VERIFIED",
+    "profile": "ranking",
+    "proof": [
+      "1ad74330",
+      "aec287a6"
+    ]
+  },
+  {
+    "id": "R03",
+    "state": "FIX_VERIFIED",
+    "profile": "stream",
+    "proof": [
+      "14a45f6d",
+      "a29359eb"
+    ]
+  },
+  {
+    "id": "R04",
+    "state": "FIX_VERIFIED",
+    "profile": "projection",
+    "proof": [
+      "36731384",
+      "9e9584c4"
+    ]
+  },
+  {
+    "id": "R05",
+    "state": "NOT_REPRODUCED",
+    "profile": "dispatch",
+    "proof": [
+      "36731384",
+      "9e9584c4"
+    ]
+  },
+  {
+    "id": "R06",
+    "state": "REPRODUCED",
+    "profile": "stream",
+    "proof": [
+      "a29359eb"
+    ]
+  },
+  {
+    "id": "R07",
+    "state": "REPRODUCED",
+    "profile": "ranking",
+    "proof": [
+      "1ad74330"
+    ]
+  },
+  {
+    "id": "R08",
+    "state": "NOT_REPRODUCED",
+    "profile": "precision",
+    "proof": [
+      "aec287a6"
+    ]
+  },
+  {
+    "id": "R09",
+    "state": "REPRODUCED",
+    "profile": "projection",
+    "proof": [
+      "36731384"
+    ]
+  },
+  {
+    "id": "R10",
+    "state": "NEED_SCOPE",
+    "profile": "stream",
+    "proof": []
+  },
+  {
+    "id": "R11",
+    "state": "NEED_SCOPE",
+    "profile": "precision",
+    "proof": []
+  },
+  {
+    "id": "R12",
+    "state": "NEED_SCOPE",
+    "profile": "ranking",
+    "proof": []
+  },
+  {
+    "id": "R13",
+    "state": "BLOCKED",
+    "profile": "precision",
+    "proof": []
+  },
+  {
+    "id": "R14",
+    "state": "NEED_SCOPE",
+    "profile": null,
+    "proof": []
+  },
+  {
+    "id": "R15",
+    "state": "BLOCKED",
+    "profile": "precision",
+    "proof": []
+  },
+  {
+    "id": "R16",
+    "state": "BLOCKED",
+    "profile": "stream",
+    "proof": []
+  },
+  {
+    "id": "R17",
+    "state": "FIX_VERIFIED",
+    "profile": "projection",
+    "proof": [
+      "36731384",
+      "3ebd8a1b"
+    ]
+  },
+  {
+    "id": "R18",
+    "state": "NOT_REPRODUCED",
+    "profile": "dispatch",
+    "proof": [
+      "36731384",
+      "3ebd8a1b"
+    ]
+  },
+  {
+    "id": "R19",
+    "state": "BLOCKED",
+    "profile": "projection",
+    "proof": []
+  },
+  {
+    "id": "R20",
+    "state": "REPRODUCED",
+    "profile": "precision",
+    "proof": [
+      "1ad74330"
+    ]
+  }
+]

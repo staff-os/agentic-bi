@@ -1,0 +1,21 @@
+{
+  "method": {
+    "name": "brokenSubscriberCannotBreakTheNextTurnOrHideItFromOtherTabs",
+    "digest": "096e102f6868ae21f615c3bb300375613aa16da35ee7ee82d7bdd952f9c1cdbe",
+    "signal": "subscriber_aborted"
+  },
+  "control": {
+    "name": "liveProgressFollowsTheWorkerAcrossNodes",
+    "digest": "1479abd3c0dce4721dd106d9b3fbc3c9efbf49241386353c057c8f2425304949",
+    "signal": "pass"
+  },
+  "suite": "stream",
+  "layer": "backend",
+  "exit": 1,
+  "xml": "d8d00a5b8c0cfe99760fa439e25a1dde5b94e3b0831fe3cbb593322dc1a69ad3",
+  "source": "4565ca5c0aded91158ca3c284ae370b2e853843d6967f8be72c48c654a1bcbed",
+  "finished": 1798549375917,
+  "siblings": {
+    "stream": "subscriber_aborted"
+  }
+}

@@ -1,0 +1,57 @@
+name: BI agent evaluation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bi-agent-eval-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: bi-agent-eval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 核对评分与历史回归
+        env:
+          PREVIOUS: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          cli=e2e/agent-eval/cli.mjs
+          bank=e2e/agent-eval/regression
+          results="$RUNNER_TEMP/bi-eval"
+          mkdir "$results"
+          node --test e2e/agent-eval/score.test.mjs
+          python3 -B -m unittest discover -s scripts/bi_worker
+          # 首次引入时使用绝对门槛。后续保留基线题集，防止删除旧题后假通过。
+          if [[ "$PREVIOUS" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$PREVIOUS:$bank/lock.json" 2>/dev/null; then
+            git worktree add --detach "$RUNNER_TEMP/previous" "$PREVIOUS"
+            prior="$RUNNER_TEMP/previous/$bank"
+            node "$cli" replay "$prior" "$RUNNER_TEMP/previous" "$results/baseline" || test "$?" = 1
+            node "$cli" replay "$prior" . "$results/retained" || test "$?" = 1
+            node "$cli" compare "$prior" "$results/baseline" "$results/retained" "$results/compare.json"
+          fi
+          node "$cli" replay "$bank" . "$results/current"
+      - name: 保存评分与待处理项
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bi-agent-eval-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bi-eval
+          retention-days: 30
+          if-no-files-found: warn
