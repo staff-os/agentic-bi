@@ -1,5 +1,6 @@
 package io.staffos.agent.route;
 
+import io.staffos.agent.nlq.QuestionParser.CatalogCue;
 import io.staffos.language.Vocabulary;
 import io.staffos.skill.Skill;
 import io.staffos.skill.SkillRegistry;
@@ -111,6 +112,19 @@ public final class IntentRouter {
                             "(?!.*(?:{{followup.pronoun}}))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*"));
     private static final Pattern DAY_KIND =
             Pattern.compile(LEXICON.alternatives("followup.day_kind"));
+    private static final Pattern META_PRONOUN =
+            Pattern.compile(LEXICON.expand(".*({{metadata.pronoun}}).*"));
+    private static final Pattern META_FOLLOWUP =
+            Pattern.compile(
+                    LEXICON.expand(
+                            "(那|还有|还|都)?(能|可以|支持|可)?(按|从)?(哪些|什么|有哪些|有什么)?({{metadata.term}})({{metadata.question}})?[的吗呢？?。"
+                                + " ]*"));
+    private static final Pattern META_DIMS =
+            Pattern.compile(LEXICON.expand(".*({{intent.group_noun}}|按.+分析).*"));
+    private static final Pattern META_LIST =
+            Pattern.compile(
+                    LEXICON.expand(
+                            ".*({{metadata.list_prefix}}).*({{definition.object}}).*|.*({{definition.object}})({{metadata.list_suffix}})?[？?]?"));
 
     private final List<String> analysis;
     private final List<String> report;
@@ -153,6 +167,20 @@ public final class IntentRouter {
     /** 已有上文查询时，识别简短追问或工作日/节假日限定。 */
     public boolean isFollowUpCue(String text) {
         return ASKS_ABOUT.matcher(text).matches() || DAY_KIND.matcher(text).find();
+    }
+
+    /** 未配置目录模型时的元数据意图兜底：区分维度询问、目录列表和需有指代证据的焦点复用。 */
+    public static CatalogCue fallbackMetadataCue(String text) {
+        boolean dims = META_DIMS.matcher(text).matches();
+        boolean listing = META_LIST.matcher(text).matches();
+        boolean reference =
+                META_PRONOUN.matcher(text).matches()
+                        || META_FOLLOWUP.matcher(text.strip()).matches();
+        CatalogCue.Action action =
+                dims
+                        ? CatalogCue.Action.DIMENSIONS
+                        : listing ? CatalogCue.Action.LIST_ALL : CatalogCue.Action.DEFINITION;
+        return new CatalogCue(action, "", reference);
     }
 
     /** 仅拆分明确的口径说明和取数请求，保留原始筛选、时间和排序条件。 */

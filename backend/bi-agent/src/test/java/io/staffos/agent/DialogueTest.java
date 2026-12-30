@@ -366,4 +366,42 @@ class DialogueTest {
         assertThat(events.get(1).payload()).containsEntry("intent", "DISCOVERY");
         assertThat(events.get(2).payload().toString()).contains("GMV");
     }
+
+    @Test
+    void metadataFallbackListsMetricsAndRequiresReferenceBeforeReusingFocus() {
+        var freshId = F.agent.createSession(alice, "目录兜底").id();
+        F.agent.ask(freshId, "有哪些指标", alice);
+        assertThat(F.events.after(freshId, 0).get(2).payload().toString())
+                .contains("交易渠道日汇总", "GMV")
+                .doesNotContain("没有找到");
+
+        F.agent.ask(freshId, "GMV怎么计算", alice);
+        long afterDef = F.events.after(freshId, 0).size();
+        F.agent.ask(freshId, "有哪些指标", alice);
+        assertThat(F.events.after(freshId, afterDef).get(2).payload().toString())
+                .contains("交易渠道日汇总", "库存日快照");
+
+        long afterList = F.events.after(freshId, 0).size();
+        F.agent.ask(freshId, "不存在的指标是什么", alice);
+        var missing = F.events.after(freshId, afterList).get(2).payload();
+        assertThat(missing.get("text").toString()).contains("没有找到");
+        assertThat(missing).doesNotContainKey("metric");
+
+        var pinnedId = F.agent.createSession(alice, "限定维度").id();
+        F.agent.ask(
+                pinnedId,
+                "可以按哪些维度分析",
+                alice,
+                new AgentService.Ask(false, null, List.of("ds_trade")));
+        assertThat(F.events.after(pinnedId, 0).get(2).payload().toString()).contains("渠道");
+
+        var guest = DemoModel.guest("guest");
+        var guestId = F.agent.createSession(guest, "访客口径").id();
+        F.agent.ask(guestId, "有哪些可用的数据集", guest);
+        long afterGuestList = F.events.after(guestId, 0).size();
+        F.agent.ask(guestId, "GMV是什么", guest);
+        assertThat(F.events.after(guestId, afterGuestList).get(2).payload().get("text").toString())
+                .contains("没有找到")
+                .doesNotContain("支付金额");
+    }
 }

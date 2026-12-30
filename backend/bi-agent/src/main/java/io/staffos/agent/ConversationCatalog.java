@@ -4,6 +4,7 @@ import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.QuestionParser.CatalogCue;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentPolicy;
+import io.staffos.agent.route.IntentRouter;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
@@ -381,11 +382,11 @@ final class ConversationCatalog {
         var cue =
                 named.isEmpty() && mentioned.isEmpty()
                         ? parser.catalogCue(Intent.METADATA, q, scope, modelId)
-                        : java.util.Optional.<CatalogCue>empty();
-        var action = cue.map(CatalogCue::action).orElse(null);
-        boolean dims = action == CatalogCue.Action.DIMENSIONS;
-        boolean listing = action == CatalogCue.Action.LIST_ALL;
-        boolean reference = cue.map(CatalogCue::referenceFocus).orElse(true);
+                                .orElseGet(() -> IntentRouter.fallbackMetadataCue(q))
+                        : null;
+        boolean dims = cue != null && cue.action() == CatalogCue.Action.DIMENSIONS;
+        boolean listing = cue != null && cue.action() == CatalogCue.Action.LIST_ALL;
+        boolean reference = cue != null && cue.referenceFocus();
         var targetDatasets =
                 named.isEmpty() && mentioned.isEmpty() && reference && focus.isBlank()
                         ? focusDataset(dataset)
