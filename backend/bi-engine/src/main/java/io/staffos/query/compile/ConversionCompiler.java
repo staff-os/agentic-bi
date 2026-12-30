@@ -244,7 +244,11 @@ public final class ConversionCompiler {
                         + " AS bi_conv_key, "
                         + timeField.expr()
                         + " AS bi_conv_ts";
-        Sql from = BaseTables.from(ds, aliases, null, select + where.text(), dialect);
+        Period switched = CaliberTimeline.switchesOn(ds, timeField) ? period : null;
+        if (switched != null) {
+            CaliberTimeline.requireCovered(ds, switched, ds.name());
+        }
+        Sql from = BaseTables.from(ds, aliases, switched, select + where.text(), dialect);
         return new Sql().add(select).add(" FROM ").add(from).add(where);
     }
 

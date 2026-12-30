@@ -83,7 +83,19 @@ public final class SpecCompiler {
         Dialect d = Dialect.of(dialect);
         StringBuilder sb = new StringBuilder(" " + ds.baseAlias());
         List<Object> joinParams = new ArrayList<>();
+        List<Dataset.Join> ordered = new ArrayList<>();
         for (Dataset.Join j : ds.joins()) {
+            String p = j.parentAlias();
+            if (p == null || p.isBlank() || ds.baseAlias().equals(p)) {
+                ordered.add(j);
+            }
+        }
+        for (Dataset.Join j : ds.joins()) {
+            if (!ordered.contains(j)) {
+                ordered.add(j);
+            }
+        }
+        for (Dataset.Join j : ordered) {
             var js = CaliberTimeline.joinSource(ds, j, d);
             sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
                     .append(js.text())

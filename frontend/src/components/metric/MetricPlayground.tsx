@@ -23,6 +23,13 @@ const GRAINS: [string, string][] = [
   ['month', '按月'],
 ]
 
+function encodeRange(rangeKey: string): Record<string, unknown> {
+  if (rangeKey === 'last_7_days') return { relative: 'last_n_days', n: 7 }
+  if (rangeKey === 'last_30_days') return { relative: 'last_n_days', n: 30 }
+  if (rangeKey === 'mtd') return { relative: 'this_month' }
+  return { relative: rangeKey }
+}
+
 function buildDefaultSemq(
   metricKey: string,
   relative: string,
@@ -36,7 +43,7 @@ function buildDefaultSemq(
     ...(dimension ? { dimensions: [{ dimension }] } : {}),
     time: {
       ...(grain ? { grain } : {}),
-      range: { relative },
+      range: encodeRange(relative),
     },
     limit,
   }
