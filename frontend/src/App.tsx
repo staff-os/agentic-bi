@@ -24,6 +24,7 @@ import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
 import { PageShell } from './components/ui'
 import { BrandMark } from './components/workspace/BrandMark'
+import { SemanticWorkbench } from './components/workspace/SemanticWorkbench'
 import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
 import { roleSummary } from './lib/accounts'
 import { api, auth, type LoginResult, type SignInOptions } from './lib/api'
@@ -52,6 +53,7 @@ type OrgTab = OrgPage
 type Tab = MinePage | OrgTab
 
 const ORG_TABS: OrgTab[] = [
+  'workbench',
   'catalog',
   'datasource',
   'dataset',
@@ -71,6 +73,7 @@ const TAB_TITLES: Record<Tab, string> = {
   dashboard: '看板',
   monitor: '订阅与告警',
   inbox: '消息中心',
+  workbench: '语义工作台',
   catalog: '指标目录',
   datasource: '数据源',
   dataset: '数据集',
@@ -745,6 +748,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   }
 
   const orgTabs: [OrgTab, string][] = [
+    ['workbench', '语义工作台'],
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
     ['dataset', '数据集'],
@@ -767,6 +771,23 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
 
   const orgContent = (
     <>
+      {tab === 'workbench' && (
+        <SemanticWorkbench
+          key={visit}
+          isSteward={roles.includes('data_steward') || roles.includes('admin')}
+          onOpenDatasets={() => go('dataset')}
+          onOpenMetrics={() => go('catalog')}
+          onOpenSteward={() => go('steward')}
+          onOpenDataset={(key) => {
+            go('dataset')
+            setOpenDataset(key)
+          }}
+          onOpenMetric={(key) => {
+            go('catalog')
+            setOpenMetric(key)
+          }}
+        />
+      )}
       {tab === 'goals' && goalAccess?.enabled && (
         <GoalsPage key={visit} user={user} access={goalAccess} />
       )}

@@ -4,6 +4,7 @@ import {
   BellRing,
   Building2,
   BookOpen,
+  Compass,
   Cpu,
   Network,
   Database,
@@ -35,6 +36,7 @@ import { SessionMenu } from './SessionMenu'
 export type MinePage = 'chat' | 'analysis' | 'dashboard' | 'monitor' | 'data' | 'inbox'
 /** Pages of the organization governance space. */
 export type OrgPage =
+  | 'workbench'
   | 'lineage'
   | 'catalog'
   | 'datasource'
@@ -54,6 +56,7 @@ const ENTRIES: [MinePage, string, LucideIcon][] = [
 ]
 
 const ORG_ICONS: Record<OrgPage, LucideIcon> = {
+  workbench: Compass,
   lineage: Network,
   catalog: BookOpen,
   datasource: Database,

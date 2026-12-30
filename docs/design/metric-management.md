@@ -230,6 +230,7 @@ GMV v3 待评审 · sam 提交于 12-16 10:20 · 原因：剔除测试账号
 | GET | `/api/v1/metrics/atomics/options` | 新建原子指标可选的可见数据集、字段、默认时间字段与可拆分维度 |
 | POST | `/api/v1/metrics/atomics` | 新建原子指标（同时生成 v1 待评审）|
 | POST | `/api/v1/metrics/atomics/preview` | 未保存的原子指标试算 |
+| POST | `/api/v1/metrics/check-duplicates` | 创建前防重检测：在当前租户可见目录内按完全等价口径、相近口径与名称/同义词相似度提示复用已有指标 |
 | POST | `/api/v1/metrics/composites` | 新建复合指标（同时生成 v1 待评审）|
 | POST | `/api/v1/metrics/composites/preview` | 未保存的复合指标试算 |
 | GET | `/api/v1/metrics/reviews` | 待评审列表（数据管理员 / 平台管理员）|

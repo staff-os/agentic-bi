@@ -7,6 +7,7 @@ import io.staffos.query.time.ResolvedTime.Period;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.JoinType;
+import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.TableFamily;
 import io.staffos.semantic.model.TimePartitionBinding;
@@ -126,7 +127,7 @@ final class BaseTables {
         for (Dataset.Join j : ds.joins()) {
             if (aliases.contains(j.alias())) {
                 joins.add(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
-                        .add(j.table())
+                        .add(joinSource(ds, j, dialect))
                         .add(" ")
                         .add(j.alias())
                         .add(" ON ")
@@ -134,7 +135,54 @@ final class BaseTables {
             }
         }
         Set<String> columns = CaliberTimeline.columnsRead(ds, usedIn + joins.text());
+        for (FieldFilter ff : ds.baseFilters()) {
+            ds.field(ff.field())
+                    .filter(f -> !f.calculated() && ds.baseAlias().equals(f.alias()))
+                    .map(BaseTables::bareColumn)
+                    .ifPresent(c -> columns.add(c.toLowerCase(java.util.Locale.ROOT)));
+        }
         return CaliberTimeline.resolveTableFamilySource(ds, period, columns, dialect).add(joins);
+    }
+
+    /** 来源表级过滤：若关联表声明了默认过滤，下推到 JOIN 之前的单表子查询 WHERE 中。 */
+    static Sql joinSource(Dataset ds, Dataset.Join join, Dialect dialect) {
+        if (join.filters().isEmpty()) {
+            return new Sql().add(join.table());
+        }
+        Sql where = tableFilters(ds, join.alias(), join.filters(), dialect);
+        if (where.text().isEmpty()) {
+            return new Sql().add(join.table());
+        }
+        return new Sql()
+                .add("(SELECT * FROM ")
+                .add(join.table())
+                .add(" WHERE ")
+                .add(where)
+                .add(")");
+    }
+
+    /** 将作用于单一物理表别名的 FieldFilter 编译为参数化单表 WHERE 谓词（不含表别名前缀）。 */
+    static Sql tableFilters(Dataset ds, String alias, List<FieldFilter> filters, Dialect dialect) {
+        Sql sql = new Sql();
+        boolean first = true;
+        for (FieldFilter ff : filters) {
+            DatasetField df = ds.field(ff.field()).orElse(null);
+            if (df == null || df.calculated() || !alias.equals(df.alias())) {
+                continue;
+            }
+            String col = dialect.identifier(bareColumn(df));
+            sql.add(first ? "" : " AND ")
+                    .add(
+                            Predicates.predicate(
+                                    col, ff.op(), Predicates.typed(ff.values(), df), dialect));
+            first = false;
+        }
+        return sql;
+    }
+
+    private static String bareColumn(DatasetField f) {
+        int dot = f.expr().indexOf('.');
+        return dot < 0 ? f.expr() : f.expr().substring(dot + 1);
     }
 
     static Sql condition(Dataset ds, Dataset.Join join, Dialect dialect) {

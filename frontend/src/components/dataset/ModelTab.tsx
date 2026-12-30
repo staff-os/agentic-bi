@@ -1,4 +1,4 @@
-import { CheckCircle2, Code2, Play } from 'lucide-react'
+import { CheckCircle2, Code2, Play, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import {
@@ -181,6 +181,121 @@ function SqlBasePanel({ ctx }: { ctx: EditorContext }) {
   )
 }
 
+const BASE_FILTER_OPS: [string, string][] = [
+  ['eq', '等于'],
+  ['ne', '不等于'],
+  ['in', '属于'],
+  ['not_in', '不属于'],
+  ['gt', '大于'],
+  ['gte', '大于等于'],
+  ['lt', '小于'],
+  ['lte', '小于等于'],
+  ['is_null', '为空'],
+]
+
+function BaseFiltersPanel({ ctx }: { ctx: EditorContext }) {
+  const { draft, setDraft, readOnly } = ctx
+  const baseFields = draft.fields.filter((f) => !f.calc && f.alias === draft.base.alias)
+  const filters = draft.baseFilters ?? []
+
+  const update = (next: typeof filters) => setDraft({ ...draft, baseFilters: next })
+
+  return (
+    <details
+      className="my-3 rounded-xl border border-border bg-surface p-3.5"
+      open={filters.length > 0}
+    >
+      <summary className="cursor-pointer text-sm font-medium text-foreground">
+        主表默认数据过滤（全局继承）
+        {filters.length > 0 && (
+          <span className="ml-2 text-xs text-[var(--bi-teal)]">已配置 {filters.length} 条</span>
+        )}
+      </summary>
+      <p className="mt-1.5 text-xs text-muted">
+        编译期自动下推至 JOIN 之前的单表子查询 WHERE
+        中，用于排除逻辑删除或无效记录，本数据集下的所有指标和预览自动继承。
+      </p>
+      <div className="mt-2.5 flex flex-col gap-2">
+        {filters.map((flt, idx) => (
+          <div key={idx} className="bi-inline-row">
+            <BiSelect
+              size="sm"
+              aria-label={`默认过滤字段 ${idx + 1}`}
+              value={flt.field}
+              disabled={readOnly}
+              onChange={(e) =>
+                update(filters.map((x, i) => (i === idx ? { ...x, field: e.target.value } : x)))
+              }
+            >
+              <option value="">选择主表字段</option>
+              {baseFields.map((f) => (
+                <option key={f.key} value={f.key}>
+                  {f.name}（{f.column}）
+                </option>
+              ))}
+            </BiSelect>
+            <BiSelect
+              size="sm"
+              aria-label={`默认过滤运算符 ${idx + 1}`}
+              value={flt.op}
+              disabled={readOnly}
+              onChange={(e) =>
+                update(filters.map((x, i) => (i === idx ? { ...x, op: e.target.value } : x)))
+              }
+            >
+              {BASE_FILTER_OPS.map(([op, label]) => (
+                <option key={op} value={op}>
+                  {label}
+                </option>
+              ))}
+            </BiSelect>
+            {flt.op !== 'is_null' && (
+              <input
+                type="text"
+                className="bi-input-sm flex-1"
+                aria-label={`默认过滤取值 ${idx + 1}`}
+                disabled={readOnly}
+                placeholder="多个值用逗号分隔"
+                value={flt.values.join(', ')}
+                onChange={(e) => {
+                  const vals = e.target.value
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                  update(filters.map((x, i) => (i === idx ? { ...x, values: vals } : x)))
+                }}
+              />
+            )}
+            {!readOnly && (
+              <button
+                type="button"
+                className="danger"
+                aria-label={`删除默认过滤 ${idx + 1}`}
+                onClick={() => update(filters.filter((_, i) => i !== idx))}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        ))}
+        {!readOnly && (
+          <div>
+            <button
+              type="button"
+              onClick={() =>
+                update([...filters, { field: baseFields[0]?.key ?? '', op: 'ne', values: [] }])
+              }
+            >
+              <Plus size={13} aria-hidden="true" />
+              添加主表默认过滤
+            </button>
+          </div>
+        )}
+      </div>
+    </details>
+  )
+}
+
 export function ModelTab({ ctx }: { ctx: EditorContext }) {
   const { draft, setDraft, readOnly, datasetKey } = ctx
   const [checks, setChecks] = useState<Record<string, JoinCheck | 'running'>>({})
@@ -213,6 +328,7 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
       )}
       <StarDiagram ctx={ctx} />
       {isSqlBase(draft.base) ? <SqlBasePanel ctx={ctx} /> : <SegmentsPanel ctx={ctx} />}
+      <BaseFiltersPanel ctx={ctx} />
       <h3>关联表</h3>
       <p className="muted">
         维表以多对一方式关联到主表，用来补充维度（如省份 →
@@ -251,6 +367,11 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
                   </td>
                   <td>
                     {CARDINALITY_LABEL[j.cardinality]} · {JOIN_TYPE_LABEL[j.type]}
+                    {j.filters && j.filters.length > 0 && (
+                      <div className="text-xs text-[var(--bi-teal)]">
+                        已设 {j.filters.length} 条维表默认过滤
+                      </div>
+                    )}
                   </td>
                   <td>
                     {!c && j.evidence && (

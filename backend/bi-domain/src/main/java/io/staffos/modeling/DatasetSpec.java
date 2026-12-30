@@ -50,7 +50,42 @@ public record DatasetSpec(
         List<FieldSpec> fields,
         List<DimensionSpec> dimensions,
         List<MetricSpec> metrics,
-        List<TimePartitionBinding> segments) {
+        List<TimePartitionBinding> segments,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FilterSpec> baseFilters) {
+
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public DatasetSpec(
+            String key,
+            String name,
+            String description,
+            String domain,
+            String dataSource,
+            String grain,
+            String freshnessSla,
+            TableRef base,
+            List<JoinSpec> joins,
+            @Nullable String timeField,
+            List<FieldSpec> fields,
+            List<DimensionSpec> dimensions,
+            List<MetricSpec> metrics,
+            List<TimePartitionBinding> segments) {
+        this(
+                key,
+                name,
+                description,
+                domain,
+                dataSource,
+                grain,
+                freshnessSla,
+                base,
+                joins,
+                timeField,
+                fields,
+                dimensions,
+                metrics,
+                segments,
+                List.of());
+    }
 
     public DatasetSpec {
         description = description == null ? "" : description;
@@ -61,6 +96,7 @@ public record DatasetSpec(
         dimensions = dimensions == null ? List.of() : List.copyOf(dimensions);
         metrics = metrics == null ? List.of() : List.copyOf(metrics);
         segments = segments == null ? List.of() : List.copyOf(segments);
+        baseFilters = baseFilters == null ? List.of() : List.copyOf(baseFilters);
     }
 
     /** 主表和各段使用的物理表，去掉重复。自定义 SQL 返回空。 */
@@ -140,7 +176,8 @@ public record DatasetSpec(
                 next,
                 dimensions,
                 metrics,
-                segments);
+                segments,
+                baseFilters);
     }
 
     /** A copy with other joins, fields and dimensions (adding or removing a lookup table). */
@@ -162,7 +199,8 @@ public record DatasetSpec(
                 nextFields,
                 nextDimensions,
                 metrics,
-                segments);
+                segments,
+                baseFilters);
     }
 
     /** A copy with other dimensions. */
@@ -181,7 +219,8 @@ public record DatasetSpec(
                 fields,
                 next,
                 metrics,
-                segments);
+                segments,
+                baseFilters);
     }
 
     /** A copy with other metrics. */
@@ -200,7 +239,8 @@ public record DatasetSpec(
                 fields,
                 dimensions,
                 next,
-                segments);
+                segments,
+                baseFilters);
     }
 
     /** A copy with one dimension replaced (or added). */
@@ -251,20 +291,32 @@ public record DatasetSpec(
             JoinType type,
             Cardinality cardinality,
             List<KeyPair> keys,
-            @Nullable String evidence) {
+            @Nullable String evidence,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<FilterSpec> filters) {
+        public JoinSpec(
+                String table,
+                String alias,
+                JoinType type,
+                Cardinality cardinality,
+                List<KeyPair> keys,
+                @Nullable String evidence) {
+            this(table, alias, type, cardinality, keys, evidence, List.of());
+        }
+
         public JoinSpec(
                 String table,
                 String alias,
                 JoinType type,
                 Cardinality cardinality,
                 List<KeyPair> keys) {
-            this(table, alias, type, cardinality, keys, null);
+            this(table, alias, type, cardinality, keys, null, List.of());
         }
 
         public JoinSpec {
             type = type == null ? JoinType.LEFT : type;
             cardinality = cardinality == null ? Cardinality.MANY_TO_ONE : cardinality;
             keys = keys == null ? List.of() : List.copyOf(keys);
+            filters = filters == null ? List.of() : List.copyOf(filters);
         }
     }
 

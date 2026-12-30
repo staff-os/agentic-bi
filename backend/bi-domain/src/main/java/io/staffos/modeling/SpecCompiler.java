@@ -80,17 +80,22 @@ public final class SpecCompiler {
      * @param usedIn 使用这些表的其余 SQL，据此确定需要的列
      */
     static String from(Dataset ds, String usedIn, String dialect, List<Object> params) {
+        Dialect d = Dialect.of(dialect);
         StringBuilder sb = new StringBuilder(" " + ds.baseAlias());
+        List<Object> joinParams = new ArrayList<>();
         for (Dataset.Join j : ds.joins()) {
+            var js = CaliberTimeline.joinSource(ds, j, d);
             sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
-                    .append(j.table())
+                    .append(js.text())
                     .append(' ')
                     .append(j.alias())
                     .append(" ON ")
                     .append(j.on());
+            joinParams.addAll(js.params());
         }
-        var base = CaliberTimeline.baseSource(ds, usedIn + sb, Dialect.of(dialect));
+        var base = CaliberTimeline.baseSource(ds, usedIn + sb, d);
         params.addAll(base.params());
+        params.addAll(joinParams);
         return base.text() + sb;
     }
 
@@ -129,7 +134,19 @@ public final class SpecCompiler {
 
     /** 隐藏且没有其他用途的字段不发布。 */
     private static boolean omitted(DatasetSpec spec, FieldSpec f) {
-        return f.hidden() && !f.key().equals(spec.timeField()) && !usedByMetrics(spec, f.key());
+        return f.hidden()
+                && !f.key().equals(spec.timeField())
+                && !usedByMetrics(spec, f.key())
+                && !usedByTableFilters(spec, f.key());
+    }
+
+    private static boolean usedByTableFilters(DatasetSpec spec, String fieldKey) {
+        if (spec.baseFilters().stream().anyMatch(flt -> fieldKey.equals(flt.field()))) {
+            return true;
+        }
+        return spec.joins().stream()
+                .flatMap(j -> j.filters().stream())
+                .anyMatch(flt -> fieldKey.equals(flt.field()));
     }
 
     /** The semantic dialect for a data source type. */
@@ -156,7 +173,14 @@ public final class SpecCompiler {
         List<Dataset.Join> joins = new ArrayList<>();
         for (JoinSpec j : spec.joins()) {
             joins.add(
-                    new Dataset.Join(j.table(), j.alias(), on(spec, j), j.cardinality(), j.type()));
+                    new Dataset.Join(
+                            j.table(),
+                            j.alias(),
+                            on(spec, j),
+                            j.cardinality(),
+                            j.type(),
+                            null,
+                            toFieldFilters(j.filters())));
         }
         List<DatasetField> fields = new ArrayList<>();
         for (FieldSpec f : spec.fields()) {
@@ -218,7 +242,15 @@ public final class SpecCompiler {
                 spec.base().sql(),
                 spec.segments().isEmpty()
                         ? null
-                        : new TableFamily(spec.segments(), baseColumns(spec)));
+                        : new TableFamily(spec.segments(), baseColumns(spec)),
+                toFieldFilters(spec.baseFilters()));
+    }
+
+    private static List<FieldFilter> toFieldFilters(List<DatasetSpec.FilterSpec> filters) {
+        return filters.stream()
+                .map(flt ->
+                        new FieldFilter(flt.field(), flt.op(), List.<Object>copyOf(flt.values())))
+                .toList();
     }
 
     /** The join condition, e.g. {@code f.region_code = r.region_code}. */

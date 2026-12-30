@@ -207,12 +207,26 @@ public final class CaliberTimeline {
      * @param usedIn 使用底表别名的 SQL 文本，据此确定需要的列
      */
     public static BaseSource baseSource(Dataset ds, String usedIn, Dialect dialect) {
-        Sql sql = resolveTableFamilySource(ds, null, columnsRead(ds, usedIn), dialect);
+        Set<String> cols = columnsRead(ds, usedIn);
+        for (var ff : ds.baseFilters()) {
+            ds.field(ff.field())
+                    .filter(f -> !f.calculated() && ds.baseAlias().equals(f.alias()))
+                    .map(CaliberTimeline::column)
+                    .ifPresent(c -> cols.add(c.toLowerCase(Locale.ROOT)));
+        }
+        Sql sql = resolveTableFamilySource(ds, null, cols, dialect);
+        return new BaseSource(sql.text(), sql.params());
+    }
+
+    /** 单个关联表的 FROM 片段，含来源表级默认过滤下推，供建模预览复用。 */
+    public static BaseSource joinSource(Dataset ds, Dataset.Join join, Dialect dialect) {
+        Sql sql = BaseTables.joinSource(ds, join, dialect);
         return new BaseSource(sql.text(), sql.params());
     }
 
     /**
      * 按时间范围选择底表。命中一段时直接返回表名；命中多段时合并，每段加上自己的日期条件，因此同一天只会来自一张表。没有配置分段的数据集返回原来的底表。
+     * 若主表声明了 {@code baseFilters}，自动下推至 JOIN 前的单表子查询 {@code WHERE} 中。
      *
      * @param period 主时间字段的查询范围；为空时读取全部分段
      * @param columns 需要的底表列
@@ -221,7 +235,7 @@ public final class CaliberTimeline {
             Dataset ds, @Nullable Period period, Collection<String> columns, Dialect dialect) {
         TableFamily family = ds.family();
         if (family == null) {
-            return new Sql().add(ds.fromSource());
+            return wrapBaseFilters(ds, ds.fromSource(), dialect);
         }
         List<TimePartitionBinding> active =
                 period == null
@@ -231,7 +245,7 @@ public final class CaliberTimeline {
             throw new IllegalArgumentException("数据集 " + ds.key() + " 在查询日期内没有对应的底表");
         }
         if (period != null && active.size() == 1) {
-            return new Sql().add(active.getFirst().targetTable());
+            return wrapBaseFilters(ds, active.getFirst().targetTable(), dialect);
         }
         DatasetField time = ds.field(ds.timeField()).orElseThrow();
         String day = dialect.identifier(column(time));
@@ -249,6 +263,7 @@ public final class CaliberTimeline {
                 from = from == null || from.isBefore(period.start()) ? period.start() : from;
                 to = to == null || to.isAfter(period.end()) ? period.end() : to;
             }
+            Sql extra = BaseTables.tableFilters(ds, ds.baseAlias(), ds.baseFilters(), dialect);
             sql.add(i == 0 ? "" : " UNION ALL ")
                     .add("SELECT ")
                     .add(
@@ -261,8 +276,22 @@ public final class CaliberTimeline {
                     .add(" FROM " + dialect.identifier(b.targetTable()))
                     .add(" WHERE ")
                     .add(TimeColumn.within(time, day, from, to, dialect));
+            if (!extra.text().isEmpty()) {
+                sql.add(" AND (").add(extra).add(")");
+            }
         }
         return sql.add(")");
+    }
+
+    private static Sql wrapBaseFilters(Dataset ds, String source, Dialect dialect) {
+        if (ds.baseFilters().isEmpty()) {
+            return new Sql().add(source);
+        }
+        Sql extra = BaseTables.tableFilters(ds, ds.baseAlias(), ds.baseFilters(), dialect);
+        if (extra.text().isEmpty()) {
+            return new Sql().add(source);
+        }
+        return new Sql().add("(SELECT * FROM ").add(source).add(" WHERE ").add(extra).add(")");
     }
 
     /** 查询日期缺少底表时明确拒绝，不返回偏小的结果。 */

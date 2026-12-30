@@ -15,7 +15,9 @@ import io.staffos.metrics.MetricViews.MetricDetail;
 import io.staffos.metrics.MetricViews.MetricEntry;
 import io.staffos.metrics.NewAtomic;
 import io.staffos.metrics.Replay;
+import io.staffos.metrics.SemanticDeduplicator;
 import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.service.SemanticRepository;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -42,9 +44,13 @@ public class MetricController {
 
     private final MetricGovernance governance;
 
-    public MetricController(MetricService metrics, MetricGovernance governance) {
+    private final SemanticRepository semantics;
+
+    public MetricController(
+            MetricService metrics, MetricGovernance governance, SemanticRepository semantics) {
         this.governance = governance;
         this.metrics = metrics;
+        this.semantics = semantics;
     }
 
     /**
@@ -255,6 +261,14 @@ public class MetricController {
     @PostMapping("/atomics/preview")
     public Replay previewAtomicMetric(@RequestBody AtomicRequest request) {
         return metrics.previewAtomic(CurrentScope.get(), request.metric(), request.dimension());
+    }
+
+    /** 创建指标前的名称相似度与口径等价防重检测（仅在当前租户与可见域内检索）。 */
+    @PostMapping("/check-duplicates")
+    public List<SemanticDeduplicator.DuplicateMatch> checkDuplicates(
+            @RequestBody SemanticDeduplicator.CheckRequest request) {
+        Scope scope = CurrentScope.get();
+        return SemanticDeduplicator.check(semantics.current(scope), scope, request);
     }
 
     private static @Nullable String dimension(@Nullable ReplayRequest r) {

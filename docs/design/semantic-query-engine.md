@@ -68,6 +68,8 @@ flowchart LR
 - 查询日期（含对比期）跨过口径切换日时，编译 `warnings` 说明涉及哪些口径，以及本次统一按哪个口径计算。生效日期只用于提示，不改变取数。
 - 数据集可以配置按业务日期切换的底表（`TableFamily` / `TimePartitionBinding`）。只命中一段时直接读那张表；跨段时用 `UNION ALL` 合并，每段只取所需列并用绑定参数限制日期。查询日期没有对应底表时拒绝查询，不返回偏小的结果。规则见[数据集建模 §5.9](dataset-modeling.md#59-按日期切换底表)。
 
+- **底表与维表默认过滤下推（`BaseTables`）**：数据集主表可声明 `baseFilters`、关联维表可声明 `Join.filters`（结构化 `FieldFilter`，禁止自由 SQL 字符串）。编译期将过滤条件自动下推至 `JOIN` 之前的单表子查询 `WHERE` 中（分段底表下推至每个 `UNION ALL` 分支内部），由所有指标与预览自动继承，并写入字段血缘（`DATASET_FILTER`）。未配置时生成的 SQL 与原路径完全一致。
+
 ### 3.3 权限下推与脱敏（`PermissionEngine`、`RowFilterSql`）
 
 - 检查调用者对所涉全部数据集、指标与维度的可见性，校验业务域与密级。

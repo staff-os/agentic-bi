@@ -44,12 +44,50 @@ public record Dataset(
         String freshnessSla,
         List<DatasetField> fields,
         @Nullable String baseSql,
-        @Nullable TableFamily family) {
+        @Nullable TableFamily family,
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                List<FieldFilter> baseFilters) {
+
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public Dataset(
+            String key,
+            String name,
+            String domain,
+            DatasetType type,
+            String grain,
+            String dataSource,
+            String baseTable,
+            String baseAlias,
+            List<Join> joins,
+            String timeField,
+            String freshnessSla,
+            List<DatasetField> fields,
+            @Nullable String baseSql,
+            @Nullable TableFamily family) {
+        this(
+                key,
+                name,
+                domain,
+                type,
+                grain,
+                dataSource,
+                baseTable,
+                baseAlias,
+                joins,
+                timeField,
+                freshnessSla,
+                fields,
+                baseSql,
+                family,
+                List.of());
+    }
 
     public Dataset {
         baseTable = baseTable == null ? "" : baseTable;
         joins = io.staffos.common.Copies.list(joins);
         fields = io.staffos.common.Copies.list(fields);
+        baseFilters = io.staffos.common.Copies.list(baseFilters);
     }
 
     /** 临时文件使用独立的连接标识，不能由企业数据源表单注册。 */
@@ -115,7 +153,8 @@ public record Dataset(
                 freshnessSla,
                 next,
                 baseSql,
-                family);
+                family,
+                baseFilters);
     }
 
     /** The field bound to a dimension in this dataset. */
@@ -171,13 +210,27 @@ public record Dataset(
             String on,
             Cardinality cardinality,
             JoinType type,
-            @com.fasterxml.jackson.annotation.JsonIgnore @Nullable BoundRelation binding) {
+            @com.fasterxml.jackson.annotation.JsonIgnore @Nullable BoundRelation binding,
+            @com.fasterxml.jackson.annotation.JsonInclude(
+                            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                    List<FieldFilter> filters) {
+        public Join(
+                String table,
+                String alias,
+                String on,
+                Cardinality cardinality,
+                JoinType type,
+                @Nullable BoundRelation binding) {
+            this(table, alias, on, cardinality, type, binding, List.of());
+        }
+
         public Join(String table, String alias, String on, Cardinality cardinality, JoinType type) {
-            this(table, alias, on, cardinality, type, null);
+            this(table, alias, on, cardinality, type, null, List.of());
         }
 
         public Join {
             type = type == null ? JoinType.INNER : type;
+            filters = io.staffos.common.Copies.list(filters);
         }
 
         /** An inner join. */

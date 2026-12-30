@@ -1,9 +1,14 @@
 import { PolicyEditor } from './Governance'
 import type { MetricPolicy } from '../../lib/metrics'
 import { Button, Spinner } from '@heroui/react'
-import { Play, Plus, Trash2 } from 'lucide-react'
+import { Play, Plus, SearchCheck, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
+import {
+  DUPLICATE_MATCH_LABEL,
+  DUPLICATE_SUGGESTION_LABEL,
+  type DuplicateMatch,
+} from '../../lib/workbench'
 import {
   ADDITIVITY_LABEL,
   AGG_LABEL,
@@ -40,6 +45,8 @@ export function AtomicDialog({
   const [policy, setPolicy] = useState<MetricPolicy>()
   const [dimension, setDimension] = useState('')
   const [preview, setPreview] = useState<Replay | null>(null)
+  const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null)
+  const [dupBusy, setDupBusy] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -98,6 +105,43 @@ export function AtomicDialog({
       ...cur,
       filters: cur.filters.map((row, i) => (i === index ? { ...row, ...patch } : row)),
     }))
+
+  const checkDuplicates = async () => {
+    setDupBusy(true)
+    try {
+      const payload = toNewAtomic(form, fields)
+      const matches = await api.metrics.checkDuplicates({
+        name: payload.name,
+        synonyms: payload.synonyms,
+        dataset: payload.dataset,
+        aggregation: payload.definition.aggregation
+          ? {
+              fn: payload.definition.aggregation.fn,
+              field: payload.definition.aggregation.field,
+            }
+          : null,
+        numerator: payload.definition.numerator
+          ? {
+              fn: payload.definition.numerator.fn,
+              field: payload.definition.numerator.field,
+            }
+          : null,
+        denominator: payload.definition.denominator
+          ? {
+              fn: payload.definition.denominator.fn,
+              field: payload.definition.denominator.field,
+            }
+          : null,
+        filters: payload.definition.filters,
+        timeField: payload.definition.timeField,
+      })
+      setDuplicates(matches)
+    } catch {
+      setDuplicates([])
+    } finally {
+      setDupBusy(false)
+    }
+  }
 
   const run = async (submitting: boolean) => {
     const problem = atomicProblem(form, submitting)
@@ -511,6 +555,17 @@ export function AtomicDialog({
               variant="secondary"
               size="sm"
               className="gap-1.5"
+              isDisabled={dupBusy || busy !== null}
+              onPress={() => void checkDuplicates()}
+            >
+              <SearchCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{dupBusy ? '检测中…' : '防重检测'}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
               isDisabled={busy !== null}
               onPress={() => void run(false)}
             >
@@ -518,6 +573,44 @@ export function AtomicDialog({
               <span>{busy === 'preview' ? '试算中…' : '试算'}</span>
             </Button>
           </div>
+
+          {duplicates !== null && (
+            <div
+              role="status"
+              className="rounded-xl border border-border bg-surface-secondary/40 p-3 text-xs"
+            >
+              {duplicates.length === 0 ? (
+                <span className="text-[var(--bi-teal)]">
+                  防重检测通过：当前可见目录中未发现重复口径或高度相似指标。
+                </span>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <div className="font-medium text-foreground">
+                    发现 {duplicates.length} 个相近或重复指标，建议优先核对复用：
+                  </div>
+                  {duplicates.map((d) => (
+                    <div
+                      key={d.metricKey}
+                      className="rounded-lg border border-border bg-surface p-2.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-foreground">{d.metricName}</span>
+                        <span className="mono text-muted">({d.metricKey})</span>
+                        <span className="tag">{DUPLICATE_MATCH_LABEL[d.matchType]}</span>
+                        <span className="text-[var(--bi-teal)]">
+                          {DUPLICATE_SUGGESTION_LABEL[d.suggestion]}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-muted">{d.reason}</div>
+                      {d.caliberSummary && (
+                        <div className="mt-0.5 text-muted">现有口径：{d.caliberSummary}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {preview && (
             <ReplayTable

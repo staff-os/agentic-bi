@@ -1,5 +1,6 @@
 package io.staffos.app.web;
 
+import io.staffos.app.intelligence.SemanticWorkbenchService;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -17,6 +18,8 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,11 +30,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class SemanticController {
     private final SemanticRepository semantics;
     private final CaliberGovernance governance;
+    private final SemanticWorkbenchService workbench;
     private final SemanticSearch search = new SemanticSearch();
 
-    public SemanticController(SemanticRepository semantics, CaliberGovernance governance) {
+    public SemanticController(
+            SemanticRepository semantics,
+            CaliberGovernance governance,
+            SemanticWorkbenchService workbench) {
         this.semantics = semantics;
         this.governance = governance;
+        this.workbench = workbench;
     }
 
     /**
@@ -156,6 +164,19 @@ public class SemanticController {
                         .map(SemanticController::caliber)
                         .toList());
         return out;
+    }
+
+    @GetMapping("/workbench")
+    public SemanticWorkbenchService.WorkbenchView workbench() {
+        return workbench.workbench(CurrentScope.get());
+    }
+
+    @PostMapping("/ai-draft")
+    public SemanticWorkbenchService.AiDraftResponse aiDraft(
+            @RequestBody SemanticWorkbenchService.AiDraftRequest request) {
+        Scope scope = CurrentScope.get();
+        Access.requireSteward(scope);
+        return workbench.aiDraft(scope, request);
     }
 
     @GetMapping("/metrics/{key}/impact")

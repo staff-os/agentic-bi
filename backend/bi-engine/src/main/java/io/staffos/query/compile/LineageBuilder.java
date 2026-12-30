@@ -266,6 +266,38 @@ final class LineageBuilder {
                                                 List.of(m.column()),
                                                 null)));
             }
+            for (FieldFilter ff : ds.baseFilters()) {
+                ds.field(ff.field())
+                        .ifPresent(df ->
+                                putField(
+                                        fields,
+                                        fieldTrace(
+                                                "DATASET_FILTER",
+                                                ds,
+                                                df,
+                                                in.model(),
+                                                formatFilter(ff.op(), ff.values()) + "（数据集默认过滤）",
+                                                false,
+                                                List.of(m.column()),
+                                                null)));
+            }
+            for (Dataset.Join j : ds.joins()) {
+                for (FieldFilter ff : j.filters()) {
+                    ds.field(ff.field())
+                            .ifPresent(df ->
+                                    putField(
+                                            fields,
+                                            fieldTrace(
+                                                    "DATASET_FILTER",
+                                                    ds,
+                                                    df,
+                                                    in.model(),
+                                                    formatFilter(ff.op(), ff.values()) + "（维表默认过滤）",
+                                                    false,
+                                                    List.of(m.column()),
+                                                    null)));
+                }
+            }
         }
     }
 

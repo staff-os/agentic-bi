@@ -440,6 +440,12 @@ export const api = {
     auth.set(r.token)
   },
   catalog: () => call<Catalog>('/api/v1/semantic/catalog'),
+  semanticWorkbench: () => call<import('./workbench').WorkbenchView>('/api/v1/semantic/workbench'),
+  semanticAiDraft: (req: import('./workbench').AiDraftRequest) =>
+    call<import('./workbench').AiDraftResponse>('/api/v1/semantic/ai-draft', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
   sessions: () => call<SessionInfo[]>('/api/v1/sessions'),
   searchSessions: (q: string) => call<SessionHit[]>(`/api/v1/sessions/search${query({ q })}`),
   /** An analysis report as a Markdown file, written for what the caller may see now. */
@@ -960,6 +966,8 @@ function metricApi() {
       }),
     previewAtomic: (metric: NewAtomic, dimension?: string) =>
       post<Replay>(`${base}/atomics/preview`, { metric, dimension: dimension || null }),
+    checkDuplicates: (req: import('./workbench').DuplicateCheckRequest) =>
+      post<import('./workbench').DuplicateMatch[]>(`${base}/check-duplicates`, req),
   }
 }
 

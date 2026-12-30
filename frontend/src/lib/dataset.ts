@@ -44,6 +44,8 @@ export interface JoinSpec {
   type: JoinType
   cardinality: Cardinality
   keys: KeyPair[]
+  /** 维表默认过滤条件，编译期下推至 JOIN 前单表子查询。 */
+  filters?: FilterSpec[]
 }
 
 export interface FieldSpec {
@@ -146,6 +148,8 @@ export interface DatasetSpec {
   metrics: MetricSpec[]
   /** 按日期切换的底表，从早到晚；空数组表示只读取主表。 */
   segments?: TableSegment[]
+  /** 主表默认过滤条件（全局继承），编译期下推至 JOIN 前单表子查询。 */
+  baseFilters?: FilterSpec[]
 }
 
 export interface DatasetSummary {

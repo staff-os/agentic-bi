@@ -95,6 +95,7 @@ public final class SpecValidator {
         freshness(spec, byAlias.get(spec.base().alias()), type, out);
         joins(spec, byAlias, out);
         fields(spec, model, byAlias, out);
+        tableFilters(spec, out);
         SegmentChecks.check(spec, model, type, tables, out);
         names(spec, type, out);
         CalcChecks.check(spec, previous, SpecCompiler.dialect(type), out);
@@ -261,6 +262,45 @@ public final class SpecValidator {
                 if (lookup != null && !hasColumn(lookup, k.lookupColumn())) {
                     out.add(Issue.error(target, j.table() + " 没有列 " + k.lookupColumn()));
                 }
+            }
+        }
+    }
+
+    private static void tableFilters(DatasetSpec spec, List<Issue> out) {
+        validateTableFilters(spec, spec.base().alias(), spec.baseFilters(), "dataset", out);
+        for (JoinSpec j : spec.joins()) {
+            validateTableFilters(spec, j.alias(), j.filters(), "join:" + j.alias(), out);
+        }
+    }
+
+    private static void validateTableFilters(
+            DatasetSpec spec,
+            String alias,
+            List<FilterSpec> filters,
+            String target,
+            List<Issue> out) {
+        for (FilterSpec flt : filters) {
+            Optional<FieldSpec> f = spec.field(flt.field());
+            if (f.isEmpty()) {
+                out.add(Issue.error(target, "默认过滤引用的字段 " + flt.field() + " 不存在"));
+                continue;
+            }
+            if (f.get().calculated()) {
+                out.add(Issue.error(target, "默认过滤不能引用计算字段 " + flt.field()));
+                continue;
+            }
+            if (!alias.equals(f.get().alias())) {
+                out.add(Issue.error(target, "默认过滤只能引用本表的字段，不能跨表引用 " + flt.field()));
+                continue;
+            }
+            int[] bounds = OPS.get(flt.op());
+            if (bounds == null) {
+                out.add(Issue.error(target, "默认过滤不支持运算符 " + flt.op()));
+                continue;
+            }
+            int n = flt.values().size();
+            if (n < bounds[0] || n > bounds[1]) {
+                out.add(Issue.error(target, "默认过滤条件 " + flt.field() + " 的取值数量不合法"));
             }
         }
     }
