@@ -1,5 +1,6 @@
 package io.staffos.agent.tool;
 
+import io.staffos.common.OperationContext;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
@@ -16,6 +17,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -68,6 +72,8 @@ public final class Baseline {
                 : new Gap(period + "没有数据", false);
     }
 
+    private record Check(String compare, String metric) {}
+
     /** 对比期缺数据时，变化率没有意义或算不出来，必须和数字一起说明。对比期完整时为空文本。 */
     public static String note(
             QueryService queries,
@@ -76,18 +82,27 @@ public final class Baseline {
             SemanticModel model,
             Scope scope) {
         ResolvedTime time = r.lineage().resolvedTime();
-        if (time == null) {
+        if (time == null || time.compare().isEmpty()) {
             return "";
         }
+        List<Check> checks = new ArrayList<>();
+        for (String compare : time.compare().keySet()) {
+            for (MetricRef m : query.metrics()) {
+                // 本期也没有数据时，回答已经说明。
+                if (r.rows().isEmpty() || !empty(r, m.metric())) {
+                    checks.add(new Check(compare, m.metric()));
+                }
+            }
+        }
+        if (checks.isEmpty()) {
+            return "";
+        }
+        Map<Check, @Nullable Gap> results = evaluateChecks(queries, query, r, model, scope, checks);
         StringBuilder note = new StringBuilder();
         for (String compare : time.compare().keySet()) {
             Map<Gap, List<String>> gaps = new LinkedHashMap<>();
             for (MetricRef m : query.metrics()) {
-                // 本期也没有数据时，回答已经说明。
-                Gap gap =
-                        !r.rows().isEmpty() && empty(r, m.metric())
-                                ? null
-                                : gap(queries, query, m.metric(), compare, r, scope);
+                Gap gap = results.get(new Check(compare, m.metric()));
                 if (gap != null) {
                     gaps.computeIfAbsent(gap, g -> new ArrayList<>())
                             .add(model.metric(m.metric()).map(Metric::name).orElse(m.metric()));
@@ -101,6 +116,45 @@ public final class Baseline {
                             .append(gap.partial() ? "，" + label + "仅供参考。" : "，无法计算" + label + "。"));
         }
         return note.toString();
+    }
+
+    private static Map<Check, @Nullable Gap> evaluateChecks(
+            QueryService queries,
+            SemanticQuery query,
+            QueryResult r,
+            SemanticModel model,
+            Scope scope,
+            List<Check> checks) {
+        Map<Check, @Nullable Gap> results = new LinkedHashMap<>();
+        boolean fileBound =
+                model.datasets().stream().anyMatch(io.staffos.semantic.model.Dataset::questionFile);
+        if (checks.size() == 1 || fileBound) {
+            for (Check c : checks) {
+                results.put(c, gap(queries, query, c.metric(), c.compare(), r, scope));
+            }
+            return results;
+        }
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Gap>> futures = new ArrayList<>(checks.size());
+            for (Check c : checks) {
+                futures.add(
+                        pool.submit(
+                                OperationContext.callable(() ->
+                                        gap(queries, query, c.metric(), c.compare(), r, scope))));
+            }
+            for (int i = 0; i < checks.size(); i++) {
+                results.put(checks.get(i), futures.get(i).get());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("对比期检查被中断", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new IllegalStateException("对比期检查失败", e.getCause());
+        }
+        return results;
     }
 
     /** 只看到部分分组时，没列出的分组可能有对比期数值，不下结论。 */
@@ -134,7 +188,7 @@ public final class Baseline {
             LocalDate start,
             LocalDate end,
             Scope scope) {
-        return queries.execute(
+        return queries.probe(
                 new SemanticQuery(
                         SemanticQuery.VERSION,
                         null,

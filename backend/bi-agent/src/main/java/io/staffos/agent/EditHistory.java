@@ -182,12 +182,11 @@ record EditHistory(
                 : frame.withPeriod(TimeRange.absolute(actual.start(), actual.end()));
     }
 
+    private static final java.util.Set<String> SUPERSEDING_EVENTS =
+            java.util.Set.of(EventType.USER_MESSAGE, EventType.ANSWER, EventType.TURN_DONE);
+
     static boolean current(SessionEventStore events, SessionEvent user) {
         return !Thread.currentThread().isInterrupted()
-                && events.after(user.sessionId(), user.seq()).stream()
-                        .noneMatch(e ->
-                                e.type().equals(EventType.USER_MESSAGE)
-                                        || e.type().equals(EventType.ANSWER)
-                                        || e.type().equals(EventType.TURN_DONE));
+                && !events.hasAnyTypeAfter(user.sessionId(), user.seq(), SUPERSEDING_EVENTS);
     }
 }

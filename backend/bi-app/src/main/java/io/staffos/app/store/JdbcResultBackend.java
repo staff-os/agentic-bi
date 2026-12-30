@@ -10,6 +10,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -39,29 +40,31 @@ public class JdbcResultBackend implements ResultStore.Backend {
         Instant expires = now.plus(TTL);
         String payload = json.writeValueAsString(stored);
         try {
-            int updated =
-                    jdbc.sql(
-                                    "UPDATE shared_result SET owner_id=?, tenant=?, payload=?,"
-                                            + " expires_at=? WHERE result_id=?")
-                            .params(
-                                    stored.owner(),
-                                    stored.tenant(),
-                                    payload,
-                                    Timestamp.from(expires),
-                                    id)
-                            .update();
-            if (updated == 0) {
+            jdbc.sql(
+                            "INSERT INTO shared_result (result_id, owner_id, tenant, payload,"
+                                    + " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+                    .params(
+                            id,
+                            stored.owner(),
+                            stored.tenant(),
+                            payload,
+                            Timestamp.from(expires),
+                            Timestamp.from(now))
+                    .update();
+        } catch (DuplicateKeyException dup) {
+            try {
                 jdbc.sql(
-                                "INSERT INTO shared_result (result_id, owner_id, tenant, payload,"
-                                        + " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+                                "UPDATE shared_result SET owner_id=?, tenant=?, payload=?,"
+                                        + " expires_at=? WHERE result_id=?")
                         .params(
-                                id,
                                 stored.owner(),
                                 stored.tenant(),
                                 payload,
                                 Timestamp.from(expires),
-                                Timestamp.from(now))
+                                id)
                         .update();
+            } catch (DataAccessException e) {
+                LOG.warn("Failed to persist shared result {}; keeping local cache only", id, e);
             }
         } catch (DataAccessException e) {
             LOG.warn("Failed to persist shared result {}; keeping local cache only", id, e);

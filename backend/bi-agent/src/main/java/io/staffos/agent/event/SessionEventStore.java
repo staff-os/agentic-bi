@@ -4,6 +4,7 @@ import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.Turn;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /** Append-only event log per session, with live subscriptions. */
@@ -25,6 +26,11 @@ public interface SessionEventStore {
 
     /** Events with {@code seq > afterSeq}, in order. */
     List<SessionEvent> after(String sessionId, long afterSeq);
+
+    /** 判断指定序号之后是否存在任意给定类型的事件，避免不必要的正文反序列化。 */
+    default boolean hasAnyTypeAfter(String sessionId, long afterSeq, Set<String> types) {
+        return after(sessionId, afterSeq).stream().anyMatch(e -> types.contains(e.type()));
+    }
 
     /** Subscribes to new events of a session; close the handle to stop. */
     AutoCloseable subscribe(String sessionId, Consumer<SessionEvent> listener);

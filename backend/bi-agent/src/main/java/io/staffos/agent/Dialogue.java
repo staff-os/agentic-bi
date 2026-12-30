@@ -31,9 +31,18 @@ record Dialogue(
         IntentRouter router,
         SessionEventStore events,
         io.staffos.query.QueryService queries) {
-    record Result(Intent intent, String text, @Nullable QuestionFrame previous, boolean lost) {
+    record Result(
+            Intent intent,
+            String text,
+            @Nullable QuestionFrame previous,
+            boolean lost,
+            @Nullable EditHistory history) {
         Result(Intent intent, String text, @Nullable QuestionFrame previous) {
-            this(intent, text, previous, false);
+            this(intent, text, previous, false, null);
+        }
+
+        Result(Intent intent, String text, @Nullable QuestionFrame previous, boolean lost) {
+            this(intent, text, previous, lost, null);
         }
     }
 
@@ -43,7 +52,11 @@ record Dialogue(
      * @param lost 之前只有追问、没有任何结果
      */
     private record Context(
-            @Nullable QuestionFrame previous, String metric, String dataset, boolean lost) {}
+            @Nullable QuestionFrame previous,
+            String metric,
+            String dataset,
+            boolean lost,
+            @Nullable EditHistory history) {}
 
     private static final Pattern ASKS_ABOUT =
             Pattern.compile("(?!.*(?:你|我|咱|觉得|怎么|什么|如何|干嘛))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*");
@@ -53,7 +66,7 @@ record Dialogue(
 
     private Context context(String sessionId, Scope scope, Ask how) {
         if (how.fresh()) {
-            return new Context(null, "", "", false);
+            return new Context(null, "", "", false, null);
         }
         var all = events.after(sessionId, 0);
         var history = EditHistory.before(all, all.isEmpty() ? 0 : all.getLast().seq());
@@ -70,14 +83,14 @@ record Dialogue(
             if (EventType.ANSWER.equals(event.type())) {
                 var last = history.last();
                 if (last == null || !canContinue(history, all.getLast(), scope)) {
-                    return new Context(null, metric, dataset, history.pending() != null);
+                    return new Context(null, metric, dataset, history.pending() != null, null);
                 }
                 if (!history.reusable(
                         queries, scope, history.pending() == null ? List.of() : how.datasets())) {
-                    return new Context(null, metric, dataset, true);
+                    return new Context(null, metric, dataset, true, null);
                 }
                 var frame = EditHistory.context(last, queries);
-                return new Context(frame, metric, dataset, false);
+                return new Context(frame, metric, dataset, false, history);
             }
             asked |= EventType.CLARIFICATION.equals(event.type());
             if (!focused
@@ -94,7 +107,33 @@ record Dialogue(
                 break;
             }
         }
-        return new Context(null, metric, dataset, asked);
+        return new Context(null, metric, dataset, asked, null);
+    }
+
+    /** 上一轮未得出结果且本轮措辞像追问时直接要求补全条件，返回 true 表示已发出澄清。 */
+    boolean rejectLostFollowUp(String sessionId, String message, Turn turn, Scope scope) {
+        if (!turn.lost()
+                || !io.staffos.agent.nlq.RuleBasedQuestionParser.incomplete(
+                        message, io.staffos.agent.nlq.Day.of(queries, scope))) {
+            return false;
+        }
+        clarify(
+                sessionId,
+                message,
+                new ParseOutcome.Clarify(
+                        "上一个问题还没有查出结果，不能沿用它的条件。请把时间、筛选条件和指标说完整。", "replace", message, List.of()));
+        return true;
+    }
+
+    /** 校验追问能否沿用上一轮结果；已加载且复用通过的历史直接返回源事件序号，否则返回 -1。 */
+    long followUpParent(SessionEvent user, Scope scope, @Nullable EditHistory loadedHistory) {
+        if (loadedHistory != null && loadedHistory.source() > 0) {
+            return loadedHistory.source();
+        }
+        var history = EditHistory.before(events, user);
+        return canContinue(history, user, scope) && history.reusable(queries, scope, List.of())
+                ? history.source()
+                : -1;
     }
 
     /** 只有本次确实在回答最近的追问时才沿用起点。历史点选和失败的编辑不能解锁上文。 */
@@ -314,7 +353,7 @@ record Dialogue(
         var previous = context.previous();
         String focus = context.metric();
         if (intent == Intent.QUERY && focus.isBlank()) {
-            return new Result(intent, text, previous, context.lost());
+            return new Result(intent, text, previous, context.lost(), context.history());
         }
         var limited = DatasetLimits.limitTo(model, how.datasets());
         if (intent != Intent.QUERY) {

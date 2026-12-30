@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Full-text recall over names, synonyms and value aliases, filtered by the domains the user may
@@ -18,6 +19,7 @@ import java.util.TreeSet;
  * a clarifying question. A vector index can be added behind the same interface.
  */
 public final class SemanticSearch {
+    private static final Pattern DIGITS = Pattern.compile("[0-9]+");
 
     /** What kind of object a hit is. */
     public enum Kind {
@@ -120,7 +122,7 @@ public final class SemanticSearch {
             }
             for (var v : d.values()) {
                 // 状态码「10」会误中「10月」，有名称的数字代码只按名称识别。
-                if (v.label() == null || !v.value().matches("[0-9]+")) {
+                if (v.label() == null || !DIGITS.matcher(v.value()).matches()) {
                     contains(
                             hits,
                             Kind.DIMENSION_VALUE,

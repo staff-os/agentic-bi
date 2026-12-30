@@ -17,7 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 final class CompatibleLlmClient implements LlmClient {
     private static final HttpClient CLIENT =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final JsonMapper json = JsonMapper.builder().build();
+    private static final JsonMapper JSON = JsonMapper.builder().build();
     private final URI endpoint;
     private final String model;
     private final String key;
@@ -74,7 +74,7 @@ final class CompatibleLlmClient implements LlmClient {
                                         Map.of("role", "system", "content", system),
                                         Map.of("role", "user", "content", user))));
         // 仅在已确认支持模板参数的 Qwen3 服务上启用，避免影响其他兼容接口。
-        int maximum = ModelCallTrace.authorize(json.writeValueAsBytes(body).length);
+        int maximum = ModelCallTrace.authorize(JSON.writeValueAsBytes(body).length);
         if (maximum > 0) {
             body.put("max_tokens", maximum);
         }
@@ -87,7 +87,7 @@ final class CompatibleLlmClient implements LlmClient {
                 HttpRequest.newBuilder(endpoint)
                         .timeout(timeout)
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+                        .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
         if (!key.isBlank()) {
             req.header("Authorization", "Bearer " + key);
         }
@@ -106,7 +106,7 @@ final class CompatibleLlmClient implements LlmClient {
             }
             tools.jackson.databind.JsonNode root;
             try {
-                root = json.readTree(res.body());
+                root = JSON.readTree(res.body());
             } catch (RuntimeException ex) {
                 ModelCallTrace.note(Result.INVALID);
                 throw ex;
