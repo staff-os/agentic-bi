@@ -291,23 +291,27 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         return Leftover.words(rest.toString()).isEmpty();
     }
 
-    /** Whether a model's query takes in everything the question says that the rules recognized. */
-    boolean stated(String question, SemanticModel model, Scope scope, QuestionFrame actual) {
+    /** 核验模型补全保留了本地识别的条件，并带回查询协议无法表达的截止周期。 */
+    @Nullable QuestionFrame checkedCompletion(
+            String question, SemanticModel model, Scope scope, QuestionFrame actual) {
         if (!(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)) {
-            return false;
+            return null;
         }
         Integer top = m.top();
-        return (m.metrics().isEmpty() || m.metrics().equals(actual.metrics()))
-                && actual.dimensions().equals(m.dims())
-                && actual.filters().equals(m.filters())
-                && actual.extra().equals(m.extra())
-                && actual.thresholds().equals(m.said().conditions().thresholds())
-                && java.util.Objects.equals(
-                        TimePhrases.grain(m.said().plain(), m.range(), m.said().hits()),
-                        actual.grain())
-                && (top == null || top.equals(actual.top()) && m.ascending() == actual.ascending())
-                && java.util.Objects.equals(m.said().conditions().rankedBy(), actual.by())
-                && Unsupported.stated(m.said(), actual, model, scope);
+        boolean matches =
+                (m.metrics().isEmpty() || m.metrics().equals(actual.metrics()))
+                        && actual.dimensions().equals(m.dims())
+                        && actual.filters().equals(m.filters())
+                        && actual.extra().equals(m.extra())
+                        && actual.thresholds().equals(m.said().conditions().thresholds())
+                        && java.util.Objects.equals(
+                                TimePhrases.grain(m.said().plain(), m.range(), m.said().hits()),
+                                actual.grain())
+                        && (top == null
+                                || top.equals(actual.top()) && m.ascending() == actual.ascending())
+                        && java.util.Objects.equals(m.said().conditions().rankedBy(), actual.by())
+                        && Unsupported.stated(m.said(), actual, model, scope);
+        return matches ? actual.extended(actual.extra().withCutoff(m.range())) : null;
     }
 
     /** Recognizes the parts of a question without the verified-query shortcut or any context. */
