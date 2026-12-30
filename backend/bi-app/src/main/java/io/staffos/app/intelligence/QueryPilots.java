@@ -13,7 +13,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class QueryPilots {
     public record PilotSettings(
-            long revision, Mode language, boolean multiFact, boolean temporal) {}
+            long revision,
+            Mode language,
+            boolean multiFact,
+            boolean temporal,
+            @org.jspecify.annotations.Nullable Mode businessChatMode) {
+        public PilotSettings(long revision, Mode language, boolean multiFact, boolean temporal) {
+            this(revision, language, multiFact, temporal, null);
+        }
+    }
 
     private final JdbcClient db;
 
@@ -24,7 +32,7 @@ public class QueryPilots {
     public PilotSettings current(String tenant) {
         return db.sql(
                         """
-                        SELECT revision,language_mode,multi_fact,temporal FROM query_pilot_revision
+                        SELECT revision,language_mode,multi_fact,temporal,business_chat_mode FROM query_pilot_revision
                         WHERE tenant=? ORDER BY revision DESC LIMIT 1
                         """)
                 .param(tenant)
@@ -33,9 +41,10 @@ public class QueryPilots {
                                 r.getLong(1),
                                 Mode.valueOf(r.getString(2)),
                                 r.getBoolean(3),
-                                r.getBoolean(4)))
+                                r.getBoolean(4),
+                                Mode.valueOf(r.getString(5))))
                 .optional()
-                .orElse(new PilotSettings(0, Mode.OFF, false, false));
+                .orElse(new PilotSettings(0, Mode.OFF, false, false, Mode.OFF));
     }
 
     @Transactional
@@ -46,15 +55,20 @@ public class QueryPilots {
         if (change.language() == null) {
             throw new BiException(ErrorCode.INVALID_REQUEST, "请选择多语言模式");
         }
-        if (change.revision() != current(scope.tenant()).revision()) {
+        var previous = current(scope.tenant());
+        if (change.revision() != previous.revision()) {
             throw OntologyPaths.changed();
         }
         long next = change.revision() + 1;
+        var chat =
+                change.businessChatMode() == null
+                        ? previous.businessChatMode()
+                        : change.businessChatMode();
         try {
             db.sql(
                             """
-                            INSERT INTO query_pilot_revision(tenant,revision,language_mode,multi_fact,temporal,operator_id)
-                            VALUES(?,?,?,?,?,?)
+                            INSERT INTO query_pilot_revision(tenant,revision,language_mode,multi_fact,temporal,operator_id,business_chat_mode)
+                            VALUES(?,?,?,?,?,?,?)
                             """)
                     .params(
                             scope.tenant(),
@@ -62,11 +76,13 @@ public class QueryPilots {
                             change.language().name(),
                             change.multiFact(),
                             change.temporal(),
-                            scope.userId())
+                            scope.userId(),
+                            java.util.Objects.requireNonNull(chat).name())
                     .update();
         } catch (DuplicateKeyException changed) {
             throw OntologyPaths.changed();
         }
-        return new PilotSettings(next, change.language(), change.multiFact(), change.temporal());
+        return new PilotSettings(
+                next, change.language(), change.multiFact(), change.temporal(), chat);
     }
 }

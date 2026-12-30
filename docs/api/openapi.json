@@ -95,6 +95,30 @@
         },
         "type" : "object"
       },
+      "Action" : {
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "asOf" : {
+            "type" : "string"
+          },
+          "cardSeq" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "datasets" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "option" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AdmissionChange" : {
         "properties" : {
           "acknowledged" : {
@@ -6016,6 +6040,10 @@
       },
       "Message" : {
         "properties" : {
+          "businessCardsVersion" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "choice" : {
             "$ref" : "#/components/schemas/Choice"
           },
@@ -8600,6 +8628,10 @@
       },
       "PilotSettings" : {
         "properties" : {
+          "businessChatMode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
           "language" : {
             "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
             "type" : "string"
@@ -23314,6 +23346,43 @@
           }
         },
         "tags" : [ "question-controller" ]
+      }
+    },
+    "/api/v1/sessions/{id}/business-actions" : {
+      "post" : {
+        "operationId" : "businessAction",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Action"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "session-controller" ]
       }
     },
     "/api/v1/sessions/{id}/events" : {

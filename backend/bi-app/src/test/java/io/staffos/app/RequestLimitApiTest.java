@@ -56,6 +56,10 @@ class RequestLimitApiTest extends IsolatedApiTestSupport {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("X-Operation-Id"))
                 .andExpect(jsonPath("$.details.requestGroup").value("QUESTION"));
+        mvc.perform(json(post(first + "/business-actions"), alice, "{}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("X-Operation-Id"))
+                .andExpect(jsonPath("$.details.requestGroup").value("QUESTION"));
         mvc.perform(as(delete(second), alice)).andExpect(status().isNoContent());
     }
 

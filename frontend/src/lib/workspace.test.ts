@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { QueryResult, SessionEvent } from './types'
 import {
   answerText,
+  activeBusinessCard,
   defaultView,
   confirmedPlans,
   canConfirmPlan,
@@ -60,6 +61,29 @@ const nodes = [
   },
 ]
 
+describe('对象查询会话', () => {
+  it.each([
+    ['business_clarification', 'business_choice', 'clarify'],
+    ['business_preview', 'business_confirm', 'confirm'],
+  ] as const)('只允许在当前范围内操作最后一张 %s', (type, awaiting, expected) => {
+    const scope = [{ key: 'sales', name: '销售' }]
+    const user = ev('user_message', { datasets: scope })
+    const card = ev(type, { actionable: true })
+    const events = [user, ev('intent', { intent: 'QUERY' }), card]
+    expect(activeBusinessCard(groupTurns(events).at(-1), scope)).toBeUndefined()
+    events.push(ev('turn_done', { awaiting }))
+    const current = groupTurns(events).at(-1)
+    expect(current?.status).toBe(expected)
+    expect(current?.steps).toEqual([])
+    expect(activeBusinessCard(current, scope)).toBe(card.seq)
+    expect(activeBusinessCard(current, [])).toBeUndefined()
+    expect(activeBusinessCard(current, [{ key: 'other', name: '销售' }])).toBeUndefined()
+    card.payload.actionable = false
+    expect(activeBusinessCard(current, scope)).toBeUndefined()
+    events.push(ev('user_message'))
+    expect(activeBusinessCard(groupTurns(events).at(-1), scope)).toBeUndefined()
+  })
+})
 describe('turns', () => {
   it('groups each message with the replies after it and reads their state', () => {
     const events = [

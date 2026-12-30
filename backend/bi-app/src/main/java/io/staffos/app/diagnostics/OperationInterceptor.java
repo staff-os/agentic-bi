@@ -32,6 +32,7 @@ public class OperationInterceptor implements HandlerInterceptor, WebMvcConfigure
                 .order(-10)
                 .addPathPatterns(
                         "/api/v1/sessions/*/messages",
+                        "/api/v1/sessions/*/business-actions",
                         "/api/v1/plans/*/confirm",
                         "/api/v1/plans/*/reanalyze",
                         "/api/v1/plans/*/nodes/*");
@@ -44,7 +45,7 @@ public class OperationInterceptor implements HandlerInterceptor, WebMvcConfigure
         }
         String entry =
                 switch (method.getMethod().getName()) {
-                    case "message" -> "ASK";
+                    case "message", "businessAction" -> "ASK";
                     case "confirm" -> "CONFIRM";
                     case "reanalyze" -> "REANALYZE";
                     case "edit" -> "EDIT";

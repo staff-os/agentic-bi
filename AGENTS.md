@@ -44,6 +44,8 @@
 
 修改[问数 P0](docs/design/nlq-p0-delivery.md)时按范围追加 BindingAuditTest、EvaluationDiagnosisTest、ProfileBindingTest、OntologyEnrichmentApiTest、AutoModelApiTest、QuestionCheckTest、CatalogRequestTest 与 PlanVerifierTest。对照 OFF、SHADOW、ACTIVE 和 `-Dbi.eval.nlu=true` 的结果。核查示例与画像的来源、字段绑定和权限。未覆盖或缺参考轮次不得标为正确，独立盲测材料和逐题成绩放在仓库外。
 
+修改[对话中的对象问数](docs/design/unified-business-questions.md)时，联跑 BusinessRoutingTest、BusinessTurnApiTest、QuestionGateTest、AgentApiTest、SessionStreamTest、QuestionPilotTest、OntologyApiTest、HistoricalPostgresTest、ApiContractTest、QuestionEvaluationTest、BusinessChoiceCard.test.tsx、workspace.test.ts、@business-chat、@query-pilots 和 @question-conflict。验证三种模式、旧客户端、范围切换、补充条件、重复确认和撤票。确认前不得执行结果查询，统计时间与观察时点分开核对。
+
 修改[问数 P2](docs/design/nlq-p2-delivery.md)时联跑 MultilingualQueriesTest、GroupingTermsTest、FollowUpTest、TableWordingTest、SemanticQueryContextPackerTest、QuestionPilotTest、RelationBindingTest、HistoricalPostgresTest、OntologyApiTest、ApiContractTest、QuestionEvaluationTest、business.test.ts、@query-pilots 与 @business-object。分开核对多语言关闭、观察和生效，确认前不得取数。每个事实的授权、时间、身份与关系凭证分别验证。跨事实核对缺侧、空值、零分母及切换时点。真实驱动仅使用专用隔离库。自动建模与人工确认模型分开评分，首测和工程复测分开报告。
 
 修改[问数 P3](docs/design/nlq-p3-delivery.md)时联跑 BusinessTermsTest、SharedDimensionsTest、SqlDatasetServiceTest、DatabasePlannerTest、ModelingPlanApiTest、ConditionalQueriesTest、MultilingualQueriesTest、QuestionPilotTest、QueryRequirementsTest、EditRecoveryTest、QuestionEvaluationTest、ApiContractTest、PlanReview.test.tsx、@modeling-plans、@query-pilots 和 @dataset-choice。核实同名异义、复合键顺序及外键角色、密级上调、正式定义重启恢复、逐行与汇总门槛、单价分母、分组编辑中断、旧任务兼容和关闭观察对照。盲测从原库同步起步，不补别名、共享键或答案，不手选数据集，正确出数与正确停止分开统计。

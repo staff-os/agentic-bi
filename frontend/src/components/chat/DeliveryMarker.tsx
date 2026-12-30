@@ -14,6 +14,8 @@ const content = new Set([
   'answer',
   'goal_progress',
   'clarification',
+  'business_clarification',
+  'business_preview',
   'out_of_scope',
   'plan_proposed',
   'report',

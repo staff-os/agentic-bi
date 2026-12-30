@@ -424,16 +424,32 @@ public class BusinessExplorer {
         var request =
                 ObjectQuestion.interpret(
                         session, text, datasets, catalog(scope, datasets), model, queries);
+        paths.current(scope, model.version(), queries.accessFingerprint(scope));
+        return prepareInterpreted(scope, request, revision);
+    }
+
+    Prepared prepareInterpreted(Scope scope, Selection request, long revision) {
+        boolean facts = planner.enabled(scope.tenant(), false);
+        boolean history = planner.enabled(scope.tenant(), true);
         if (request.links().isEmpty() && !facts
                 || !request.links().isEmpty() && !history
                 || request.measures().size() > 1 && !facts) {
             throw invalid("PILOT_DISABLED", "该对象分析能力尚未启用");
         }
-        paths.current(scope, model.version(), queries.accessFingerprint(scope));
         return prepare(scope, request, revision);
     }
 
+    void forget(Prepared prepared) {
+        tickets.remove(prepared.id());
+    }
+
+    private record Executed(Plan plan, QueryResult result) {}
+
     public QueryResult run(Scope scope, Execute request) {
+        return execute(scope, request).result();
+    }
+
+    private Executed execute(Scope scope, Execute request) {
         if (request.session() == null) {
             throw hidden();
         }
@@ -448,27 +464,45 @@ public class BusinessExplorer {
             throw OntologyPaths.changed();
         }
         planner.plan(semantics.current(scope), scope, selection, ticket.value());
-        return result;
+        agent.session(request.session(), scope);
+        return new Executed(plan, result);
     }
 
     public void answer(
             Scope scope, Execute request, java.util.function.UnaryOperator<QueryResult> mask) {
         var ticket = request.id() == null ? null : tickets.get(request.id());
-        if (ticket == null) {
+        if (ticket == null
+                || !ticket.actor().equals(actor(scope))
+                || !ticket.selection().session().equals(request.session())) {
             throw hidden();
         }
-        var result = mask.apply(run(scope, request));
-        var plan =
-                planner.plan(semantics.current(scope), scope, ticket.selection(), ticket.value());
-        try {
-            agent.session(request.session(), scope);
-        } catch (io.staffos.common.BiException unavailable) {
-            throw hidden();
+        try (var pending =
+                agent.businessRouter()
+                        .reserveTurn(
+                                request.session(),
+                                scope,
+                                () -> emit(scope, request, mask, false, false))) {
+            pending.submit(Runnable::run);
         }
-        emit(scope, request, plan, result);
     }
 
-    private void emit(Scope scope, Execute request, Plan plan, QueryResult result) {
+    void confirm(
+            Scope scope,
+            Execute request,
+            java.util.function.UnaryOperator<QueryResult> mask,
+            boolean clarified) {
+        emit(scope, request, mask, true, clarified);
+    }
+
+    private void emit(
+            Scope scope,
+            Execute request,
+            java.util.function.UnaryOperator<QueryResult> mask,
+            boolean chat,
+            boolean clarified) {
+        var execution = execute(scope, request);
+        var plan = execution.plan();
+        var result = mask.apply(execution.result());
         String session = request.session();
         var payload = new LinkedHashMap<String, Object>();
         payload.put(
@@ -486,19 +520,28 @@ public class BusinessExplorer {
         if (plan.references().size() == 1) {
             payload.put("query", plan.query());
         }
-        events.append(
-                session,
-                EventType.USER_MESSAGE,
-                Map.of(
-                        "text",
-                        plan.title(),
-                        "fresh",
-                        true,
-                        "datasets",
-                        agent.limitedTo(request.datasets(), scope)));
-        events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
+        if (!chat) {
+            events.append(
+                    session,
+                    EventType.USER_MESSAGE,
+                    Map.of(
+                            "text",
+                            plan.title(),
+                            "fresh",
+                            true,
+                            "datasets",
+                            agent.limitedTo(request.datasets(), scope)));
+            events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
+        }
         var answer = events.append(session, EventType.ANSWER, payload);
-        effects.record(scope, answer, plan.references(), "MANUAL", !result.truncated(), false);
+        effects.record(
+                scope,
+                answer,
+                plan.references(),
+                "MANUAL",
+                !result.truncated(),
+                clarified,
+                chat ? "CHAT" : "FORM");
         events.append(session, EventType.TURN_DONE, Map.of());
     }
 

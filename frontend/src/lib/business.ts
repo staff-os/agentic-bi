@@ -6,6 +6,27 @@ export type QueryPilots = {
   language: 'OFF' | 'SHADOW' | 'ACTIVE'
   multiFact: boolean
   temporal: boolean
+  businessChatMode: 'OFF' | 'SHADOW' | 'ACTIVE'
+}
+export type BusinessAction =
+  | { action: 'select'; option: string }
+  | { action: 'setAsOf'; asOf: string }
+  | { action: 'confirm' | 'cancel' | 'adjust' }
+export type BusinessCard = {
+  originSeq: number
+  parentCardSeq?: number
+  title: string
+  descriptions: string[]
+  options: ValueOption[]
+  precision?: 'DATE' | 'TIMESTAMP' | 'PERIOD'
+  expiresAt: string
+  actionable: boolean
+}
+export type BusinessControls = {
+  activeSeq?: number
+  original: (seq: number) => string | undefined
+  blocked: boolean
+  submit: (cardSeq: number, action: BusinessAction) => void
 }
 export type FactCalculation = 'DIFFERENCE' | 'RATIO'
 export type FactGrain = 'day' | 'week' | 'month' | 'quarter' | 'year'
@@ -85,6 +106,11 @@ export function businessApi(call: <T>(path: string, init?: RequestInit) => Promi
   const post = <T>(op: string, data: unknown) =>
     call<T>('/api/v1/ontology/explore/' + op, { method: 'POST', body: JSON.stringify(data) })
   return {
+    act: (session: string, cardSeq: number, choice: BusinessAction, datasets: string[]) =>
+      call<{ accepted: boolean; operationId: string }>(
+        `/api/v1/sessions/${encodeURIComponent(session)}/business-actions`,
+        { method: 'POST', body: JSON.stringify({ cardSeq, ...choice, datasets }) },
+      ),
     settings: () => call<QueryPilots>('/api/v1/ontology/explore/pilots'),
     configure: (settings: QueryPilots) =>
       call<QueryPilots>('/api/v1/ontology/explore/pilots', {

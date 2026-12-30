@@ -130,8 +130,8 @@ function status(replies: SessionEvent[]): TurnStatus {
   if (!last || last.type !== 'turn_done') return 'running'
   if (last.payload.stopped === true) return 'stopped'
   const awaiting = last.payload.awaiting
-  if (awaiting === 'clarification') return 'clarify'
-  if (awaiting === 'plan') return 'confirm'
+  if (awaiting === 'clarification' || awaiting === 'business_choice') return 'clarify'
+  if (awaiting === 'plan' || awaiting === 'business_confirm') return 'confirm'
   if (
     replies.some((e) => e.type === 'error') ||
     (!replies.some((e) => e.type === 'review') && replies.some((e) => e.type === 'node_failed'))
@@ -144,6 +144,7 @@ function steps(replies: SessionEvent[], running: boolean): TurnStep[] {
   const has = (type: string) => replies.some((e) => e.type === type)
   // 意图尚未返回时，只显示理解中的提示，避免为目录咨询预告查询步骤。
   if (running && !replies.length) return []
+  if (has('business_clarification') || has('business_preview')) return []
   const intent = replies.find((e) => e.type === 'intent')?.payload
   if (
     intent &&
@@ -259,6 +260,22 @@ export function messageDatasets(e: SessionEvent | null): PinnedDataset[] {
       ? [{ key: d.key, name: d.name }]
       : [],
   )
+}
+
+/** 仅本轮已结束、仍在相同数据范围内的卡片可操作，历史事件不授予执行权限。 */
+export function activeBusinessCard(
+  turn: Turn | undefined,
+  pinned: PinnedDataset[],
+): number | undefined {
+  if (!turn?.user) return
+  const original = messageDatasets(turn.user)
+  if (original.length !== pinned.length || original.some((d, i) => d.key !== pinned[i]?.key)) return
+  const card = turn.replies.findLast(
+    (e) => e.type === 'business_clarification' || e.type === 'business_preview',
+  )
+  if (!card || !card.payload.actionable) return
+  if (card.type === 'business_preview' ? turn.status === 'confirm' : turn.status === 'clarify')
+    return card.seq
 }
 
 /** The datasets of the session's latest message, restored when it is opened again. */

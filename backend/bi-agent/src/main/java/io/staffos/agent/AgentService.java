@@ -227,15 +227,12 @@ public final class AgentService {
         ask(sessionId, message, scope, how, false);
     }
 
-    /** 异步入口先核验会话归属并占位，实际执行时再次确认会话仍可用。 */
+    public BusinessQuestionRouter businessRouter() {
+        return new BusinessQuestionRouter(this, activeQuestions, dialogue);
+    }
+
     public QuestionGate.Pending reserveAsk(String id, String text, Scope scope, Ask how) {
-        session(id, scope);
-        return activeQuestions.reserve(
-                id,
-                () -> {
-                    session(id, scope);
-                    processQuestion(id, text, scope, how, false);
-                });
+        return businessRouter().reserveAsk(id, text, scope, how, () -> false);
     }
 
     /** 供只生成计划的外部工具使用。 */
@@ -252,8 +249,7 @@ public final class AgentService {
                 sessionId, () -> processQuestion(sessionId, message, scope, how, preview));
     }
 
-    private void processQuestion(
-            String sessionId, String message, Scope scope, Ask how, boolean preview) {
+    void processQuestion(String sessionId, String message, Scope scope, Ask how, boolean preview) {
         Turn.Choice choice = how.choice();
         if (choice == null && !EditIntent.question(message).equals(message)) {
             how = new Ask(true, null, how.datasets(), how.modelId());
