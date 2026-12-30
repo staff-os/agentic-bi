@@ -137,7 +137,7 @@ export function choiceFor(
 export function bubbleText(p: Record<string, unknown>): string {
   let text = typeof p.text === 'string' ? p.text : ''
   if (typeof p.choice === 'string') text += `（选择：${p.choice}）`
-  if (p.fresh === true) text += '（不沿用上文）'
+  if (p.fresh === true && !p.parentCardSeq) text += '（不沿用上文）'
   return text
 }
 

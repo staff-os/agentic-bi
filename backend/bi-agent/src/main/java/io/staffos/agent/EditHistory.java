@@ -68,6 +68,14 @@ record EditHistory(
                     }
                 }
                 case EventType.ANSWER -> {
+                    if ("ontology".equals(body.get("source"))) {
+                        unfinished = null;
+                        last = null;
+                        pending = null;
+                        turns.clear();
+                        answers.clear();
+                        continue;
+                    }
                     if (body.get("replyTo") instanceof Number seq
                             && (seq.longValue() != user || turns.containsKey(turn))) {
                         continue;
@@ -95,6 +103,13 @@ record EditHistory(
                         last = null;
                         pending = null;
                     }
+                }
+                case EventType.BUSINESS_CHOICE, EventType.BUSINESS_PREVIEW -> {
+                    unfinished = null;
+                    last = null;
+                    pending = null;
+                    turns.clear();
+                    answers.clear();
                 }
                 case EventType.GOAL_PROGRESS, EventType.PLAN_PROPOSED, EventType.REPORT -> {
                     unfinished = null;

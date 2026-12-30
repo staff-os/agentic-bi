@@ -72,6 +72,30 @@ export function QueryPilotSettings() {
               </BiSelect>
             )}
           </Field>
+          <Field
+            label="对话中的对象问数"
+            hint="观察时仅检查目录，不改动回复。生效后，在输入框直接提问，核对归属后再确认取数。手动选择移至「更多 → 高级查询」。"
+          >
+            {(id, h) => (
+              <BiSelect
+                id={id}
+                aria-describedby={h}
+                value={draft.businessChatMode ?? 'OFF'}
+                onChange={(e) =>
+                  patch({ businessChatMode: e.target.value as QueryPilots['businessChatMode'] })
+                }
+              >
+                <option value="OFF">关闭</option>
+                <option value="SHADOW">观察</option>
+                <option value="ACTIVE">生效</option>
+              </BiSelect>
+            )}
+          </Field>
+          {draft.businessChatMode === 'ACTIVE' && !draft.temporal && (
+            <p className="m-0 text-sm text-muted">
+              尚未开启历史归属扩展，暂时无法按发生时或指定日期查询。
+            </p>
+          )}
           <div className="bi-choice-group">
             <label className="bi-choice">
               <input

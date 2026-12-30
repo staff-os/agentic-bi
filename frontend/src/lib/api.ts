@@ -478,7 +478,7 @@ export const api = {
       `/api/v1/sessions/${sessionId}/messages`,
       {
         method: 'POST',
-        body: JSON.stringify(messageBody(text, opts)),
+        body: JSON.stringify({ ...messageBody(text, opts), businessCardsVersion: 1 }),
       },
     ),
   questions: {

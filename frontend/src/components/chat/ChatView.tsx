@@ -8,7 +8,7 @@ import {
 import { useFileAttachment } from './useFileAttachment'
 import { useQuestionFile } from './useQuestionFile'
 import { DeleteDialog } from '../ui'
-import type { BusinessCatalog } from '../../lib/business'
+import type { BusinessAction, BusinessCatalog } from '../../lib/business'
 import { Alert, Button } from '@heroui/react'
 import { ArrowDown, Bookmark, Database, PanelRight, Sparkles, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -21,6 +21,7 @@ import type { AskOptions, SavedQuestion } from '../../lib/conversation'
 import type { SemanticQuery } from '../../lib/dashboard'
 import type { SessionEvent, SessionInfo } from '../../lib/types'
 import {
+  activeBusinessCard,
   confirmedPlans,
   dataChoices,
   greeting,
@@ -48,6 +49,13 @@ import {
 
 /** How close to the end (px) still counts as being at the bottom. */
 const BOTTOM_SLACK = 80
+
+interface Submission {
+  text?: string
+  id?: string
+  timer?: number
+  received: Set<string>
+}
 
 /**
  * A conversation with the assistant: a new task (greeting and a big question box) or an open
@@ -111,6 +119,21 @@ export function ChatView({
   const [text, setText] = useState(initialText)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<SavedQuestion | null>(null)
+  const [businessChat, setBusinessChat] = useState(false)
+  useEffect(() => {
+    let current = true
+    api.business.settings().then(
+      (settings) => {
+        if (current) setBusinessChat(settings.businessChatMode === 'ACTIVE')
+      },
+      () => {
+        if (current) setBusinessChat(false)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [])
   const [saved, setSaved] = useState<SavedQuestion[]>([])
   const [managing, setManaging] = useState(false)
   const [choices, setChoices] = useState<DataChoice[] | null>(null)
@@ -158,7 +181,8 @@ export function ChatView({
   const [delayed, setDelayed] = useState(false)
   const [limitedSession, setLimitedSession] = useState<string | null>(null)
   const waitingForStream = !!current && limitedSession === current
-  const pending = useRef<{ text: string; timer?: number } | null>(null)
+  const pending = useRef<Submission | null>(null)
+  const [acceptedCard, setAcceptedCard] = useState<number>()
   const active = useRef(true)
   useEffect(() => {
     active.current = true
@@ -176,14 +200,19 @@ export function ChatView({
         delivery.received(e)
         if (e.type === 'user_message') setDelayed(false)
         // 接口返回 202 时任务可能还在排队，等提问事件接手执行状态。
-        if (
-          e.type === 'user_message' &&
-          pending.current &&
-          e.payload.text === pending.current.text
-        ) {
-          window.clearTimeout(pending.current.timer)
-          pending.current = null
-          setSending(false)
+        const request = pending.current
+        if (e.type === 'user_message' && request) {
+          // 按钮动作的消息由服务端生成，先到的事件也要等操作编号匹配。
+          if (e.operationId) request.received.add(e.operationId)
+          if (
+            request.id
+              ? e.operationId === request.id
+              : request.text && request.text === e.payload.text
+          ) {
+            window.clearTimeout(request.timer)
+            pending.current = null
+            setSending(false)
+          }
         }
         setStream((s) =>
           s.sid === current
@@ -253,10 +282,19 @@ export function ChatView({
     const map = new Map<number, ArtifactSnapshot>()
     turns.forEach((turn, idx) => {
       const snap = extractArtifact(turn, idx, allPlanNodes)
-      if (snap) map.set(idx, snap)
+      if (!snap) return
+      // 研报标题保留最初的业务问题，避免只显示最后一步的「确认取数」。
+      if (snap.answerEvent?.payload.source === 'ontology' && turn.user?.payload.parentCardSeq) {
+        const card = events.find((e) => e.seq === turn.user?.payload.parentCardSeq)
+        const original = events.find(
+          (e) => e.seq === card?.payload.originSeq && e.type === 'user_message',
+        )
+        if (typeof original?.payload.text === 'string') snap.question = original.payload.text
+      }
+      map.set(idx, snap)
     })
     return map
-  }, [turns, allPlanNodes])
+  }, [turns, allPlanNodes, events])
 
   const latestArtifactIndex = useMemo(() => {
     let last: number | null = null
@@ -278,10 +316,21 @@ export function ChatView({
     activeArtifact !== null &&
     (artifactPref.sid === current ? artifactPref.open : !compact)
 
+  const activeCard = businessChat && !filePin ? activeBusinessCard(turns.at(-1), pinned) : undefined
   const send = useCallback(
-    async (message: string, opts: AskOptions = {}, fromComposer = false) => {
-      const value = message.trim()
-      if (!value || busy || pending.current || !active.current) return
+    async (
+      message: string | { cardSeq: number; choice: BusinessAction },
+      opts: AskOptions = {},
+      fromComposer = false,
+    ) => {
+      if (busy || pending.current || !active.current) return
+      const value = typeof message === 'string' ? message.trim() : undefined
+      if (
+        typeof message === 'string'
+          ? !value
+          : !current || message.cardSeq !== activeCard || message.cardSeq === acceptedCard
+      )
+        return
       setError(null)
       // An explicit empty list (取消限定后重问) clears the limit.
       const limit = opts.datasets ?? pinned.map((d) => d.key)
@@ -292,13 +341,14 @@ export function ChatView({
       setDelayed(false)
       const finish = delivery.start()
       setSubmission(undefined)
-      const request = { text: value }
+      const request: Submission = { text: value, received: new Set() }
       pending.current = request
       setSending(true)
       let sid = current
       const selectedFile = limit.find(isQuestionFile)
       try {
         if (!sid) {
+          if (!value) throw new Error('请在当前对话中重新核对条件。')
           const s = await api.newSession(value.slice(0, 40))
           if (!active.current) return
           onCreated(s)
@@ -307,15 +357,24 @@ export function ChatView({
         if (opts.datasets) setPicked({ sid, list: [] })
         else if (picked && picked.sid === current) setPicked({ sid, list: picked.list })
         setSelection({ sid, id: modelId })
-        const accepted = await api.send(sid, value, {
-          ...opts,
-          datasets: limit,
-          modelId: selectedFile ? 'rules' : modelId,
-          fresh: selectedFile !== previousFileKey ? true : opts.fresh,
-        })
+        const accepted =
+          typeof message !== 'string'
+            ? await api.business.act(sid, message.cardSeq, message.choice, limit)
+            : await api.send(sid, message.trim(), {
+                ...opts,
+                datasets: limit,
+                modelId: selectedFile ? 'rules' : modelId,
+                fresh: selectedFile !== previousFileKey ? true : opts.fresh,
+              })
         if (!active.current) return
         finish(accepted.operationId)
         if (accepted.operationId) setSubmission({ sid, id: accepted.operationId })
+        if (typeof message !== 'string') setAcceptedCard(message.cardSeq)
+        request.id = accepted.operationId
+        if (pending.current === request && request.id && request.received.has(request.id)) {
+          pending.current = null
+          setSending(false)
+        }
         if (pending.current === request) {
           pending.current.timer = window.setTimeout(() => {
             if (pending.current !== request) return
@@ -333,12 +392,14 @@ export function ChatView({
         if (e instanceof ApiError && e.operationId && sid) setSubmission({ sid, id: e.operationId })
         pending.current = null
         setSending(false)
-        if (active.current && !selectedFile) onRejected(e, modelId)
+        if (active.current && !selectedFile && typeof message === 'string') onRejected(e, modelId)
         setError((e as Error).message)
       }
     },
     [
       busy,
+      activeCard,
+      acceptedCard,
       current,
       onCreated,
       picked,
@@ -371,6 +432,16 @@ export function ChatView({
 
   const baseCtx: TurnContext = {
     busy,
+    business: {
+      activeSeq: activeCard === acceptedCard ? undefined : activeCard,
+      blocked: busy || !!unavailable,
+      original: (seq) => {
+        const original = events.find((e) => e.seq === seq && e.type === 'user_message')?.payload
+          .text
+        return typeof original === 'string' ? original : undefined
+      },
+      submit: (cardSeq, choice) => void send({ cardSeq, choice }),
+    },
     pinnedKeys: pinned.map((d) => d.key),
     pinLimitReached: !unavailable && pinned.length >= MAX_PINNED,
     onUnpin: (key) => {
@@ -511,6 +582,7 @@ export function ChatView({
         }}
         onRefreshModels={loadModels}
         onBusiness={() => void openBusiness()}
+        businessChat={businessChat}
         large={large}
         value={text}
         onChange={setText}

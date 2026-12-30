@@ -161,6 +161,20 @@ describe('api', () => {
     ])
   })
 
+  it('对象确认只提交卡片、动作和当前范围，不重提问句或计划', async () => {
+    fetchMock.mockResolvedValueOnce(json({ accepted: true, operationId: 'op' }))
+    const result = await api.business.act('s 1', 12, { action: 'confirm' }, ['sales'])
+    expect(result.operationId).toBe('op')
+    const [url, request] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('/api/v1/sessions/s%201/business-actions')
+    expect(request?.method).toBe('POST')
+    expect(JSON.parse(request?.body as string)).toEqual({
+      cardSeq: 12,
+      action: 'confirm',
+      datasets: ['sales'],
+    })
+  })
+
   it('停止、读取可选维度、按原方案或调整后的维度重新分析', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
     fetchMock.mockImplementation(async () => json({}))
@@ -201,6 +215,7 @@ describe('api', () => {
     ])
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
       text: '那华南呢',
+      businessCardsVersion: 1,
       fresh: true,
       choice,
     })

@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useState } from 'react'
+import type { BusinessControls } from '../../lib/business'
 import type { AskOptions } from '../../lib/conversation'
 import { bubbleText, shortTime } from '../../lib/conversation'
 import type { SemanticQuery } from '../../lib/dashboard'
@@ -53,6 +54,7 @@ function StepIcon({ state }: { state: TurnStep['state'] }) {
 }
 
 export interface TurnContext {
+  business?: BusinessControls
   onPin: (key: string) => void
   onUnpin: (key: string) => void
   pinLimitReached: boolean
@@ -230,6 +232,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
               planActions={ctx.planActions}
               datasetNames={ctx.datasetNames}
               turn={{ asked, fresh, status: turn.status, file }}
+              business={ctx.business}
               onAsk={ctx.onAsk}
               onRevise={ctx.busy ? undefined : ctx.onRevise}
               onSaved={ctx.onSaved}

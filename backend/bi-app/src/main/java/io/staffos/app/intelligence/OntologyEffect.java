@@ -93,6 +93,17 @@ public class OntologyEffect {
             String mode,
             boolean resolved,
             boolean clarified) {
+        record(scope, event, refs, mode, resolved, clarified, "DEFINITION");
+    }
+
+    void record(
+            Scope scope,
+            SessionEvent event,
+            List<Ref> refs,
+            String mode,
+            boolean resolved,
+            boolean clarified,
+            String entry) {
         if (scope.hasRole("acceptance")) {
             return;
         }
@@ -103,8 +114,8 @@ public class OntologyEffect {
             try {
                 db.sql(
                                 """
-                                INSERT INTO ontology_task(tenant,session_id,seq,asset_id,asset_rev,business_day,cohort,mode,resolved,clarified)
-                                VALUES(?,?,?,?,?,?,?,?,?,?)
+                                INSERT INTO ontology_task(tenant,session_id,seq,asset_id,asset_rev,business_day,cohort,mode,resolved,clarified,entry_source)
+                                VALUES(?,?,?,?,?,?,?,?,?,?,?)
                                 """)
                         .params(
                                 scope.tenant(),
@@ -116,7 +127,8 @@ public class OntologyEffect {
                                 cohort,
                                 mode,
                                 resolved,
-                                clarified)
+                                clarified,
+                                entry)
                         .update();
             } catch (org.springframework.dao.DataAccessException ignored) {
                 // 统计失败不能阻止回答或影响会话事件顺序。

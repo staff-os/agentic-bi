@@ -81,6 +81,11 @@ record Dialogue(
         boolean asked = false;
         for (int i = all.size() - 1; i >= 0; i--) {
             var event = all.get(i);
+            if (EventType.BUSINESS_CHOICE.equals(event.type())
+                    || EventType.BUSINESS_PREVIEW.equals(event.type())
+                    || "ontology".equals(event.payload().get("source"))) {
+                return new Context(null, "", "", true, null);
+            }
             if (EventType.GOAL_PROGRESS.equals(event.type())) {
                 break;
             }
@@ -323,7 +328,7 @@ record Dialogue(
         return intent == Intent.QUERY || intent == Intent.UNKNOWN;
     }
 
-    private boolean verified(String text, Scope scope) {
+    boolean verified(String text, Scope scope) {
         return semantics.current(scope).verifiedQueries(scope.tenant()).stream()
                 .anyMatch(v ->
                         v.status() == VerifiedQueryStatus.ACTIVE

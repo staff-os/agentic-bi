@@ -39,6 +39,20 @@ final class ObjectGrammar {
                                     word("possessive"),
                                     word("event.role"),
                                     OBJECT.words("event.literal")));
+    static final Pattern LABEL_END =
+            Pattern.compile(Vocabulary.of("concepts").rx("label.ending") + "$");
+    static final Pattern DAY_CUE = OBJECT.pattern("event.sameDay");
+    static final Pattern QUALIFIED_DAY =
+            Pattern.compile(word("event.lead") + "[\\p{L}]{1,16}" + word("event.sameDay"));
+    static final Pattern CURRENT = assignment("observe.today");
+    static final Pattern SPECIFIED = assignment("observe.specify");
+    static final Pattern HISTORY_CUE = OBJECT.pattern("observe.cue");
+    static final Pattern ANSWER_END = Pattern.compile(word("event.answer") + "$");
+    static final Pattern DIRECT_ANSWER = OBJECT.pattern("group.direct");
+    static final Pattern SAME_DAY =
+            Pattern.compile(word("event.lead") + word("event.sameDay") + word("event.role") + "?");
+    static final Pattern DATE_ANSWER =
+            Pattern.compile(DATE + "(?:[t ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?");
     static final Pattern RANGE =
             Pattern.compile(
                     "(?:%s|%s)? *(%s) *(?:%s|%s) *(%s)"
@@ -119,6 +133,32 @@ final class ObjectGrammar {
 
     private static String word(String key) {
         return OBJECT.rx(key);
+    }
+
+    private static Pattern assignment(String key) {
+        return Pattern.compile(word(key) + word("possessive") + "?" + word("event.role") + "?");
+    }
+
+    static Pattern sourceEvent(String name) {
+        return Pattern.compile(
+                word("event.lead")
+                        + "?"
+                        + word("event.qualifier")
+                        + "?"
+                        + Pattern.quote(name)
+                        + "(?:"
+                        + word("event.time")
+                        + "|"
+                        + word("event.sameDay")
+                        + ")"
+                        + word("possessive")
+                        + "?"
+                        + word("event.role")
+                        + "?");
+    }
+
+    static java.util.List<String> roles() {
+        return OBJECT.terms("event.role");
     }
 
     private static String binary(String operator) {
