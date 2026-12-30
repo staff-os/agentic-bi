@@ -185,6 +185,9 @@ final class DefinitionCheck {
                     || d.denominator() != null) {
                 throw invalid("转化指标不能同时设置表达式、聚合或比率");
             }
+            if (!d.filters().isEmpty()) {
+                throw invalid("转化指标暂不支持在转化口径上附加过滤条件，请在基准或目标原子指标上配置");
+            }
             if (m.metric(conv.baseMetric()).isEmpty()) {
                 throw invalid("转化基准指标 " + conv.baseMetric() + " 不存在");
             }

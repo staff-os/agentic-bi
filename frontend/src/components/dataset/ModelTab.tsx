@@ -193,6 +193,41 @@ const BASE_FILTER_OPS: [string, string][] = [
   ['is_null', '为空'],
 ]
 
+function FilterValuesInput({
+  values,
+  label,
+  disabled,
+  onChange,
+}: {
+  values: (string | number | boolean)[]
+  label: string
+  disabled?: boolean
+  onChange: (vals: string[]) => void
+}) {
+  const [text, setText] = useState(() => values.join(', '))
+  return (
+    <input
+      type="text"
+      className="bi-input-sm flex-1"
+      aria-label={label}
+      disabled={disabled}
+      placeholder="多个值用逗号分隔"
+      value={text}
+      onChange={(e) => {
+        const next = e.target.value
+        setText(next)
+        onChange(
+          next
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        )
+      }}
+      onBlur={() => setText(values.join(', '))}
+    />
+  )
+}
+
 function BaseFiltersPanel({ ctx }: { ctx: EditorContext }) {
   const { draft, setDraft, readOnly } = ctx
   const baseFields = draft.fields.filter((f) => !f.calc && f.alias === draft.base.alias)
@@ -250,20 +285,14 @@ function BaseFiltersPanel({ ctx }: { ctx: EditorContext }) {
               ))}
             </BiSelect>
             {flt.op !== 'is_null' && (
-              <input
-                type="text"
-                className="bi-input-sm flex-1"
-                aria-label={`默认过滤取值 ${idx + 1}`}
+              <FilterValuesInput
+                key={`${idx}-${flt.field}-${flt.op}`}
+                values={flt.values}
+                label={`默认过滤取值 ${idx + 1}`}
                 disabled={readOnly}
-                placeholder="多个值用逗号分隔"
-                value={flt.values.join(', ')}
-                onChange={(e) => {
-                  const vals = e.target.value
-                    .split(',')
-                    .map((s) => s.trim())
-                    .filter(Boolean)
+                onChange={(vals) =>
                   update(filters.map((x, i) => (i === idx ? { ...x, values: vals } : x)))
-                }}
+                }
               />
             )}
             {!readOnly && (

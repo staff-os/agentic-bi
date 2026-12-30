@@ -155,7 +155,7 @@ final class MetricBinding {
         }
         String dsKey = resolved.caliber().dataset();
         var convSpec = resolved.caliber().conversion();
-        if ((dsKey == null || dsKey.isBlank()) && convSpec != null) {
+        if (convSpec != null) {
             Metric baseMetric = model.metric(convSpec.baseMetric()).orElseThrow();
             String baseCalId = baseMetric.defaultCaliber();
             if (baseCalId != null) {

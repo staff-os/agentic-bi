@@ -94,6 +94,9 @@ public final class ConversionCompiler {
         if (spec == null) {
             throw new BiException(ErrorCode.INVALID_QUERY, "指标口径未配置转化定义");
         }
+        if (!caliber.filters().isEmpty()) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "转化指标暂不支持在转化口径上附加过滤条件，请在基准或目标原子指标上配置");
+        }
         Metric baseMetric = requireMetric(model, scope, spec.baseMetric());
         Metric convMetric = requireMetric(model, scope, spec.conversionMetric());
         MetricCaliber baseCal = requireCaliber(model, baseMetric);
