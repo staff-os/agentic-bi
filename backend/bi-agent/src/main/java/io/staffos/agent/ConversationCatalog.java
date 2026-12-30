@@ -327,20 +327,22 @@ final class ConversationCatalog {
             list(out, named, "这些数据集可用于问数。");
             return out;
         }
-        var cue =
-                parser.catalogCue(Intent.DISCOVERY, q, scope, modelId)
-                        .orElseGet(() -> IntentRouter.fallbackDiscoveryCue(q));
-        if (cue.action() == CatalogCue.Action.LIST_ALL) {
-            list(out, datasets, "当前范围有 " + datasets.size() + " 个可用数据集。选择后，后续提问会限定在所选数据里。");
-            return out;
-        }
         String term;
         if (!mentioned.isEmpty()) {
             term = mentioned.getFirst().name();
-        } else if (cue.referenceFocus() && !focus.isBlank()) {
-            term = model.metric(focus).map(Metric::name).orElse("");
         } else {
-            term = cue.topic().isBlank() ? q : cue.topic();
+            var cue =
+                    parser.catalogCue(Intent.DISCOVERY, q, scope, modelId)
+                            .orElseGet(() -> IntentRouter.fallbackDiscoveryCue(q));
+            if (cue.action() == CatalogCue.Action.LIST_ALL) {
+                list(out, datasets, "当前范围有 " + datasets.size() + " 个可用数据集。选择后，后续提问会限定在所选数据里。");
+                return out;
+            }
+            if (cue.referenceFocus() && !focus.isBlank()) {
+                term = model.metric(focus).map(Metric::name).orElse("");
+            } else {
+                term = cue.topic().isBlank() ? q : cue.topic();
+            }
         }
         List<String> ranked =
                 term.isBlank() ? List.of() : parser.recommend(term, model, scope, modelId);
