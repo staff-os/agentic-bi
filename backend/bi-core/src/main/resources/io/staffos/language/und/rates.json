@@ -1,0 +1,11 @@
+{
+  "basis.kwh": ["kwh"],
+  "basis.kilogram": ["kg"],
+  "basis.kilometre": ["km"],
+  "basis.millilitre": ["ml"],
+  "money.cny": ["CNY", "RMB"],
+  "money.usd": ["USD"],
+  "money.eur": ["EUR"],
+  "basis.area": ["m2"],
+  "basis.volume": ["m3"]
+}

@@ -294,7 +294,8 @@ public class ModelingService {
                         Set.of(),
                         model,
                         List.of(),
-                        req.key());
+                        req.key(),
+                        new FieldInference.Lookup("", "", source.key(), req.domain(), false));
         String asked = req.description();
         String description = asked == null ? "" : asked.strip();
         DatasetSpec spec =
@@ -319,25 +320,26 @@ public class ModelingService {
                         inferred.dimensions(),
                         List.of(),
                         List.of());
-        Instant now = clock.instant();
-        DatasetRecord r =
-                new DatasetRecord(
-                        req.key(),
-                        tenant,
-                        spec,
-                        null,
-                        0,
-                        null,
-                        null,
-                        DatasetRecord.Status.DRAFT,
-                        null,
-                        user,
-                        now,
-                        user,
-                        now,
-                        0);
-        store.insert(r);
-        return r;
+        var initial = DatasetRecord.initial(tenant, user, spec, clock.instant());
+        store.insert(initial);
+        return initial;
+    }
+
+    /** 只返回标识是否可分配，不透露已有记录的名称、租户或状态。 */
+    boolean availableForPlan(Scope scope, String key) {
+        return store.find(key).isEmpty()
+                && semantics.current(scope).unfiltered().dataset(key).isEmpty();
+    }
+
+    /** 多表计划在服务端重新推导并完成校验后，直接写入最终草稿。 */
+    DatasetRecord insertReviewed(Scope scope, DatasetSpec spec, Runnable beforeSave) {
+        if (!availableForPlan(scope, spec.key())) {
+            throw new BiException(ErrorCode.CONFLICT, "该草稿标识已占用，请重新分析");
+        }
+        beforeSave.run();
+        var initial = DatasetRecord.initial(scope.tenant(), scope.userId(), spec, clock.instant());
+        store.insertPlanned(initial);
+        return initial;
     }
 
     /** Saves a draft; physical base tables are immutable, while SQL bases may evolve safely. */
@@ -408,6 +410,11 @@ public class ModelingService {
         var source = sourceOf(scope.tenant(), key, draft);
         return AutoModeler.open(
                 scope, r, draft, source, dataSources, semantics.current(scope), store);
+    }
+
+    public GrainReview publishedGrain(Scope scope, Dataset dataset) {
+        return GrainReview.resolve(
+                scope, dataset, find(scope.tenant(), dataset.key()), dataSources);
     }
 
     /** 按问题里提到的字段推荐还没有采用的关联，见 {@link RelationHints}。 */
@@ -596,29 +603,33 @@ public class ModelingService {
 
     /** Validates the stored draft (or a given unsaved one) for publishing. */
     public Validation validate(String tenant, String key, @Nullable DatasetSpec unsaved) {
+        return review(tenant, key, unsaved).validation();
+    }
+
+    private record Reviewed(DatasetSpec draft, Validation validation) {}
+
+    private Reviewed review(String tenant, String key, @Nullable DatasetSpec unsaved) {
         DatasetRecord r = editable(tenant, key);
-        DatasetSpec draft = unsaved == null ? r.draft() : unsaved;
-        DataSourceRecord source = sourceOf(tenant, key, draft);
+        DatasetSpec original = unsaved == null ? r.draft() : unsaved;
+        DataSourceRecord source = sourceOf(tenant, key, original);
         DataSourceType type = SqlDatasets.modelable(source);
         List<TableMeta> tables = dataSources.tables(tenant, source.key());
         List<Issue> issues = new ArrayList<>();
+        DatasetSpec draft =
+                SharedDimensions.align(
+                        store, r, original, semantics.forTenant(tenant), source, tables, issues);
         TableMeta sqlBase =
                 SqlDatasets.inspectForValidation(dataSources, tenant, source, draft, issues);
         issues.addAll(
                 SpecValidator.validate(
                         draft, r.published(), semantics.forTenant(tenant), type, tables, sqlBase));
         MeasureChecks.validate(dataSources, source, draft, r.published(), tables, issues);
-        for (var metric : draft.metrics()) {
-            var evidence = metric.fileEvidence();
-            var published = r.published();
-            if (evidence != null
-                    && (evidence.startsWith("v2:")
-                            || published == null
-                            || published.metric(metric.key()).filter(metric::equals).isEmpty())
-                    && !FileGrain.current(source, draft, metric)) {
-                issues.add(Issue.error("metric:" + metric.key(), "文件批次、字段或来源字典已变化，请重新分析并核实口径。"));
-            }
+        if (store.fromPlan(key)
+                && issues.stream().noneMatch(Issue::blocking)
+                && !PlanRowPolicies.covered(semantics.forTenant(tenant), draft)) {
+            issues.add(Issue.error("dataset", PlanRowPolicies.NOTICE));
         }
+        FileGrain.validate(source, draft, r.published(), issues);
         Map<String, JoinCheck> checks = new LinkedHashMap<>();
         boolean structural =
                 issues.stream().anyMatch(i -> i.blocking() && i.target().startsWith("join:"));
@@ -647,20 +658,16 @@ public class ModelingService {
                 e.problems().forEach(p -> issues.add(Issue.error("dataset", "语义层校验：" + p)));
             }
         }
-        return new Validation(
-                issues,
-                checks,
-                Changes.between(r.published(), draft),
-                PublishChecks.questions(draft));
+        return new Reviewed(
+                draft,
+                new Validation(
+                        issues,
+                        checks,
+                        Changes.between(r.published(), draft),
+                        PublishChecks.questions(draft)));
     }
 
-    /**
-     * The result of publishing.
-     *
-     * @param record the stored dataset after publishing
-     * @param modelVersion semantic layer version that contains it
-     * @param validation the checks that passed (warnings may remain)
-     */
+    /** 发布结果与通过的校验。 */
     public record Published(DatasetRecord record, long modelVersion, Validation validation) {}
 
     /** Publishes the stored draft if it validates; questions use it immediately. */
@@ -670,13 +677,28 @@ public class ModelingService {
         if (r.version() != version) {
             throw conflict(r);
         }
-        Validation v = validate(tenant, key, null);
+        var reviewed = review(tenant, key, null);
+        Validation v = reviewed.validation();
         if (!v.publishable()) {
             throw issues("还有问题没有解决，不能发布", v.issues().stream().filter(Issue::blocking).toList());
         }
         DataSourceRecord source = dataSources.get(tenant, r.draft().dataSource());
         SqlDatasets.modelable(source);
         List<TableMeta> tables = dataSources.tables(tenant, source.key());
+        DatasetSpec checked =
+                GrainReview.publication(
+                        tenant,
+                        source,
+                        tables,
+                        reviewed.draft(),
+                        v,
+                        dataSources,
+                        semantics.forTenant(tenant));
+        if (r.draft().grainEvidence() != null
+                && checked.grainEvidence() == null
+                && checked.dimensions().size() < r.draft().dimensions().size()) {
+            throw new BiException(ErrorCode.CONFLICT, "共同实体依赖的行身份已变化，请重新核对关联后再发布");
+        }
         LocalDate today = LocalDate.now(clock);
         SemanticModel published;
         try {
@@ -685,7 +707,7 @@ public class ModelingService {
                             SpecCompiler.publish(
                                     b,
                                     semantics.current(),
-                                    r.draft(),
+                                    checked,
                                     r.published(),
                                     source,
                                     tables,
@@ -701,7 +723,7 @@ public class ModelingService {
             throw issues(
                     "语义层校验没有通过", List.of(Issue.error("dataset", "与其他租户已发布的内容冲突，请更换标识或联系平台管理员")));
         }
-        DatasetRecord next = r.withPublished(r.draft(), user, clock.instant());
+        DatasetRecord next = r.withPublished(checked, user, clock.instant());
         if (!store.update(next)) {
             throw conflict(store.find(key).orElse(r));
         }
@@ -733,11 +755,7 @@ public class ModelingService {
      * the YAML model now defines a clashing key) is marked failed; the others still load.
      */
     public void loadPublished() {
-        List<DatasetRecord> records =
-                store.list(DataSourceRecord.ALL_TENANTS).stream()
-                        .filter(r -> r.published() != null)
-                        .sorted(Comparator.comparing(r -> String.valueOf(r.publishedAt())))
-                        .toList();
+        var records = SharedDimensions.inDependencyOrder(store.list(DataSourceRecord.ALL_TENANTS));
         for (DatasetRecord r : records) {
             DatasetSpec spec = r.published();
             if (spec == null) {
@@ -789,10 +807,20 @@ public class ModelingService {
         if (version != r.version()) {
             throw conflict(r);
         }
-        var type = SqlDatasets.modelable(sourceOf(scope.tenant(), key, r.draft()));
+        var source = sourceOf(scope.tenant(), key, r.draft());
+        var type = SqlDatasets.modelable(source);
         var tables = dataSources.tables(scope.tenant(), r.draft().dataSource());
+        var spec =
+                SharedDimensions.align(
+                        store,
+                        r,
+                        r.draft(),
+                        current.forTenant(scope.tenant()),
+                        source,
+                        tables,
+                        new ArrayList<>());
         return SpecCompiler.candidate(
-                current, r.draft(), r.published(), type, tables, r.tenant(), scope.userId(), clock);
+                current, spec, r.published(), type, tables, r.tenant(), scope.userId(), clock);
     }
 
     /** 草稿中的分段底表尚未通过校验时，不得读取数据。 */

@@ -51,7 +51,8 @@ public final class FieldValueProfiler {
             }
             boolean isProtected =
                     protectedColumns.contains(col.name().toLowerCase(Locale.ROOT))
-                            || FallbackValueDetector.isProtectedColumnName(col.name());
+                            || FallbackValueDetector.isProtectedColumnName(col.name())
+                            || io.staffos.common.IdentifierSensitivity.level(col.remarks()) >= 2;
             out.add(
                     profileColumn(
                             connection,

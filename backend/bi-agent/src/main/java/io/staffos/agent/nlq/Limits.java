@@ -1,13 +1,13 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,41 +24,36 @@ import org.jspecify.annotations.Nullable;
  * the place of a metric under the name {@link QuestionFrame#RATIO_COLUMN}.
  */
 final class Limits {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final String AMOUNT =
-            "([0-9零一二两三四五六七八九十百千万亿][0-9.,零一二两三四五六七八九十百千万亿]*+(?:[wWkK](?![A-Za-z]))?+)\\s*+([%％]|个?百分点|个点|倍(?!数)|成(?![交本功员为立])|)";
+            "("
+                    + Amounts.NUMBER
+                    + "(?:[wWkK](?![A-Za-z]))?+)\\s*+(千克|千米|千瓦时?|[%％]|个?百分点|个点|倍(?!数)|成(?![交本功员为立])|)";
     private static final String UNIT = "(?:[元块单件笔]|个(?!月|星期|季度|百分点|点))?+";
 
     /** Days, ranks and counts of things are not amounts of a metric. */
     private static final String NOT_TIME = "(?!\\s*(?:[天日周月年号名位季]|个(?:月|星期|季度)))";
 
-    private static final Map<String, String> OPS = new LinkedHashMap<>();
-
-    static {
-        for (String w : "没有超过 没超过 没有过 没过 未超过 不超过 不高于 不大于 不多于 至多 <= ≤".split(" ")) {
-            OPS.put(w, "lte");
-        }
-        for (String w : "不低于 不少于 不小于 至少 达到 >= ≥".split(" ")) {
-            OPS.put(w, "gte");
-        }
-        for (String w : "没有达到 没达到 未达到 没到 不到 不足 低于 小于 少于 < ＜".split(" ")) {
-            OPS.put(w, "lt");
-        }
-        for (String w : "超过 超出 大于 高于 多于 突破 超 过 破 > ＞".split(" ")) {
-            OPS.put(w, "gt");
-        }
-    }
-
+    private static final Vocabulary BOUNDS = Vocabulary.of("comparison");
     static final String OP =
             "("
-                    + OPS.keySet().stream()
+                    + Stream.concat(
+                                    BOUNDS.keys("bound").stream()
+                                            .flatMap(k -> BOUNDS.terms(k).stream()),
+                                    Vocabulary.of("conditions", "und").keys("compare").stream()
+                                            .flatMap(k ->
+                                                    Vocabulary.of("conditions", "und")
+                                                            .terms(k)
+                                                            .stream()))
+                            .distinct()
                             .sorted(Comparator.comparingInt(String::length).reversed())
                             .map(w -> w.equals("过") ? "(?<![通经去度])过" : Pattern.quote(w))
                             .collect(Collectors.joining("|"))
                     + ")了?\\s*";
 
-    /** The operator a word stands for, or null. */
     static @Nullable String op(@Nullable String word) {
-        return word == null ? null : OPS.get(word);
+        return word == null ? null : NumericComparison.resolve(word, null);
     }
 
     /** 环比为负: always a condition, unlike 环比下降, which may only describe what to show. */
@@ -76,9 +71,29 @@ final class Limits {
             Pattern.compile(
                     "比(\\p{IsHan}{0,5}?)\\s*(?:平均(?:值|水平|数|线)?+|均值|均线)(?:要|还|更)?([高低大小多少])");
 
-    /** Words that only say which groups the average is over. */
     private static final Pattern OWN_AVERAGE =
-            Pattern.compile("(?:全国|整体|总体|全部|所有|大盘|各?省份?|各?渠道|各?大区|各?地区|各?品类|组内)?的?");
+            Pattern.compile(LEXICON.expand("(?:{{limit.population}}|组内)?的?"));
+
+    /** 分组范围必须来自本轮已绑定的维度。重名维度和未参与分组的字段不能替换为全局均值。 */
+    private boolean averageScope(String text) {
+        if (OWN_AVERAGE.matcher(text).matches()) {
+            return true;
+        }
+        String name = text.replaceFirst("^各", "").replaceFirst("的$", "");
+        return hits.stream()
+                        .filter(h -> h.kind() == Kind.DIMENSION)
+                        .filter(h ->
+                                h.matchedText().equals(name)
+                                        || model.dimension(h.key())
+                                                .filter(d ->
+                                                        d.name().equals(name)
+                                                                || d.synonyms().contains(name))
+                                                .isPresent())
+                        .map(Hit::key)
+                        .distinct()
+                        .count()
+                == 1;
+    }
 
     private static final Pattern RANK =
             Pattern.compile(
@@ -130,11 +145,12 @@ final class Limits {
     /** A fall or rise that picks groups: 环比下降的省份, 哪些省份环比下降了. */
     private static final Pattern MOVED =
             Pattern.compile(
-                    "(?:(?:环比|同比)(?:有所|出现|是|都|在|呈)?正?\\s*)?(?:(?:没有?|未|不)(?:出现)?)?"
+                    LEXICON.expand(
+                                    "(?:(?:环比|同比)(?:{{limit.state}})?正?\\s*)?(?:(?:没有?|未|不)(?:出现)?)?")
                             + Change.MOVES
                             + "了?");
 
-    private static final String LINK = "(?:并且|而且|同时|以及|但是|且|但|却|而|和|或者|或|、|，|,)";
+    private static final String LINK = LEXICON.expand("(?:{{limit.connector}}|、|，|,)");
 
     /** More conditions between a fall or rise and the groups it picks: 增长但订单数下降的省份. */
     private static final Pattern ALSO_MOVED =
@@ -145,8 +161,8 @@ final class Limits {
                             + MOVED.pattern()
                             + ")?)*");
 
-    private static final Pattern WHICH = Pattern.compile("哪些|哪几个|哪个|哪家|哪几家|有谁");
-    private static final Pattern WHY = Pattern.compile("为什么|为何|为啥|原因|归因|导致|造成|拉动|拖累|影响|贡献");
+    private static final Pattern WHICH = Pattern.compile(LEXICON.alternatives("limit.selection"));
+    private static final Pattern WHY = Pattern.compile(LEXICON.alternatives("limit.reason"));
 
     /** A number that is a part of something. */
     private static final Pattern PART = Pattern.compile("[%％]|百分点|个点|成");
@@ -396,7 +412,7 @@ final class Limits {
         }
         boolean plain = phrase.change() == Change.NONE;
         if (p == BESIDE_AVERAGE) {
-            return plain && OWN_AVERAGE.matcher(m.group(1)).matches()
+            return plain && averageScope(m.group(1))
                     ? List.of(
                             new Threshold(
                                     metric,
@@ -461,14 +477,14 @@ final class Limits {
         return change != Change.NONE && question.contains("环比") && question.contains("同比");
     }
 
-    private static List<Threshold> average(Matcher m, String metric) {
+    private List<Threshold> average(Matcher m, String metric) {
         String side = m.group(3);
         String over = m.group(2);
         // 「平均值的1.5倍」还不能表达。
-        if (m.group(4) != null || over != null && !OWN_AVERAGE.matcher(over).matches()) {
+        if (m.group(4) != null || over != null && !averageScope(over)) {
             return List.of();
         }
-        String op = side == null ? OPS.get(m.group(1)) : side.endsWith("上") ? "gte" : "lt";
+        String op = side == null ? op(m.group(1)) : side.endsWith("上") ? "gte" : "lt";
         return op == null
                 ? List.of()
                 : List.of(new Threshold(metric, op, BigDecimal.ZERO, Threshold.VS_AVERAGE));
@@ -503,7 +519,7 @@ final class Limits {
         String word = p == BEFORE ? m.group(1) : m.group(3);
         String op =
                 p == BEFORE
-                        ? OPS.get(word)
+                        ? op(word)
                         : word.endsWith("以上")
                                 ? "gte"
                                 : word.equals("以内") ? "lte" : word.endsWith("以下") ? "lt" : null;
@@ -558,11 +574,32 @@ final class Limits {
         return Additive.changesInPoints(metric, model, scope) ? Threshold.POINTS : Threshold.CHANGE;
     }
 
-    /** The amount in the unit of what is limited; null when it does not fit. */
+    /** 明示物理单位时只按已知的同量纲倍率换算，变化率和占比不能使用实物单位。 */
+    private @Nullable BigDecimal quantity(BigDecimal v, String sign, String metric, Phrase phrase) {
+        if (phrase.change() != Change.NONE || phrase.share() || calc != null) {
+            return null;
+        }
+        String unit = model.metric(metric).map(SpokenMetrics::unit).orElse("");
+        if (unit.equals(sign)) {
+            return v;
+        }
+        var scale = io.staffos.query.protocol.QuantityUnit.pricing(sign, unit);
+        return scale == null
+                ? null
+                : v.multiply(BigDecimal.valueOf(scale.numerator()))
+                        .divide(
+                                BigDecimal.valueOf(scale.denominator()),
+                                java.math.MathContext.DECIMAL64);
+    }
+
+    /** 计算当前指标单位下的门槛。 */
     private @Nullable BigDecimal amount(String digits, String sign, String metric, Phrase phrase) {
         BigDecimal v = Amounts.read(digits);
         if (v == null) {
             return null;
+        }
+        if (sign.startsWith("千")) {
+            return quantity(v, sign, metric, phrase);
         }
         BigDecimal part = v.movePointLeft(sign.equals("倍") ? 0 : sign.equals("成") ? 1 : 2);
         if (phrase.change() != Change.NONE) {

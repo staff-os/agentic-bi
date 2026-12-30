@@ -5,6 +5,7 @@ import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.Turn;
@@ -14,6 +15,7 @@ import io.staffos.agent.route.IntentPolicy;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -30,19 +32,32 @@ record Dialogue(
         QuestionParser parser,
         IntentRouter router,
         SessionEventStore events,
-        io.staffos.query.QueryService queries) {
+        io.staffos.query.QueryService queries,
+        LanguageRouting languages) {
+    private static final Vocabulary LEXICON = Vocabulary.of("dialogue");
+
+    Dialogue(
+            SemanticRepository semantics,
+            QuestionParser parser,
+            IntentRouter router,
+            SessionEventStore events,
+            io.staffos.query.QueryService queries) {
+        this(semantics, parser, router, events, queries, new LanguageRouting());
+    }
+
     record Result(
             Intent intent,
             String text,
             @Nullable QuestionFrame previous,
             boolean lost,
-            @Nullable EditHistory history) {
+            @Nullable EditHistory history,
+            @Nullable ParseOutcome reading) {
         Result(Intent intent, String text, @Nullable QuestionFrame previous) {
-            this(intent, text, previous, false, null);
+            this(intent, text, previous, false, null, null);
         }
 
         Result(Intent intent, String text, @Nullable QuestionFrame previous, boolean lost) {
-            this(intent, text, previous, lost, null);
+            this(intent, text, previous, lost, null, null);
         }
     }
 
@@ -59,7 +74,9 @@ record Dialogue(
             @Nullable EditHistory history) {}
 
     private static final Pattern ASKS_ABOUT =
-            Pattern.compile("(?!.*(?:你|我|咱|觉得|怎么|什么|如何|干嘛))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*");
+            Pattern.compile(
+                    LEXICON.expand(
+                            "(?!.*(?:{{chat.pronoun}}))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*"));
 
     /** 「不分工作日」「只看休息日」只改日期范围，没有别的取数字眼。 */
     private static final Pattern KIND_OF_DAY = Pattern.compile("工作日|休息日|节假日|法定假日");
@@ -191,7 +208,7 @@ record Dialogue(
         if (intent == Intent.ANALYSIS
                 && !IntentRouter.dataCue(text)
                 && new SemanticSearch().mentions(model, text, scope).isEmpty()
-                && !text.matches(".*(销售|交易|库存|订单|转化|价格|收入|经营|业绩|退款|成本|销量|数据|指标|归因|异常).*")) {
+                && !text.matches(LEXICON.expand(".*({{chat.business}}).*"))) {
             return Intent.UNKNOWN;
         }
         if (intent != Intent.QUERY || IntentRouter.dataCue(text)) {
@@ -219,7 +236,7 @@ record Dialogue(
         } catch (RuntimeException ignored) {
             // 模型不可用或返回非约定标签时，继续使用本地引导，禁止自动执行模型给出的指令。
         }
-        if (text.matches(".*(了解|业务|关注|关心|想知道|研究|从哪|销售|经营).*")) {
+        if (text.matches(LEXICON.expand(".*({{chat.interest}}).*"))) {
             return Intent.DISCOVERY;
         }
         return Intent.UNKNOWN;
@@ -259,7 +276,8 @@ record Dialogue(
             boolean preview,
             AgentService.GoalResponder goals,
             Answers answers,
-            @Nullable IntentPilot pilot) {
+            @Nullable IntentPilot pilot,
+            QuestionCheck checks) {
         String sid = user.sessionId();
         boolean file =
                 how.datasets().size() == 1
@@ -270,6 +288,29 @@ record Dialogue(
                                 .orElse(false);
         if (file) {
             return handle(sid, text, scope, how);
+        }
+        if (!preview
+                && how.choice() == null
+                && languages.eligible(text, scope)
+                && languageIntent(text)
+                && !verified(text, scope)
+                && router.mixed(text).isEmpty()) {
+            var model = semantics.current(scope);
+            var ctx = context(sid, scope, how);
+            var turn = new Turn(ctx.previous(), null, ctx.lost());
+            var reading =
+                    languages.parse(
+                            text,
+                            DatasetLimits.limitTo(model, how.datasets()),
+                            scope,
+                            turn,
+                            queries);
+            if (reading != null) {
+                events.routedVersion(model.version());
+                events.append(sid, EventType.INTENT, Map.of("intent", Intent.QUERY.name()));
+                return new Result(
+                        Intent.QUERY, text, ctx.previous(), ctx.lost(), ctx.history(), reading);
+            }
         }
         boolean eligible = pilot != null && pilot.enabled(scope.tenant());
         if (eligible) {
@@ -286,7 +327,7 @@ record Dialogue(
             return null;
         }
         if (!preview
-                && new ProjectionTurn(events, queries, semantics, answers)
+                && new ProjectionTurn(events, queries, semantics, answers, checks)
                         .handle(user, text, scope, how)) {
             return null;
         }
@@ -295,6 +336,11 @@ record Dialogue(
             pilot.shadow(text, result.intent());
         }
         return result;
+    }
+
+    private boolean languageIntent(String text) {
+        var intent = router.route(text);
+        return intent == Intent.QUERY || intent == Intent.UNKNOWN;
     }
 
     private boolean verified(String text, Scope scope) {
@@ -353,7 +399,7 @@ record Dialogue(
         var previous = context.previous();
         String focus = context.metric();
         if (intent == Intent.QUERY && focus.isBlank()) {
-            return new Result(intent, text, previous, context.lost(), context.history());
+            return new Result(intent, text, previous, context.lost(), context.history(), null);
         }
         var limited = DatasetLimits.limitTo(model, how.datasets());
         if (intent != Intent.QUERY) {

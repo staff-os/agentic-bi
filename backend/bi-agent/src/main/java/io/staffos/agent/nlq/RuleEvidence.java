@@ -9,6 +9,7 @@ import io.staffos.agent.nlq.ParsedRequest.Problem;
 import io.staffos.agent.nlq.ParsedRequest.Requirement;
 import io.staffos.agent.nlq.ParsedRequest.Span;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -21,6 +22,8 @@ import java.util.regex.Pattern;
 
 /** 只读适配已有目录命中与时间规则，不调用解析器、模型和取数服务。 */
 public final class RuleEvidence {
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
     private static final Pattern NO_EXECUTE =
             Pattern.compile(
                     "(?:不要|不用|无需|别)(?:再)?(?:查|取数|执行|统计|分析)|只(?:解释|介绍|看口径)|(?i)(?<![a-z])(?:do"
@@ -30,9 +33,14 @@ public final class RuleEvidence {
     private static final Pattern MARKER = Pattern.compile("(?i)(?:(?<![a-z0-9_])by |按照?|各|每个) *$");
     private static final Pattern RESIDUAL =
             Pattern.compile(
-                    "(?i)(?<![a-z0-9_])(?:show|please|me|the|for|in|of)(?![a-z0-9_])|请问|请|看看|查看|看|的|统计|多少|["
-                        + " ,，。?？]");
+                    LEXICON.expand(
+                            "(?i)(?<![a-z0-9_])(?:{{evidence.request}})(?![a-z0-9_])|{{evidence.prefix}}|["
+                                + " ,，。?？]"));
     private static final Pattern REMAINING = Pattern.compile("[^ ]+");
+    private static final Pattern COMPARE = Pattern.compile("同比|环比");
+    private static final Pattern GRAIN = Pattern.compile(LEXICON.alternatives("evidence.grain"));
+    private static final Pattern NEGATIVE = Pattern.compile("(?:排除|剔除|不含|不包括) *$");
+    private static final Pattern RATIO = Pattern.compile("除以|/");
 
     private final NormalizedText normalized;
     private final StringBuilder rest;
@@ -74,6 +82,9 @@ public final class RuleEvidence {
             input.problems.add(Problem.UNBOUND);
         }
         input.mentions(model, scope, datasets);
+        if (!input.problems.contains(Problem.UNBOUND)) {
+            input.operators(today);
+        }
         input.checkCardinality();
         return input.finish(source);
     }
@@ -177,6 +188,64 @@ public final class RuleEvidence {
         return normalized.span(start, end);
     }
 
+    /** 只消耗仍未绑定的明确操作词。并列指标、隐含分母和否定的多成员范围仍保留未知。 */
+    private void operators(Day today) {
+        var text = normalized.text();
+        var range = TimePhrases.range(text, today);
+        var compare = COMPARE.matcher(rest.toString());
+        while (compare.find()) {
+            String shift = TimePhrases.compare(compare.group(), range, today);
+            if (shift != null) {
+                requirements.add(
+                        new ParsedRequest.Comparison(take(compare.start(), compare.end()), shift));
+            }
+        }
+        var grain = GRAIN.matcher(rest.toString());
+        while (grain.find()) {
+            String unit = TimePhrases.grain(grain.group(), range);
+            if (unit != null) {
+                requirements.add(new ParsedRequest.Grain(take(grain.start(), grain.end()), unit));
+            }
+        }
+        var members =
+                requirements.stream()
+                        .filter(Condition.class::isInstance)
+                        .map(Condition.class::cast)
+                        .toList();
+        if (members.size() == 1) {
+            var target = members.getFirst();
+            var negative =
+                    NEGATIVE.matcher(
+                            text.substring(
+                                    0, normalized.boundaries().indexOf(target.span().start())));
+            if (negative.find()) {
+                requirements.add(
+                        new ParsedRequest.Exclusion(
+                                take(negative.start(), negative.end()), target));
+            }
+        }
+        var measures =
+                requirements.stream()
+                        .filter(Measure.class::isInstance)
+                        .map(Measure.class::cast)
+                        .sorted(java.util.Comparator.comparingInt(m -> m.span().start()))
+                        .toList();
+        if (measures.size() == 2 && !measures.getFirst().key().equals(measures.getLast().key())) {
+            var op = RATIO.matcher(rest.toString());
+            if (op.find()) {
+                var mark = normalized.span(op.start(), op.end());
+                if (measures.getFirst().span().end() <= mark.start()
+                        && mark.end() <= measures.getLast().span().start()) {
+                    requirements.add(
+                            new ParsedRequest.Ratio(
+                                    take(op.start(), op.end()),
+                                    measures.getFirst(),
+                                    measures.getLast()));
+                }
+            }
+        }
+    }
+
     private void checkCardinality() {
         long measures = requirements.stream().filter(Measure.class::isInstance).count();
         long periods = requirements.stream().filter(Period.class::isInstance).count();
@@ -186,8 +255,11 @@ public final class RuleEvidence {
         if (periods == 0) {
             problems.add(Problem.MISSING_TIME);
         }
-        if (measures > 1
+        if (measures > 1 && requirements.stream().noneMatch(ParsedRequest.Ratio.class::isInstance)
                 || periods > 1
+                || requirements.stream().filter(ParsedRequest.Comparison.class::isInstance).count()
+                        > 1
+                || requirements.stream().filter(ParsedRequest.Grain.class::isInstance).count() > 1
                 || requirements.stream().filter(Group.class::isInstance).count() > 1) {
             problems.add(Problem.AMBIGUOUS);
         }

@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.time.HolidayCalendar;
 import io.staffos.query.time.HolidayText;
@@ -20,6 +21,8 @@ import org.jspecify.annotations.Nullable;
  * for the words stay unread and the user is asked for other dates.
  */
 final class HolidayPhrases {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Map<String, String> KINDS =
             Map.of(
                     "工作日", TimeSpec.WORKDAY,
@@ -39,14 +42,14 @@ final class HolidayPhrases {
                             + PERIOD
                             + "?|(?<short>十一|元旦)"
                             + PERIOD
-                            + ")(?!期间|前|后|之前|之后|以前|以后|以来|至今|到现在|开始|起|左右|大促|活动|促销|当[天日]|那天|第|[上下]半|\\s*[到至~～—–－-])");
+                            + LEXICON.expand(
+                                    ")(?!期间|{{holiday.boundary}}|当[天日]|那天|第|[上下]半|\\s*[到至~～—–－-])"));
 
     /** 每个工作日、近5个工作日、第一个工作日 and 不含节假日 mean something else. */
     private static final Pattern KIND =
             Pattern.compile(
-                    "(?<![非每个各第几一二两三四五六七八九十0-9]|不含|不算|排除|去掉|除去|除了|除|剔除|不看|不分|不限|不管|不论|取消|不包括|不包含|[上下]个)的?"
-                        + "(?<kind>法定节假日|法定假日|非工作日|休息日|工作日)(?:期间|里)?"
-                        + "(?!\\s*(?:和|与|跟|及|或|、|比|对比|vs|VS|前|后|之前|之后|以外|之外|除外|[0-9]|平均每))");
+                    LEXICON.expand(
+                            "(?<![非每个各第几一二两三四五六七八九十0-9]|{{holiday.exclude}}|[上下]个)的?(?<kind>法定节假日|法定假日|非工作日|休息日|工作日)(?:期间|里)?(?!\\s*(?:和|与|跟|及|或|、|{{holiday.compare}}|[0-9]|平均每))"));
 
     /** 取消此前只看某类日期的限制。 */
     static final Pattern EVERY_DAY =

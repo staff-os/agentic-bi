@@ -13,6 +13,15 @@ public interface DatasetStore {
 
     void insert(DatasetRecord r);
 
+    /** 生产元库独立保存批量草稿来源，编辑请求不能抹掉发布检查。 */
+    default void insertPlanned(DatasetRecord r) {
+        insert(r);
+    }
+
+    default boolean fromPlan(String key) {
+        return false;
+    }
+
     /**
      * Saves a record if its stored version is still {@code r.version()}; the stored version becomes
      * {@code r.version() + 1}.

@@ -1,5 +1,6 @@
 package io.staffos.datasource.jdbc;
 
+import io.staffos.common.IdentifierSensitivity;
 import io.staffos.datasource.ValueCount;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,43 +32,13 @@ public final class FallbackValueDetector {
                     "暂无",
                     "无");
 
-    private static final Set<String> SENSITIVE_NAME_TOKENS =
-            Set.of(
-                    "phone",
-                    "mobile",
-                    "tel",
-                    "email",
-                    "mail",
-                    "id_card",
-                    "idcard",
-                    "passport",
-                    "bank",
-                    "card_no",
-                    "password",
-                    "passwd",
-                    "secret",
-                    "token",
-                    "address");
-
     private FallbackValueDetector() {}
 
-    /** Returns true when a column name indicates PII or secret data that must not be sampled. */
+    /** 只根据名称或说明增加保护，不覆盖调用方已确定的受限列。 */
     public static boolean isProtectedColumnName(String columnName) {
-        if (columnName == null || columnName.isBlank()) {
-            return true;
-        }
-        String lower = columnName.toLowerCase(Locale.ROOT);
-        for (String token : SENSITIVE_NAME_TOKENS) {
-            // Avoid false positives like "hotel" matching "tel".
-            if (token.equals("tel")) {
-                if (lower.equals("tel") || lower.startsWith("tel_") || lower.endsWith("_tel")) {
-                    return true;
-                }
-            } else if (lower.contains(token)) {
-                return true;
-            }
-        }
-        return false;
+        return columnName == null
+                || columnName.isBlank()
+                || IdentifierSensitivity.level(columnName) >= 2;
     }
 
     /** Extracts sentinel/fallback entries from observed value counts. */

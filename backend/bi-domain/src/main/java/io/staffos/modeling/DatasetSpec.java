@@ -52,6 +52,28 @@ public record DatasetSpec(
         List<MetricSpec> metrics,
         List<TimePartitionBinding> segments) {
 
+    public @Nullable GrainEvidence grainEvidence() {
+        return base.grainEvidence();
+    }
+
+    DatasetSpec withGrainEvidence(@Nullable GrainEvidence proof) {
+        return new DatasetSpec(
+                key,
+                name,
+                description,
+                domain,
+                dataSource,
+                grain,
+                freshnessSla,
+                new TableRef(base.table(), base.alias(), base.sql(), proof),
+                joins,
+                timeField,
+                fields,
+                dimensions,
+                metrics,
+                segments);
+    }
+
     public DatasetSpec {
         description = description == null ? "" : description;
         grain = grain == null ? "" : grain;
@@ -217,9 +239,25 @@ public record DatasetSpec(
      *
      * @param table table name as synced from the data source (empty for custom SQL datasets)
      * @param alias lower-case alias, unique in the dataset
+     * @param grainEvidence 已采用的行身份依据，旧草稿和未核实的粒度为空
      * @param sql read-only SQL query when the base is custom SQL, otherwise null
      */
-    public record TableRef(String table, String alias, @Nullable String sql) {
+    public record TableRef(
+            String table,
+            String alias,
+            @Nullable String sql,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable GrainEvidence grainEvidence) {
+        public TableRef(String table, String alias, @Nullable String sql) {
+            this(table, alias, sql, null);
+        }
+
+        /** 粒度证据不属于不可变的物理主表定位信息。 */
+        boolean sameSource(TableRef other) {
+            return table.equals(other.table())
+                    && alias.equals(other.alias())
+                    && java.util.Objects.equals(sql, other.sql());
+        }
+
         public TableRef {
             table = table == null ? "" : table;
             sql = sql == null || sql.isBlank() ? null : sql.strip();

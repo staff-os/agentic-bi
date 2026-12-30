@@ -3,6 +3,7 @@ package io.staffos.agent.nlq;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.Additivity;
@@ -31,25 +32,31 @@ import org.jspecify.annotations.Nullable;
  * show a number for another question, so the user is asked instead.
  */
 final class Unsupported {
+    private static final Vocabulary LEXICON = Vocabulary.of("routing");
+
     private static final Pattern BY =
             Pattern.compile(
-                    "按照?(\\p{IsHan}{2,8}?)(?:维度)?来?(?=看|拆|分|统计|汇总|展示|对比|查看|[，,。？?！!\\s]|$)");
+                    LEXICON.expand(
+                            "按照?(\\p{IsHan}{2,8}?)(?:维度)?来?(?=看|{{unsupported.action}}|[，,。？?！!\\s]|$)"));
 
     /** Words after 按 or 各 that do not name a dimension. */
     private static final Pattern NOT_A_GROUP =
             Pattern.compile(
-                    "^[项种类自位方级]|^一?下$|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
+                    LEXICON.expand(
+                            "^[项种类自位方级]|^一?下$|^是?多少|{{unsupported.grain}}|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$"));
 
     /** A limit in a yes-or-no question needs no filter: the figure answers it. */
-    static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
+    static final Pattern YES_NO =
+            Pattern.compile(LEXICON.expand("{{unsupported.question}}|没有[？?]?$"));
 
     /** What taking a condition out leaves behind. */
     private static final String DANGLING =
-            "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]";
+            LEXICON.expand(
+                    "(?:{{unsupported.threshold}})(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]");
 
-    private static final Pattern NOW = Pattern.compile("截[至止]目前|到目前为止|目前|现在|当前|眼下|最新|所有|全部");
-    private static final Pattern HISTORY =
-            Pattern.compile("全部历史|历史全部|全历史|历史累计|不限时间|不限日期|有记录以来|历年累计");
+    private static final Pattern NOW =
+            Pattern.compile(LEXICON.expand("截[至止]目前|{{unsupported.present}}"));
+    private static final Pattern HISTORY = LEXICON.pattern("unsupported.history");
 
     private static final int MAX_OPTIONS = 4;
 
@@ -152,19 +159,9 @@ final class Unsupported {
             if (word.target() != null) {
                 return false;
             }
-            if (word.text().equals("线上")) {
-                // 只接受目录中实际存在的反向取值，不能用新增的大区等筛选替代。
-                var channels =
-                        model.dimensions().stream()
-                                .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
-                                .filter(d ->
-                                        d.name().equals("渠道")
-                                                && d.values().stream()
-                                                        .anyMatch(v -> v.value().equals("线下")))
-                                .map(Dimension::key)
-                                .toList();
-                if (channels.size() != 1
-                        || excluded.putIfAbsent(channels.getFirst(), List.of("线下")) != null) {
+            var complement = MemberComplement.resolve(word.text(), model, scope, f.metrics());
+            if (complement != null) {
+                if (excluded.putIfAbsent(complement.field(), List.of(complement.value())) != null) {
                     return false;
                 }
             } else if (!a.metrics().isEmpty()
@@ -534,7 +531,8 @@ final class Unsupported {
                         .collect(Collectors.joining());
         Pattern each =
                 Pattern.compile(
-                        "(?:各个?|每个|每家|每种|每类|每处|不同|哪个|哪些|哪家|(?<![部积得评百])分(?![布别析类组]))(\\p{IsHan}{2,8}?)(?="
+                        LEXICON.expand(
+                                        "(?:各个?|{{unsupported.member}}|(?<![部积得评百])分(?![布别析类组]))(\\p{IsHan}{2,8}?)(?=")
                                 + metrics
                                 + "的|呢|[\\s，,。？?！!A-Za-z]|$)",
                         Pattern.CASE_INSENSITIVE);
@@ -572,7 +570,7 @@ final class Unsupported {
     /** 字段名含日期用字时，也要保留明确的未知分组，不能把“分组”本身截成候选。 */
     private static boolean explicitField(String question, String word) {
         return word.length() >= 2
-                && !word.matches(".*(?:小时|分钟|日期|时间|季度|年度|月份|星期|工作日|每天|每周|每月|每日|区间|周期|维度|指标).*")
+                && !word.matches(LEXICON.expand(".*(?:{{unsupported.time}}).*"))
                 && question.matches(".*按照?" + Pattern.quote(word) + "(?:分组|拆(?:分|开|解|一下)).*");
     }
 

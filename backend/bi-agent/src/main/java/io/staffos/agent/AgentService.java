@@ -8,7 +8,9 @@ import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
 import io.staffos.agent.nlq.EntityLookup;
+import io.staffos.agent.nlq.MultilingualQueries;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
@@ -105,6 +107,19 @@ public final class AgentService {
 
     private volatile GoalResponder goals = (session, text, who, keys, store) -> false;
     private volatile @Nullable IntentPilot pilot;
+    private volatile QuestionCheck checks = QuestionCheck.SHADOW;
+
+    public void multilingual(java.util.function.Function<String, MultilingualQueries.Mode> mode) {
+        dialogue.languages().configure(mode);
+    }
+
+    public void languageObserver(java.util.function.BiConsumer<String, String> observer) {
+        dialogue.languages().observe(observer);
+    }
+
+    public void queryChecks(QuestionCheck.Mode mode, Consumer<QuestionCheck.Result> observer) {
+        checks = new QuestionCheck(mode, observer);
+    }
 
     public void useIntentPilot(IntentPilot intentPilot) {
         this.pilot = intentPilot;
@@ -183,15 +198,7 @@ public final class AgentService {
 
     /** The session if the caller owns it. */
     public Session session(String id, Scope scope) {
-        Session s =
-                sessions.find(id)
-                        .orElseThrow(
-                                () -> new BiException(ErrorCode.NOT_FOUND, "No session " + id));
-        if (!s.owner().equals(scope.userId()) || !s.tenant().equals(scope.tenant())) {
-            throw new BiException(
-                    ErrorCode.PERMISSION_DENIED, "Session " + id + " belongs to another user");
-        }
-        return s;
+        return sessions.owned(id, scope);
     }
 
     public List<Session> sessions(Scope scope) {
@@ -201,19 +208,7 @@ public final class AgentService {
     /** Renames or pins one of the caller's sessions. */
     public Session updateSession(
             String id, Scope scope, @Nullable String title, @Nullable Boolean pinned) {
-        Session s = session(id, scope);
-        if (title != null) {
-            String t = title.strip();
-            if (t.isEmpty()) {
-                throw new BiException(ErrorCode.INVALID_QUERY, "会话标题不能为空");
-            }
-            s = s.withTitle(t);
-        }
-        if (pinned != null) {
-            s = s.withPinned(pinned);
-        }
-        sessions.update(s);
-        return s;
+        return sessions.edit(id, scope, title, pinned);
     }
 
     /** Deletes one of the caller's sessions with its events. */
@@ -274,11 +269,18 @@ public final class AgentService {
             }
             String text = replay.text();
             choice = replay.choice();
-            var result = dialogue.dispatch(user, text, scope, how, preview, goals, answers, pilot);
+            var result =
+                    dialogue.dispatch(
+                            user, text, scope, how, preview, goals, answers, pilot, checks);
             if (result == null) {
                 return;
             }
-            if (result.intent() == Intent.QUERY) {
+            if (result.reading() != null) {
+                var model = semantics.current(scope);
+                var turn = new Turn(result.previous(), null, result.lost());
+                var limited = DatasetLimits.limitTo(model, how.datasets());
+                respond(user, text, scope, turn, result.reading(), null, model, limited);
+            } else if (result.intent() == Intent.QUERY) {
                 answer(
                         user,
                         result.text(),
@@ -445,6 +447,11 @@ public final class AgentService {
         if (!EditHistory.current(events, user)) {
             return;
         }
+        var issue = checks.verifyTurn(queries, message, limited, scope, turn, u);
+        if (issue != null) {
+            dialogue.clarify(sessionId, message, issue);
+            return;
+        }
         QueryService.Answer r;
         try {
             r = queries.answer(u.query(), scope);
@@ -547,6 +554,11 @@ public final class AgentService {
         ParseOutcome outcome =
                 parser.parse(message, model, scope, new Turn(null, choice), modelId, true);
         if (outcome instanceof ParseOutcome.Understood u) {
+            var issue = checks.verify(queries, message, model, scope, null, u.query());
+            if (issue != null) {
+                dialogue.clarify(sessionId, message, issue);
+                return;
+            }
             frame = u.frame();
             if (intent == Intent.ANALYSIS) {
                 RuleBasedQuestionParser.checkPlan(frame);

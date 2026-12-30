@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.agent.nlq.Leftover.Word;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -15,6 +16,8 @@ import java.util.regex.Pattern;
 
 /** 在去掉「多少」等口语词之前，按出现位置核对每个指标的计量要求。 */
 final class MetricRequirements {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private MetricRequirements() {}
 
     private enum Kind {
@@ -32,14 +35,12 @@ final class MetricRequirements {
     private static final String CLASSIFIERS = "张条份台起家辆场例宗趟票批通册本套箱袋包只把支间项名";
     private static final Pattern MEASURE =
             Pattern.compile(
-                    "总金额|金额|总额|件数|单数|笔数|人数|人次|次数|数量|总数|总量|"
-                            + "(?:有|是)?(?:多少|几)\\s*["
+                    LEXICON.expand("{{metric.quantity}}|(?:有|是)?(?:多少|几)\\s*[")
                             + CLASSIFIERS
-                            + "](?=[？?，,。！!呢啊吗呀\\s]|$)|"
-                            + "(?:来自|涉及|折合|值|有|是)?(?:多少|几)(?:块?钱|元|件|单|笔|个?人|位|次)|"
-                            + "(?<=\\s)[额量率]");
+                            + LEXICON.expand(
+                                    "](?=[？?，,。！!呢啊吗呀\\s]|$)|(?:{{metric.verb}})?(?:多少|几)(?:块?钱|元|件|单|笔|个?人|位|次)|(?<=\\s)[额量率]"));
     private static final Pattern FIGURE =
-            Pattern.compile(".*(?:率|额|价|费|成本|利润|毛利|净利|货值|价值|天数|时长|周期|周转|原因数)$");
+            Pattern.compile(LEXICON.expand(".*(?:{{metric.suffix}})$"));
     private static final Pattern JOIN = Pattern.compile("(?:以及|还有|加上|[和与及跟、])[\\s的]*$");
     private static final Pattern ALSO = Pattern.compile("[，,\\s]*(?:再|也|顺便)(?:看看|看一?下|看)\\s*$");
 
@@ -329,17 +330,9 @@ final class MetricRequirements {
             return false;
         }
         String action = word.text().replaceFirst("了$", "");
-        String meaning =
-                switch (action) {
-                    case "卖", "卖出", "售出" -> "销售|成交|交易";
-                    case "退", "退回", "退还" -> "退款|退货";
-                    default -> Pattern.quote(action);
-                };
         return model.metric(metrics.getFirst())
-                .map(m ->
-                        Pattern.compile(meaning)
-                                .matcher(m.name() + " " + String.join(" ", m.synonyms()))
-                                .find())
+                .map(metric ->
+                        RecordLanguage.supports(action, List.copyOf(RecordLanguage.names(metric))))
                 .orElse(false);
     }
 
@@ -370,7 +363,8 @@ final class MetricRequirements {
             return Kind.RATE;
         }
         if ("currency".equalsIgnoreCase(metric.format())
-                || unit.matches("(?:CNY|RMB|USD|EUR|GBP|HKD|JPY|[¥￥$€£]|[^/]*[元币])(?:/.*)?")) {
+                || unit.matches(
+                        LEXICON.expand("(?:{{metric.currency}}|[¥￥$€£]|[^/]*[元币])(?:/.*)?"))) {
             return Kind.AMOUNT;
         }
         return switch (unit) {

@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -18,6 +19,8 @@ import org.jspecify.annotations.Nullable;
  * has begun is meant; a period still running ends today.
  */
 final class CalendarPhrases {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     /**
      * One period.
      *
@@ -42,7 +45,7 @@ final class CalendarPhrases {
     private static final Pattern RANGE_WORD = Pattern.compile(TO);
     private static final Pattern NOW = Pattern.compile("(昨[天日])|今[天日]|今(?!年)|现在|目前");
     private static final Pattern SINCE =
-            Pattern.compile("(?:到现在|至今|以来|之后|以后|开始|起|后(?!" + COUNT + "|半))");
+            Pattern.compile(LEXICON.expand("(?:{{calendar.limit}}|后(?!") + COUNT + "|半))");
 
     /** Words that narrow the period in a way that cannot be told, so it must not be used whole. */
     private static final Pattern VAGUE =
@@ -304,7 +307,8 @@ final class CalendarPhrases {
                 Pattern.compile(
                         "(?:("
                                 + YEAR
-                                + ")的?)?(双十一|双11|双十二|双12|元旦节?|(?<![0-9于过])618(?![0-9元万单%]))(?:当天|那天|当日)?(?!期间|假期|长假|大促|活动|前后|小长假)"),
+                                + LEXICON.expand(
+                                        ")的?)?(双十一|双11|双十二|双12|元旦节?|(?<![0-9于过])618(?![0-9元万单%]))(?:当天|那天|当日)?(?!期间|{{calendar.holiday}})")),
                 (m, today, first) ->
                         switch (m.group(2)) {
                             case "元旦", "元旦节" -> dayOf(m.group(1), 1, 1, today, first);
@@ -323,9 +327,10 @@ final class CalendarPhrases {
                                 + YEAR
                                 + "的?)?(?:(?:"
                                 + HOLIDAY
-                                + ")(?:期间|假期|长假|小长假|黄金周|大促|活动|前后)|(?:国庆节?|春节|五一|中秋节?|端午节?|清明节?))"
-                                + ("|(?:最?近|前|这)几个?(?:天|日|周|星期|月|季度|年)")
-                                + ("|前" + COUNT + "+个?(?:天|日|周|星期|月|季度|年)")
+                                + LEXICON.expand(
+                                        ")(?:{{holiday.scope}})|(?:国庆节?|春节|五一|中秋节?|端午节?|清明节?))")
+                                + (LEXICON.expand("|(?:最?近|前|这)几个?(?:{{calendar.unit}})"))
+                                + ("|前" + COUNT + LEXICON.expand("+个?(?:{{calendar.unit}})"))
                                 + "|(?:每个?|各个?)(?:周|星期|礼拜)(?:末|[一二三四五六日天](?![均报活环同趋走共]))"
                                 + "|(?:[上本这去今]个?)?财年|年(?:初(?!至今|以来|到现在)|[底末])|月[初底末]|第"
                                 + NUMBER

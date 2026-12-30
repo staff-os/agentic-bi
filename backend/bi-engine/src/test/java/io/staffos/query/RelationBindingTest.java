@@ -188,6 +188,42 @@ class RelationBindingTest {
     }
 
     @Test
+    void observationDayRemainsTypedAndBoundOnEveryDialect() {
+        var at = java.time.LocalDate.of(2026, 3, 15);
+        for (String dialect :
+                List.of(
+                        "h2",
+                        "postgres",
+                        "mysql",
+                        "sqlserver",
+                        "oracle",
+                        "clickhouse",
+                        "starrocks",
+                        "doris")) {
+            var model =
+                    model().toBuilder()
+                            .putDataSource(
+                                    new io.staffos.semantic.model.DataSource(
+                                            "warehouse", dialect, ""))
+                            .build();
+            var binding = bind(model, Mode.AS_OF, at.toString());
+            var view = binding.apply(model, "area", admin, fixture.permissions);
+            var compiled =
+                    fixture.service.compile(fixture.service.parser().parse(QUERY), view, admin);
+            assertThat(compiled.sql()).doesNotContain(at.toString());
+            assertThat(compiled.params().stream().filter(at::equals).count()).isEqualTo(2);
+            if (dialect.equals("clickhouse")) {
+                assertThat(compiled.sql())
+                        .contains(
+                                "bi_related.valid_from <= CAST(? AS Date)",
+                                "CAST(? AS Date) < bi_related.valid_to");
+            }
+            assertThat(compiled.sql().chars().filter(c -> c == '?').count())
+                    .isEqualTo(compiled.params().size());
+        }
+    }
+
+    @Test
     void eventDateUsesHalfOpenIntervalsAndDoesNotRepeatFacts() {
         var source = model();
         var rel = bind(source, Mode.AT_EVENT, null);

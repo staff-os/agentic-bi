@@ -1,0 +1,12 @@
+{
+  "observe": ["à la date du"],
+  "event.literal": ["au moment de l’événement", "au moment de l'événement"],
+  "grain.quarter": ["par trimestre"],
+  "grain.year": ["par an"],
+  "request": ["afficher", "affiche", "affichez", "montrez", "montrez-moi", "liste", "lister"],
+  "difference": ["moins"],
+  "delta.lead": ["différence entre"],
+  "delta.and": ["et"],
+  "ratio.lead": ["rapport de"],
+  "ratio.to": ["à"]
+}

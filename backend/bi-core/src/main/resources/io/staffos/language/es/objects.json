@@ -1,0 +1,9 @@
+{
+  "observe": ["a fecha de"],
+  "request": ["muestra", "muéstrame", "mostrar"],
+  "difference": ["menos"],
+  "delta.lead": ["diferencia entre"],
+  "delta.and": ["y"],
+  "ratio.lead": ["proporción de"],
+  "ratio.to": ["a"]
+}

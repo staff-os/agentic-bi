@@ -6,9 +6,13 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.metrics.Definition;
 import io.staffos.metrics.MetricService;
 import io.staffos.metrics.NewAtomic;
+import io.staffos.modeling.GrainReview;
+import io.staffos.modeling.MeasureBasis;
+import io.staffos.modeling.ModelingService;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
@@ -41,6 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** 仅从授权目录和既有脱敏画像生成候选。用户选取后重新计算候选并比对版本。 */
 @Service
 public class OntologyAdvice {
+    private static final Vocabulary LEXICON = Vocabulary.of("governance");
+
     public enum AdviceKind {
         OBJECT,
         PROPERTY,
@@ -84,7 +90,9 @@ public class OntologyAdvice {
             Dataset dataset,
             @Nullable OntologyDraft draft,
             List<DatasetField> fields,
-            Map<String, String> profiles) {
+            Map<String, String> profiles,
+            GrainReview grain,
+            Map<String, MeasureBasis> units) {
         Choice choice(
                 AdviceKind kind,
                 String key,
@@ -116,49 +124,66 @@ public class OntologyAdvice {
                     + "|"
                     + dataset.key()
                     + "|"
+                    + grain
+                    + "|"
                     + (draft == null ? "new" : draft.id() + ":" + draft.rev());
         }
     }
 
     private static final Pattern SENSITIVE =
             Pattern.compile(
-                    "(?i)phone|contact|email|mobile|id_?card|password|token|身份证|电话|手机|邮箱|姓名|地址|密码|账号");
-    private static final Pattern MONEY =
-            Pattern.compile("(?i)金额|收入|回款|实收|实付|amount|revenue|销售额|租金|押金");
+                    LEXICON.expand("(?i)phone|contact|email|mobile|id_?card|{{ontology.private}}"));
+    private static final Pattern MONEY = Pattern.compile(LEXICON.expand("(?i){{ontology.amount}}"));
     private static final Pattern NON_SUM =
-            Pattern.compile(
-                    "(?i)单价|库存|余额|比率|比例|均价|折扣率|平均|评分|单笔上限|去重|rate|ratio|price|balance|stock|avg");
+            Pattern.compile(LEXICON.expand("(?i){{ontology.nonAdditive}}"));
     private final OntologyGovernance governance;
     private final SemanticRepository semantics;
     private final HintGovernance hints;
     private final MetricService metrics;
     private final JdbcClient jdbc;
+    private final ModelingService modeling;
+    private final io.staffos.datasource.DataSourceService sources;
+    private final io.staffos.query.acl.PermissionEngine permissions;
 
     public OntologyAdvice(
             OntologyGovernance governance,
             SemanticRepository semantics,
             HintGovernance hints,
             MetricService metrics,
-            JdbcClient jdbc) {
+            JdbcClient jdbc,
+            ModelingService modeling,
+            io.staffos.datasource.DataSourceService sources,
+            io.staffos.query.acl.PermissionEngine permissions) {
+        this.sources = sources;
+        this.permissions = permissions;
         this.governance = governance;
         this.semantics = semantics;
         this.hints = hints;
         this.metrics = metrics;
         this.jdbc = jdbc;
+        this.modeling = modeling;
     }
 
     /** 只读取统计数量，不读取字段样本、枚举原值或原 SQL。 */
     private Map<String, String> profiles(Scope scope, Dataset dataset) {
-        if (dataset.baseTables().size() != 1) {
+        if (dataset.baseTables().size() != 1
+                || dataset.family() != null
+                || !permissions.rowFilters(semantics.current(scope), dataset, scope).isEmpty()) {
             return Map.of();
         }
+        String binding =
+                ProfileBinding.of(sources.get(scope.tenant(), dataset.dataSource()), dataset);
         var result = new java.util.HashMap<String, String>();
         jdbc.sql(
                         """
                         SELECT column_name,sampled_rows,null_count,distinct_count FROM field_value_profile
-                        WHERE tenant=? AND data_source=? AND table_name=? AND protected_column=FALSE
+                        WHERE tenant=? AND data_source=? AND table_name=? AND protected_column=FALSE AND binding_hash=?
                         """)
-                .params(scope.tenant(), dataset.dataSource(), dataset.baseTables().getFirst())
+                .params(
+                        scope.tenant(),
+                        dataset.dataSource(),
+                        dataset.baseTables().getFirst(),
+                        binding)
                 .query(rs -> {
                     result.put(
                             rs.getString("column_name"),
@@ -193,7 +218,15 @@ public class OntologyAdvice {
                                                 .matcher(f.key() + " " + f.description())
                                                 .find())
                         .toList();
-        return new Context(model, scope, ds, draft, fields, profiles(scope, ds));
+        return new Context(
+                model,
+                scope,
+                ds,
+                draft,
+                fields,
+                profiles(scope, ds),
+                modeling.publishedGrain(scope, ds),
+                MeasureBasis.published(model, scope, ds));
     }
 
     public List<Candidate> suggestions(Scope scope, String id, long rev, boolean fromDataset) {
@@ -208,51 +241,7 @@ public class OntologyAdvice {
         }
         var draft = java.util.Objects.requireNonNull(c.draft()).definition();
         var result = new ArrayList<Choice>();
-        for (var f : c.fields()) {
-            String name =
-                    f.description() == null || f.description().isBlank()
-                            ? f.key()
-                            : f.description();
-            String proof = "已发布字段 " + f.key() + " · " + name;
-            String prefix = c.dataset().baseAlias() + ".";
-            if (!f.calculated() && f.expr().startsWith(prefix)) {
-                String summary = c.profiles().get(f.expr().substring(prefix.length()));
-                if (summary != null) {
-                    proof += " · " + summary;
-                }
-            }
-            if (draft.properties().stream().noneMatch(p -> p.field().equals(f.key()))) {
-                result.add(
-                        c.choice(
-                                AdviceKind.PROPERTY,
-                                f.key(),
-                                name,
-                                proof,
-                                "确认属性的业务含义和单位",
-                                "同名字段可能分别记录含税和未税金额",
-                                "核对字段字典和密级",
-                                null,
-                                null));
-            }
-            if (f.semanticType() == SemanticType.MEASURE
-                    && !f.calculated()
-                    && MONEY.matcher(name + " " + f.key()).find()
-                    && !NON_SUM.matcher(name + " " + f.key()).find()
-                    && c.dataset().timeField() != null
-                    && !c.dataset().timeField().isBlank()) {
-                result.add(
-                        c.choice(
-                                AdviceKind.METRIC,
-                                f.key(),
-                                name + "合计",
-                                proof + " · SUM(" + f.key() + ")",
-                                "只按原始字段求和，请确认单位和可加性",
-                                "退款、取消订单、期末余额可能需要其他口径",
-                                "在指标中心核对过滤、试算并送审",
-                                null,
-                                null));
-            }
-        }
+        addFields(c, draft, result);
         addEvents(c, draft, result);
         addRelations(c, draft, result);
         for (String metric : draft.metricRefs()) {
@@ -275,6 +264,62 @@ public class OntologyAdvice {
         return List.copyOf(result);
     }
 
+    private static void addFields(Context c, OntologyAsset draft, List<Choice> result) {
+        for (var f : c.fields()) {
+            String name =
+                    f.description() == null || f.description().isBlank()
+                            ? f.key()
+                            : f.description();
+            String proof = "已发布字段 " + f.key() + " · " + name + " · " + f.semanticType();
+            var unit = c.units().get(f.key());
+            if (unit != null) {
+                proof += " · " + unit.explain();
+            }
+            if (f.key().equals(c.dataset().timeField())) {
+                proof += " · 主时间";
+            }
+            String prefix = c.dataset().baseAlias() + ".";
+            if (!f.calculated() && f.expr().startsWith(prefix)) {
+                String summary = c.profiles().get(f.expr().substring(prefix.length()));
+                if (summary != null) {
+                    proof += " · " + summary;
+                }
+            }
+            if (draft.properties().stream().noneMatch(p -> p.field().equals(f.key()))) {
+                result.add(
+                        c.choice(
+                                AdviceKind.PROPERTY,
+                                f.key(),
+                                name,
+                                proof,
+                                "确认属性的业务含义和单位",
+                                "同名字段可能分别记录含税和未税金额",
+                                "核对字段字典和密级",
+                                unit == null ? null : unit.unit(),
+                                null));
+            }
+            if (f.semanticType() == SemanticType.MEASURE
+                    && !f.calculated()
+                    && (unit == null || unit.summable())
+                    && MONEY.matcher(name + " " + f.key()).find()
+                    && !NON_SUM.matcher(name + " " + f.key()).find()
+                    && c.dataset().timeField() != null
+                    && !c.dataset().timeField().isBlank()) {
+                result.add(
+                        c.choice(
+                                AdviceKind.METRIC,
+                                f.key(),
+                                name + "合计",
+                                proof + " · SUM(" + f.key() + ")",
+                                "只按原始字段求和，请确认单位和可加性",
+                                "退款、取消订单、期末余额可能需要其他口径",
+                                "在指标中心核对过滤、试算并送审",
+                                unit == null ? null : unit.unit(),
+                                null));
+            }
+        }
+    }
+
     private List<Choice> objects(Context c) {
         var ds = c.dataset();
         var ids =
@@ -282,16 +327,27 @@ public class OntologyAdvice {
                         .filter(f -> f.semanticType() == SemanticType.IDENTIFIER)
                         .map(DatasetField::key)
                         .toList();
-        var selected =
-                ids.size() == 1
-                        ? ids
-                        : c.fields().stream()
-                                .filter(f ->
-                                        f.semanticType() == SemanticType.DIMENSION
-                                                || f.semanticType() == SemanticType.TIME)
+        var proof = c.grain().evidence();
+        if (!c.grain().codeManaged()
+                && (proof == null
+                        || !c.fields().stream()
                                 .map(DatasetField::key)
-                                .limit(8)
-                                .toList();
+                                .toList()
+                                .containsAll(proof.fields()))) {
+            return List.of();
+        }
+        var selected =
+                proof != null
+                        ? proof.fields()
+                        : ids.size() == 1
+                                ? ids
+                                : c.fields().stream()
+                                        .filter(f ->
+                                                f.semanticType() == SemanticType.DIMENSION
+                                                        || f.semanticType() == SemanticType.TIME)
+                                        .map(DatasetField::key)
+                                        .limit(8)
+                                        .toList();
         if (selected.isEmpty()) {
             return List.of();
         }
@@ -313,12 +369,24 @@ public class OntologyAdvice {
                         List.of(),
                         null,
                         null);
+        String basis = "主表粒度 " + ds.grain() + " · 候选身份 " + String.join(" + ", selected);
+        if (proof != null) {
+            basis +=
+                    " · "
+                            + proof.kind()
+                            + " · 来源版本 "
+                            + proof.sourceVersion()
+                            + (proof.batchOnly() ? " · 仅当前文件批次非空且唯一" : " · 按数据库完整主键顺序");
+            if (c.fields().stream().anyMatch(f -> f.key().equals(ds.timeField()))) {
+                basis += " · 主时间 " + ds.timeField();
+            }
+        }
         return List.of(
                 c.choice(
                         AdviceKind.OBJECT,
                         asset.key(),
                         asset.label(),
-                        "主表粒度 " + ds.grain() + " · 候选身份 " + String.join(" + ", selected),
+                        basis,
                         "需人工确认身份键，当前未扫描原始行",
                         "样本不重复并不能证明全量唯一",
                         "保存到草稿后核对键及命名空间",
@@ -475,6 +543,11 @@ public class OntologyAdvice {
                         .findFirst()
                         .orElseThrow(() -> new BiException(ErrorCode.CONFLICT, "建议或目录已变化，请重新获取"));
         var advice = choice.candidate();
+        if ((advice.kind() == AdviceKind.PROPERTY || advice.kind() == AdviceKind.METRIC)
+                && c.units().containsKey(advice.key())
+                && !c.units().get(advice.key()).accepts(required(request.unit(), 24))) {
+            throw new BiException(ErrorCode.INVALID_REQUEST, "单位与当前可见的发布口径不一致，请核对币种、倍率和计价基准");
+        }
         if (advice.kind() == AdviceKind.METRIC) {
             return metric(c, advice, request);
         }

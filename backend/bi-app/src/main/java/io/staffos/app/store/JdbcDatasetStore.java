@@ -107,6 +107,24 @@ public class JdbcDatasetStore implements DatasetStore {
         jdbc.sql("DELETE FROM dataset_model WHERE ds_key = ?").param(key).update();
     }
 
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public void insertPlanned(DatasetRecord row) {
+        insert(row);
+        jdbc.sql("UPDATE dataset_model SET from_plan=TRUE WHERE ds_key=? AND tenant=?")
+                .params(row.key(), row.tenant())
+                .update();
+    }
+
+    @Override
+    public boolean fromPlan(String key) {
+        return jdbc.sql("SELECT from_plan FROM dataset_model WHERE ds_key=?")
+                .param(key)
+                .query(Boolean.class)
+                .optional()
+                .orElse(false);
+    }
+
     private DatasetRecord record(ResultSet rs, int n) throws SQLException {
         String published = rs.getString("published");
         Timestamp publishedAt = rs.getTimestamp("published_at");

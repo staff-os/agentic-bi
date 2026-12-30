@@ -15,7 +15,8 @@ import org.jspecify.annotations.Nullable;
 
 /** 当前状态按记录计数，不按记录日期截断。明确指定状态、计数对象和单位才接受。 */
 final class RecordStatus {
-    private static final Pattern CURRENT = Pattern.compile("^(?:截至目前|目前|当前|现在|所有|全部)");
+    private static final Pattern CURRENT =
+            Pattern.compile("^" + RecordLanguage.WORDS.rxGroup("statusPrefix"));
 
     private RecordStatus() {}
 
@@ -60,7 +61,7 @@ final class RecordStatus {
                         .filter(f -> f.dimension() != null && f.sensitivity() <= scope.clearance())
                         .map(f -> model.dimension(f.dimension()).orElseThrow())
                         .filter(d ->
-                                d.name().endsWith("状态")
+                                RecordLanguage.state(d)
                                         && SemanticSearch.visible(model, d.domain(), scope))
                         .toList();
         if (states.size() != 1) {
@@ -68,16 +69,22 @@ final class RecordStatus {
         }
         var state = states.getFirst();
         String word = match.group(1);
-        if (state.name().contains("归还") && word.matches("逾期(?:没还|未还|未归还)")) {
-            word = "逾期";
+        var candidates = new java.util.LinkedHashSet<String>();
+        candidates.add(word);
+        for (var ending : RecordLanguage.WORDS.terms("status.negative")) {
+            if (word.endsWith(ending)
+                    && word.length() > ending.length() + 1
+                    && RecordLanguage.WORDS.terms("status.root").stream()
+                            .anyMatch(state.name()::contains)) {
+                candidates.add(word.substring(0, word.length() - ending.length()));
+            }
         }
         try {
-            var result = queries.values(state.key(), ds, model, scope, List.of(word));
-            if (result.isEmpty()
-                    || !result.get().complete()
-                    || !result.get().values().equals(List.of(word))) {
+            var result = queries.values(state.key(), ds, model, scope, List.copyOf(candidates));
+            if (result.isEmpty() || !result.get().complete() || result.get().values().size() != 1) {
                 return null;
             }
+            word = result.get().values().getFirst();
             var frame =
                     new QuestionFrame(
                             List.of(count.key()),
@@ -113,7 +120,7 @@ final class RecordStatus {
             Scope scope,
             QueryService queries,
             Map<String, List<String>> filters) {
-        var states = dims.stream().filter(d -> d.name().endsWith("状态")).toList();
+        var states = dims.stream().filter(d -> RecordLanguage.state(d)).toList();
         if (states.size() != 1 || !filters.isEmpty()) {
             return false;
         }
@@ -145,7 +152,7 @@ final class RecordStatus {
         var geo = roots.getFirst();
         var values = geo.values().stream().map(v -> v.value()).distinct().toList();
         return values.size() > 1
-                && geo.name().matches("大区|省份|省级区域")
+                && RecordLanguage.WORDS.is("geo.national", geo.name())
                 && queries.coversScope(model, metric.key(), scope, Map.of(geo.key(), values));
     }
 }

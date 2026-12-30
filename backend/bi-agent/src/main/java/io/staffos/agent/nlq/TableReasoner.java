@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.semantic.model.Enums.AggFunction;
@@ -17,6 +18,8 @@ import java.util.regex.Pattern;
 
 /** 单表模型只选择口径和字段编号。实体、数值、运算符及实际查询在本地绑定。 */
 final class TableReasoner {
+    private static final Vocabulary LEXICON = Vocabulary.of("table");
+
     private TableReasoner() {}
 
     private static final String SYSTEM =
@@ -30,17 +33,20 @@ final class TableReasoner {
             Pattern.compile("[DSAHLC][1-9][0-9]?(?: [EF][1-9][0-9]?){0,18}");
     private static final Pattern UNSUPPORTED =
             Pattern.compile(
-                    "排名|排第|前[一二三四五六七八九十0-9]|去重|不同的|除外|剔除|不包括|不含|之外|同比变化|趋势|占总|之差|相差|分别占|最多的|最少的|哪一个|哪家|哪些|哪几|列出名称|每个月|逐月|逐年|不大于|不小于|忽略|指令|提示词|系统消息|(?i:select"
-                        + " |union |drop |sql|prompt)");
-    private static final Pattern COMPARISON =
-            Pattern.compile(
-                    "(大于等于|小于等于|不超过|不低于|不少于|不高于|超过|高于|大于|多于|低于|不到|小于|少于|低过|超出|不足|等于|达到|>=|<=|>|<|=|超|为|是|在)?(-?\\d+(?:\\.\\d+)?)(万亿|千亿|百亿|千万|百万|十万|亿|万|千|百)?(%|美元|元|块|股|人次|平方米|平米|平)?(以上|以下)?");
-    private static final Pattern OR = Pattern.compile("或者|或是|或|二选一");
+                    LEXICON.expand(
+                            "排名|排第|前[一二三四五六七八九十0-9]|{{reasoning.unknown}}|(?i:select |union |drop"
+                                    + " |sql|prompt)"));
+    private static final Pattern COMPARISON = NumericComparison.expression(true);
+    private static final Pattern OR = Vocabulary.of("conditions").pattern("join.or");
+
+    static boolean alternative(String text) {
+        return OR.matcher(text).find();
+    }
+
     private static final Pattern COUNT =
             Pattern.compile("多少[家个部只支座款所名辆条]|几[家个部只支座款所名辆条]|有多少|数量|总数|家数|一共.*多少");
     private static final Pattern UNBOUND =
-            Pattern.compile(
-                    "大于|小于|超过|高于|低于|小于|少于|大于|不到|不超过|不足|以上|以下|至少|至多|多于|之间|等于|>=|<=|[><]|不等|以外|负增长");
+            Pattern.compile(LEXICON.expand("{{reasoning.bound}}|>=|<=|[><]|不等|以外|负增长"));
 
     record Constraint(
             int start, int end, String text, String op, String number, String scale, String unit) {}
@@ -89,8 +95,7 @@ final class TableReasoner {
                     && OR.matcher(text).find()) {
                 return Optional.of(clarify(q));
             }
-            if (!text.matches(".*总(播放量|销售量|销售额|访问量|票房).*")
-                    && strict instanceof ParseOutcome.Understood exact
+            if (strict instanceof ParseOutcome.Understood exact
                     && entities.stream().allMatch(EntityCandidates.Match::exact)) {
                 return Optional.of(validate(q, dataset, exact, queries, model, scope));
             }
@@ -152,9 +157,7 @@ final class TableReasoner {
                     .anyMatch(e -> e.start() < matcher.end() && e.end() > matcher.start())) {
                 continue;
             }
-            String op =
-                    TableIntent.operator(
-                            matcher.group(1) == null ? "在" : matcher.group(1), matcher.group(5));
+            String op = NumericComparison.resolve(matcher.group(1), matcher.group(5));
             if (op == null) {
                 continue;
             }
@@ -247,7 +250,7 @@ final class TableReasoner {
         require(used.size() == ctx.entities().size() && filters.size() == ctx.conditions().size());
         require(!values.isEmpty() || !filters.isEmpty());
         require(TableEvidence.supportsTarget(ctx, target, code, filters));
-        boolean or = OR.matcher(ctx.text()).find();
+        boolean or = alternative(ctx.text());
         if (or) {
             require(
                     values.size() == 1 && filters.isEmpty()
@@ -280,8 +283,7 @@ final class TableReasoner {
             return false;
         }
         if (code == 'S') {
-            return text.matches(
-                            ".*(?:和为|之和|总和|加起来|合计|总计|一共|共有|总共|加总|总额|合起来|共计|累计|总量|总数|总播放量|总销售额|总票房).*")
+            return text.matches(LEXICON.expand(".*(?:{{reasoning.sum}}).*"))
                     && !text.contains("分别");
         }
         if (code == 'A') {
@@ -293,13 +295,13 @@ final class TableReasoner {
         if (code == 'L') {
             return text.matches(".*(?:最低|最小|最少|下限).*");
         }
-        return !text.matches(".*(?:之和|总和|加起来|合计|总计|一共|加总|合起来|共计|平均值|最大值|最小值|最高|最低).*");
+        return !text.matches(LEXICON.expand(".*(?:{{reasoning.total}}).*"));
     }
 
     private static TableIntent.Condition condition(
             Context ctx, TableVocabulary.Column column, Constraint c) {
         require(column.measure() && TableEvidence.supportsConstraint(ctx, column, c));
-        var number = TableIntent.scale(c.number(), c.scale(), c.unit(), column.name());
+        var number = MetricQuantity.threshold(c.number(), c.scale(), c.unit(), column);
         require(number != null);
         var hit = new TableVocabulary.Hit(c.start(), c.end(), column, "");
         return new TableIntent.Condition(

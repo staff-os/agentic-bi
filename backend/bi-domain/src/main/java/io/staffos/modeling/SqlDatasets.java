@@ -184,7 +184,7 @@ public final class SqlDatasets {
             if (!draft.base().customSql() || !stored.base().alias().equals(draft.base().alias())) {
                 throw invalid("base", "SQL 数据集的主表类型和别名不能修改");
             }
-        } else if (!stored.base().equals(draft.base())) {
+        } else if (!stored.base().sameSource(draft.base())) {
             throw invalid("base", "数据集的数据源和主表不能修改");
         }
     }
@@ -225,7 +225,7 @@ public final class SqlDatasets {
                                 tenant, source.key(), Objects.requireNonNull(draft.base().sql()));
                 verifyColumnsStillPresent(draft, current.published(), check);
             }
-        } else if (!draft.base().equals(cur.base())) {
+        } else if (!draft.base().sameSource(cur.base())) {
             throw invalid("base", "数据集的标识、数据源和主表创建后不能修改；需要换主表请新建数据集");
         }
     }

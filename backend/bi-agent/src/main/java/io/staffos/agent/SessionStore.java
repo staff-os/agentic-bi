@@ -50,6 +50,40 @@ public interface SessionStore {
 
     Optional<Session> find(String id);
 
+    /** 服务端检查会话归属，任何问数路径都须在同一租户下操作本人的会话。 */
+    default Session owned(String id, io.staffos.common.Scope scope) {
+        var session =
+                find(id).orElseThrow(() ->
+                        new io.staffos.common.BiException(
+                                io.staffos.common.ErrorCode.NOT_FOUND, "No session " + id));
+        if (!session.owner().equals(scope.userId()) || !session.tenant().equals(scope.tenant())) {
+            throw new io.staffos.common.BiException(
+                    io.staffos.common.ErrorCode.PERMISSION_DENIED,
+                    "Session " + id + " belongs to another user");
+        }
+        return session;
+    }
+
+    default Session edit(
+            String id,
+            io.staffos.common.Scope scope,
+            @org.jspecify.annotations.Nullable String title,
+            @org.jspecify.annotations.Nullable Boolean pinned) {
+        var item = owned(id, scope);
+        if (title != null) {
+            if (title.isBlank()) {
+                throw new io.staffos.common.BiException(
+                        io.staffos.common.ErrorCode.INVALID_QUERY, "会话标题不能为空");
+            }
+            item = item.withTitle(title.strip());
+        }
+        if (pinned != null) {
+            item = item.withPinned(pinned);
+        }
+        update(item);
+        return item;
+    }
+
     /** The owner's sessions, pinned ones first, then newest first. */
     List<Session> byOwner(String tenant, String owner);
 

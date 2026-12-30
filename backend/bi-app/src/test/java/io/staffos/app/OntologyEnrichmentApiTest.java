@@ -315,6 +315,20 @@ class OntologyEnrichmentApiTest {
 
         List<FieldValueProfile> loaded = enrichment.listValueProfiles(sam, created.key());
         assertThat(loaded).hasSize(profiles.size());
+        var sibling =
+                modeling.create(
+                        sam.tenant(),
+                        sam.userId(),
+                        new ModelingService.CreateRequest(
+                                "ds_other_profile_demo",
+                                "另一份画像",
+                                null,
+                                "trade",
+                                "warehouse",
+                                "fct_traffic_di"));
+        assertThat(enrichment.listValueProfiles(sam, sibling.key())).isEmpty();
+        dataSources.sync("*", "warehouse");
+        assertThat(enrichment.listValueProfiles(sam, created.key())).isEmpty();
 
         // Provenance store round-trip with tenant isolation.
         RuleProvenance prov =

@@ -605,6 +605,20 @@
         },
         "type" : "object"
       },
+      "ApplyPlan" : {
+        "properties" : {
+          "keys" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "signature" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AtomicDatasetOption" : {
         "properties" : {
           "baseTable" : {
@@ -3504,6 +3518,21 @@
         },
         "type" : "object"
       },
+      "DraftResult" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "CREATED", "FAILED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DriftedRule" : {
         "properties" : {
           "currentSqlHash" : {
@@ -4699,6 +4728,30 @@
           },
           "result" : {
             "$ref" : "#/components/schemas/ProgressResult"
+          }
+        },
+        "type" : "object"
+      },
+      "GrainEvidence" : {
+        "properties" : {
+          "batchOnly" : {
+            "type" : "boolean"
+          },
+          "fields" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "sourceVersion" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -6775,6 +6828,119 @@
         },
         "type" : "object"
       },
+      "ModelingCatalog" : {
+        "properties" : {
+          "domains" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PlanDomain"
+            },
+            "type" : "array"
+          },
+          "maxProbes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxTables" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "references" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PlanReference"
+            },
+            "type" : "array"
+          },
+          "revision" : {
+            "type" : "string"
+          },
+          "tables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelingPlan" : {
+        "properties" : {
+          "budgetSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "candidates" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PlanCandidate"
+            },
+            "type" : "array"
+          },
+          "completed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "goals" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "probe" : {
+            "type" : "boolean"
+          },
+          "references" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "results" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DraftResult"
+            },
+            "type" : "array"
+          },
+          "revision" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "state" : {
+            "enum" : [ "QUEUED", "RUNNING", "READY", "APPLYING", "COMPLETED", "PARTIAL", "CANCELLED", "TIMED_OUT", "FAILED", "INTERRUPTED", "STALE" ],
+            "type" : "string"
+          },
+          "tables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "MonitorCapabilities" : {
         "properties" : {
           "analyzeByDefault" : {
@@ -7138,6 +7304,23 @@
             "$ref" : "#/components/schemas/Ref"
           },
           "timeRole" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ObjectQuestionInput" : {
+        "properties" : {
+          "datasets" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "session" : {
+            "type" : "string"
+          },
+          "text" : {
             "type" : "string"
           }
         },
@@ -8415,6 +8598,25 @@
         },
         "type" : "object"
       },
+      "PilotSettings" : {
+        "properties" : {
+          "language" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "multiFact" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "temporal" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "Pin" : {
         "properties" : {
           "expectedRev" : {
@@ -8511,6 +8713,88 @@
         },
         "type" : "object"
       },
+      "PlanCandidate" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "evidence" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "goals" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "relations" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          },
+          "terms" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProposedTerm"
+            },
+            "type" : "array"
+          },
+          "timeField" : {
+            "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "PlanDomain" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PlanEdits" : {
         "properties" : {
           "addDimensions" : {
@@ -8544,6 +8828,20 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "PlanReference" : {
+        "properties" : {
+          "domain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -8943,6 +9241,23 @@
           },
           "updatedAt" : {
             "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProposedTerm" : {
+        "properties" : {
+          "alias" : {
+            "type" : "string"
+          },
+          "basis" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
             "type" : "string"
           }
         },
@@ -10783,6 +11098,9 @@
           "asOf" : {
             "type" : "string"
           },
+          "calculation" : {
+            "type" : "string"
+          },
           "datasets" : {
             "items" : {
               "type" : "string"
@@ -10794,6 +11112,9 @@
             "type" : "string"
           },
           "filterKey" : {
+            "type" : "string"
+          },
+          "grain" : {
             "type" : "string"
           },
           "groupKey" : {
@@ -10810,6 +11131,12 @@
           },
           "relation" : {
             "$ref" : "#/components/schemas/Ref"
+          },
+          "relations" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Ref"
+            },
+            "type" : "array"
           },
           "session" : {
             "type" : "string"
@@ -11206,6 +11533,48 @@
         },
         "type" : "object"
       },
+      "StartPlan" : {
+        "properties" : {
+          "budgetSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "goals" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "probe" : {
+            "type" : "boolean"
+          },
+          "references" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "requestId" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "string"
+          },
+          "tables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "Status" : {
         "properties" : {
           "attempts" : {
@@ -11562,6 +11931,9 @@
         "properties" : {
           "alias" : {
             "type" : "string"
+          },
+          "grainEvidence" : {
+            "$ref" : "#/components/schemas/GrainEvidence"
           },
           "sql" : {
             "type" : "string"
@@ -17878,6 +18250,193 @@
         "tags" : [ "metric-controller" ]
       }
     },
+    "/api/v1/modeling/catalog" : {
+      "get" : {
+        "operationId" : "modelingCatalog",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "dataSource",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelingCatalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "modeling-plan-controller" ]
+      }
+    },
+    "/api/v1/modeling/plans" : {
+      "get" : {
+        "operationId" : "recentPlans",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ModelingPlan"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "modeling-plan-controller" ]
+      },
+      "post" : {
+        "operationId" : "analyzeDatabase",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StartPlan"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelingPlan"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "modeling-plan-controller" ]
+      }
+    },
+    "/api/v1/modeling/plans/{id}" : {
+      "get" : {
+        "operationId" : "modelingPlan",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelingPlan"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "modeling-plan-controller" ]
+      }
+    },
+    "/api/v1/modeling/plans/{id}/apply" : {
+      "post" : {
+        "operationId" : "applyModeling",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApplyPlan"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelingPlan"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "modeling-plan-controller" ]
+      }
+    },
+    "/api/v1/modeling/plans/{id}/cancel" : {
+      "post" : {
+        "operationId" : "cancelModeling",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelingPlan"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "modeling-plan-controller" ]
+      }
+    },
+    "/api/v1/modeling/plans/{id}/resume" : {
+      "post" : {
+        "operationId" : "resumeModeling",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelingPlan"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "modeling-plan-controller" ]
+      }
+    },
     "/api/v1/models" : {
       "get" : {
         "operationId" : "list_2",
@@ -19241,6 +19800,78 @@
         },
         "responses" : {
           "200" : {
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "business-controller" ]
+      }
+    },
+    "/api/v1/ontology/explore/interpret" : {
+      "post" : {
+        "operationId" : "interpretBusinessQuestion",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ObjectQuestionInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Prepared"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "business-controller" ]
+      }
+    },
+    "/api/v1/ontology/explore/pilots" : {
+      "get" : {
+        "operationId" : "pilotSettings",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PilotSettings"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "business-controller" ]
+      },
+      "put" : {
+        "operationId" : "configurePilots",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PilotSettings"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PilotSettings"
+                }
+              }
+            },
             "description" : "OK"
           }
         },

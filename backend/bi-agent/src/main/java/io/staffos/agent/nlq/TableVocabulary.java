@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Enums.Cardinality;
@@ -22,7 +23,28 @@ import org.jspecify.annotations.Nullable;
 
 /** 仅使用可查询的已发布口径和授权维值，不从问题中拼出字段或物理表。 */
 final class TableVocabulary {
-    record Column(String field, String name, String dimension, Map<AggFunction, Metric> metrics) {
+    private static final Vocabulary LEXICON = Vocabulary.of("table");
+
+    record Column(
+            String field,
+            String name,
+            String dimension,
+            Map<AggFunction, Metric> metrics,
+            List<String> aliases) {
+        Column {
+            metrics = Map.copyOf(metrics);
+            aliases = List.copyOf(aliases);
+        }
+
+        List<String> labels() {
+            return java.util.stream.Stream.concat(
+                            java.util.stream.Stream.of(name), aliases.stream())
+                    .map(TableVocabulary::normalize)
+                    .filter(t -> !t.isBlank())
+                    .distinct()
+                    .toList();
+        }
+
         boolean measure() {
             return dimension.isEmpty();
         }
@@ -98,7 +120,7 @@ final class TableVocabulary {
                 if (!SemanticSearch.visible(model, dim.domain(), scope)) {
                     continue;
                 }
-                var col = new Column(field.key(), dim.name(), key, metrics);
+                var col = new Column(field.key(), dim.name(), key, metrics, dim.synonyms());
                 dict.columns.add(col);
                 dict.units |= UNIT.matcher(col.name().strip()).matches();
                 for (var entry : dim.values()) {
@@ -110,9 +132,15 @@ final class TableVocabulary {
                     && !metrics.isEmpty()) {
                 var sum = metrics.get(AggFunction.SUM);
                 String name = sum == null ? field.description().split("：", 2)[0] : sum.name();
-                var col = new Column(field.key(), name, "", metrics);
+                var col =
+                        new Column(
+                                field.key(),
+                                name,
+                                "",
+                                metrics,
+                                sum == null ? List.of() : sum.synonyms());
                 dict.columns.add(col);
-                for (String label : labels(name, sum)) {
+                for (String label : labels(col)) {
                     dict.add(col, label, "");
                 }
             }
@@ -168,34 +196,19 @@ final class TableVocabulary {
         }
     }
 
-    private static Set<String> labels(String name, @Nullable Metric metric) {
-        Set<String> labels = new LinkedHashSet<>();
-        labels.add(name);
-        if (metric != null) {
-            labels.addAll(metric.synonyms());
-        }
-        for (String s : List.copyOf(labels)) {
-            var clean =
-                    normalize(s)
-                            .replaceAll("\\((?:[百千万亿]*元|万|亿|%|万股|万平米|平方米|人次|倍|个|万元/平米)\\)$", "")
-                            .replaceAll("%$", "");
-            labels.add(clean);
-            labels.add(clean.replaceFirst("^(?:最新|目前)", ""));
-            if (clean.matches(".*(?:同比|环比)增长率?")) {
-                labels.add(clean.replaceAll("增长率?$", ""));
-            }
-            if (clean.equals("总市值")) {
-                labels.add("市值");
-            }
-            if (clean.equals("股价")) {
-                labels.add("每股价格");
-                labels.add("每股多少钱");
-            }
-            if (clean.equals("周票房")) {
-                labels.add("本周票房");
+    private static final java.util.regex.Pattern DISPLAY_UNIT =
+            java.util.regex.Pattern.compile("\\(([^()]{1,24})\\)$");
+
+    /** 完整列名和显式别名优先，仅移除可由计量语法验证的尾部单位，不改变时间、总量或净额口径。 */
+    private static Set<String> labels(Column column) {
+        var names = new LinkedHashSet<>(column.labels());
+        for (String name : column.labels()) {
+            var suffix = DISPLAY_UNIT.matcher(name);
+            if (suffix.find() && MetricQuantity.parse(suffix.group(1)) != null) {
+                names.add(name.substring(0, suffix.start()));
             }
         }
-        return labels;
+        return names;
     }
 
     /** 归一化时去掉了「的」、只剩一个字的维值，例如品牌「美的」。单字容易误配，只用来发现漏读。 */

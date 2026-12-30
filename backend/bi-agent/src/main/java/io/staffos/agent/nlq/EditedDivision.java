@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Enums;
 import io.staffos.semantic.model.Metric;
@@ -14,9 +15,12 @@ import org.jspecify.annotations.Nullable;
 /** 整体换成显式比值时，与首问共用已发布公式核验，拒绝局部条件和不明确的操作数。 */
 public record EditedDivision(
         List<SemanticQuery.MetricRef> metrics, List<SemanticQuery.Derived> derived) {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern FORMULA =
             Pattern.compile(
-                    "^(?:把|将)?(?:指标|公式|计算方式|计算口径)?(?:改为|改成|改看|换成|换为|改用|换用|改算)(?:计算)?(.{1,40}?)(?:除以|/|／|÷)(.{1,40}?)(?:的比值|的结果)?$");
+                    LEXICON.expand(
+                            "^(?:把|将)?(?:指标|公式|计算方式|计算口径)?(?:{{division.edit}})(?:计算)?(.{1,40}?)(?:除以|/|／|÷)(.{1,40}?)(?:的比值|的结果)?$"));
 
     public static boolean command(String word) {
         return FORMULA.matcher(word).matches();

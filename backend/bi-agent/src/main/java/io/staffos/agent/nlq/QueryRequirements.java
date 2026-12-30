@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dimension;
@@ -16,6 +17,12 @@ import org.jspecify.annotations.Nullable;
 
 /** 将原句中必须保留的约束与实际计划再配对。普通问数、确认选择和完整查询编辑共用。 */
 public final class QueryRequirements {
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
+    private static final Pattern COMPARISON = NumericComparison.expression(false);
+    private static final Pattern AGGREGATE =
+            Pattern.compile(LEXICON.expand("{{sum.action}}|{{scope.aggregate}}"));
+
     private static final String NUM = "(?:[0-9]{1,3}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
     private static final Pattern TAIL =
             Pattern.compile("(上个?月|本月|这个月|" + NUM + "月份?)的?(?:最后|末尾|末)(?:的)?(" + NUM + ")[天日]");
@@ -23,31 +30,37 @@ public final class QueryRequirements {
             Pattern.compile(
                     "(?:前|后|倒数|最[高低多少长短]的?|哪)("
                             + NUM
-                            + ")(?:名|位|家|个|条|种|座|项|处|组|行|台)(?!月|周|星期|工作日|百分点)");
+                            + LEXICON.expand(")(?:{{rank.counter}})(?!月|周|星期|工作日|百分点)"));
     private static final Pattern LIMIT_ONE =
-            Pattern.compile("(?:只(?:给|要|取|保留|看|列出)?第[一1]名|第[一1]名[。?？]?$|哪个|哪家|哪位|哪座|哪一[个家类种处位])");
+            Pattern.compile(
+                    LEXICON.expand(
+                            "(?:只(?:{{rank.verb}})?第[一1]名|第[一1]名[。?？]?$|哪个|哪家|哪位|哪座|哪一[个家类种处位])"));
     private static final Pattern PRESENCE =
             Pattern.compile(
-                    "(不为空|非空|有值|填了|已登记|已填写|未填写?|没填写?|没有填写?|有填写?|没有登记|未登记|为空|缺失|空白|为零|等于零|不为零|不等于零|为0|等于0|不为0|不等于0)(?![0-9.%％])");
+                    LEXICON.expand(
+                            "({{availability.filled}}|未填写?|没填写?|没有填写?|有填写?|没有登记|未登记|为空|缺失|空白|(?:{{availability.operator}})(?:零|0))(?![0-9.%％])"));
     private static final Pattern RANGE_TAIL =
             Pattern.compile(
                     "^([\\p{IsHan}a-zA-Z%]{0,7}?)(?:到|至|~|～)(-?[0-9]{1,12}(?:\\.[0-9]{1,6})?)(?![0-9.])");
     private static final Pattern TYPED_WORD =
             Pattern.compile(
-                    "(?:换算|折算|折成|换成|折合|按.+?计价|价格|币种|人民币|美元|英镑|欧元|日元|港元|澳元|加元|韩元|分摊|平摊|均摊|加权|乘|除以|去重|合并|分别|前者|后者|只算一次|同一|唯一|哪些|哪家|哪种|哪个|每位|每条|每张|每笔|[0-9一二两三四五六七八九十]+(?:个|名|组|条|处|项|家|种|类|份|笔|站|天|日|月|支|所|台|座|辆|件|批|张)|(?:多少|几)(?:元|钱|千克|公斤|升|克|吨|箱|公里|千米|米|小时|分钟|秒|件|美元|欧元|人民币))");
+                    LEXICON.expand(
+                            "(?:换算|折算|折成|换成|折合|按.+?计价|{{conversion.marker}}|[0-9一二两三四五六七八九十]+(?:{{quantity.counter}})|(?:多少|几)(?:{{quantity.unit}}))"));
     private static final Pattern PAIR =
             Pattern.compile("[^，,的]{1,26}的[^，,的]{1,26}(?:或者|以及|或|和|与|、)[^，,的]{1,26}的[^，,的]{1,26}");
     private static final Pattern INTERNAL =
             Pattern.compile(
-                    "占(?:到|了)?(?:该|本|每个?|各个?|同一|所在|本组|组内).{0,24}(?:比重|比例|占比|百分比|总数|总量|总额|多少|几成)");
+                    LEXICON.expand(
+                            "占(?:到|了)?(?:该|本|每个?|各个?|同一|所在|本组|组内).{0,24}(?:{{share.scope}})"));
     private static final Pattern QUALIFIED =
             Pattern.compile(
-                    "只看|仅看|只算|只统计|限定|排除|不含|剔除|去掉|以外|除外|之外|且|并且|或者|同时|然后|之后|之前|.{1,16}[前后].+的|(?:由于|因).{1,24}(?:引起|引发|造成|导致)");
+                    LEXICON.expand(
+                            "{{filter.qualifier}}|.{1,16}[前后].+的|(?:由于|因).{1,24}(?:引起|引发|造成|导致)"));
     private static final Pattern MARKER =
             Pattern.compile(
-                    "(?:只看|只算|只统计|仅看|限定|排除|不含|去掉|剔除|筛选|以外|之外|只保留|非空|没有登记|没有|未填|有填|没填|为空|为零|介于|之间|分别|每个|各自|按|分组|细分|拆分|升序|降序|从[大小高低多少快慢]到|前"
+                    LEXICON.expand("(?:{{condition.prefix}}|从[大小高低多少快慢]到|前")
                             + NUM
-                            + "|最后|第一名|平均|均值|加权|每|占|除以|乘以|扣除|减去|低于|高于|超过|不超过|大于|小于|至少|至多|[<>≤≥])");
+                            + LEXICON.expand("|{{condition.operator}}|[<>≤≥])"));
 
     private QueryRequirements() {}
 
@@ -60,6 +73,23 @@ public final class QueryRequirements {
         String text = message.replaceAll("\\s+", "");
         if (text.length() > 512) {
             return "请将要求拆成更短的步骤，以便逐项核对计算条件。";
+        }
+        if (FilterConflict.impossible(q.filters()) || FilterConflict.impossible(q.having())) {
+            return FilterConflict.HINT;
+        }
+        if (q.having() != null
+                && !q.dimensions().isEmpty()
+                && Vocabulary.of("conditions").pattern("group.anchor").matcher(text).find()
+                && !AGGREGATE.matcher(text).find()) {
+            var clause = COMPARISON.matcher(text);
+            while (clause.find()) {
+                if (text.substring(clause.end()).matches("的[。?？]?")) {
+                    return "请说明条件针对每条记录，还是针对分组后的汇总值。";
+                }
+            }
+        }
+        if (UnitRateRequirement.missing(message, q, model)) {
+            return "请确认每单位的分母字段、计量单位和计算方式，不能用总量代替单位值。";
         }
         if (aggregationConflict(text, q, model)) {
             return "请确认汇总方式与去重依据。单价、均值或快照不能当作可加总量，独立对象需要已核实的标识。";
@@ -96,8 +126,9 @@ public final class QueryRequirements {
             String text, SemanticQuery query, SemanticModel model) {
         boolean distinct = text.matches(".*(?:去重|不重复|(?:同一|相同).{1,12}只(?:计|算|数)(?:一|1)次).*");
         boolean sum =
-                text.matches(".*(?:加总|相加|求和|总和|合计|总计|累加|累计).*")
-                        && !text.matches(".*(?:比重|占|除以|乘以|平均|加权|每.+(?:分摊|平摊)).*");
+                text.matches(LEXICON.expand(".*(?:{{sum.action}}).*"))
+                        && !text.matches(
+                                LEXICON.expand(".*(?:{{ratio.operation}}|每.+(?:分摊|平摊)).*"));
         if (!distinct && !sum) {
             return false;
         }
@@ -143,7 +174,8 @@ public final class QueryRequirements {
 
     private static boolean scoped(String text) {
         return text.matches(
-                ".*(?:在.{1,28}(?:上|内|中|的)|按照?.{1,28}(?:列出|核算|汇总|分组|统计|拆分|的|看)|按.{1,16}(?:姓名|编号|身份|名称)|(?:每|各).{1,16}分别|[，、和与].{1,24}这"
+                LEXICON.expand(
+                                ".*(?:在.{1,28}(?:上|内|中|的)|按照?.{1,28}(?:{{group.action}})|按.{1,16}(?:姓名|编号|身份|名称)|(?:每|各).{1,16}分别|[，、和与].{1,24}这")
                         + SpokenMembers.NUMBER
                         + SpokenMembers.CLASSIFIER
                         + ").*");
@@ -206,28 +238,32 @@ public final class QueryRequirements {
     private static boolean limitLost(String text, SemanticQuery q) {
         boolean ranking = text.matches(".*(?:最[高低多少长短]|排[名单序]|第[一1]名|前" + NUM + "名|倒数|降序|升序).*");
         var inline =
-                Pattern.compile("(从|由)(低|小|少|高|大|多|快|慢|短|长)(?:排)?到(低|小|少|高|大|多|快|慢|短|长)")
+                Pattern.compile(
+                                LEXICON.expand(
+                                        "(从|由)({{rank.direction}})(?:排)?到({{rank.direction}})"))
                         .matcher(text);
         if (inline.find()) {
             var way = inline.group(2) + inline.group(3);
-            if (!way.matches("低高|小大|少多|高低|大小|多少|快慢|慢快|短长|长短")
+            if (!way.matches(LEXICON.alternatives("rank.transition"))
                     || q.orderBy().isEmpty()
-                    || q.orderBy().getFirst().desc() != "高低大小多少慢快长短".contains(way)) {
+                    || q.orderBy().getFirst().desc() != LEXICON.is("rank.descending", way)) {
                 return true;
             }
         }
         if (!ranking) {
             return false;
         }
-        if (text.matches(".*(?:全部列出|显示全部|全部显示|列出全部|不限条数|不截断|(?:取消|不要|去掉)排名限制).*")
+        if (text.matches(LEXICON.expand(".*(?:{{rank.clear}}|(?:取消|不要|去掉)排名限制).*"))
                 && q.limit() != null) {
             return true;
         }
         if (text.matches(
-                ".*(?:别|不要|不必|不用|不|无需)(?:仅仅?|只)(?:显示|保留|返回|给|看|列|取)?(?:第[一1]名|前" + NUM + ").*")) {
+                LEXICON.expand(".*(?:{{rank.negative}})(?:仅仅?|只)(?:{{rank.retain}})?(?:第[一1]名|前")
+                        + NUM
+                        + ").*")) {
             return q.limit() != null;
         }
-        if (text.matches(".*(?:不按|不要|取消|去掉|不取|不看|无需).{0,6}(?:排名|第一名|前" + NUM + ").*")) {
+        if (text.matches(LEXICON.expand(".*(?:{{rank.remove}}).{0,6}(?:排名|第一名|前") + NUM + ").*")) {
             return false;
         }
         if (wrongDirection(text, q)) {
@@ -239,10 +275,10 @@ public final class QueryRequirements {
                     || q.orderBy().isEmpty();
         }
         if (LIMIT_ONE.matcher(text).find()
-                && !text.matches(".*哪一?个(?:季度|月|周|星期|年|天|日|小时).*")
+                && !text.matches(LEXICON.expand(".*哪一?个(?:{{time.unit}}).*"))
                 && !changeRank(text, q)
                 && !text.contains("前")
-                && !text.matches(".*(?:哪几|哪些|哪两|并列|各自|分别|每个).*")) {
+                && !text.matches(LEXICON.expand(".*(?:{{rank.selection}}).*"))) {
             return !Objects.equals(q.limit(), 1) || q.orderBy().isEmpty();
         }
         return false;
@@ -253,8 +289,8 @@ public final class QueryRequirements {
             return false;
         }
         if (changeRank(text, q)) {
-            boolean fall = text.matches(".*(?:下降|下滑|减少|跌幅|降幅|下跌|降低)(?:了)?最[多大].*");
-            boolean rise = text.matches(".*(?:增长|上涨|增加|增幅|涨幅|上升|提高)(?:了)?最[多大].*");
+            boolean fall = text.matches(LEXICON.expand(".*(?:{{change.negative}})(?:了)?最[多大].*"));
+            boolean rise = text.matches(LEXICON.expand(".*(?:{{change.positive}})(?:了)?最[多大].*"));
             return fall != rise && q.orderBy().getFirst().desc() != rise;
         }
         boolean upper = text.matches(".*最[高大多长].*");
@@ -267,11 +303,11 @@ public final class QueryRequirements {
         return time != null
                 && !time.compare().isEmpty()
                 && !query.orderBy().isEmpty()
-                && text.matches(".*(?:下降|下滑|减少|跌幅|降幅|下跌|降低|增长|上涨|增加|增幅|涨幅|上升|提高|变化).*");
+                && text.matches(LEXICON.expand(".*(?:{{change.down}}).*"));
     }
 
     private static boolean groupLost(String text, SemanticQuery q, SemanticModel model) {
-        if (!text.matches(".*(?:每|按|各|分组|拆分|细分).*")) {
+        if (!text.matches(LEXICON.expand(".*(?:{{group.request}}).*"))) {
             return false;
         }
         var wanted = new HashSet<String>();
@@ -283,11 +319,14 @@ public final class QueryRequirements {
                 continue;
             }
             var quoted = Pattern.quote(label);
-            if (text.matches(".*(?:每个?|各个?|按照?)" + quoted + "(?:与|和|、|及|按|分组|细分|拆分|统计|汇总).*")
+            if (text.matches(
+                            ".*(?:每个?|各个?|按照?)"
+                                    + quoted
+                                    + LEXICON.expand("(?:与|和|、|{{group.link}}).*"))
                     || text.matches(
                             ".*(?:按|每|各)[^，,。]{1,18}[和与、及]"
                                     + quoted
-                                    + "(?:列|分|汇|拆|统|细|看|计算|的|[，,]).*")) {
+                                    + LEXICON.expand("(?:{{group.verb}}|[，,]).*"))) {
                 wanted.add(label);
             }
         }
@@ -371,10 +410,10 @@ public final class QueryRequirements {
         return q.derived().stream().anyMatch(d -> d.expr().matches("\\s*share\\s*\\(.*"));
     }
 
-    private static boolean presenceLost(String text, SemanticQuery q, SemanticModel model) {
+    static boolean presenceLost(String text, SemanticQuery q, SemanticModel model) {
         if (q.detailRows()
-                || text.matches(".*(?:填补|补齐|当作|视为|忽略空|跳过空|排除空|不计入空|分母为|没有缺失|显示空).*")
-                || !text.matches(".*(?:有多少|多少|几|数量|记录数|单数|总数|笔数|只看|只计算|限定|条数|筛选|只统计).*")) {
+                || text.matches(LEXICON.expand(".*(?:{{empty.override}}).*"))
+                || !text.matches(LEXICON.expand(".*(?:{{count.question}}).*"))) {
             return false;
         }
         var checks = PRESENCE.matcher(text);
@@ -454,7 +493,7 @@ public final class QueryRequirements {
                     && f.value() instanceof Number x
                     && new BigDecimal(x.toString()).signum() == 0;
         }
-        boolean missing = !word.matches("不为空|非空|有值|填了|已登记|已填写|已记录|有填写?");
+        boolean missing = !word.matches(LEXICON.expand("{{availability.recorded}}|有填写?"));
         return "is_null".equals(f.op()) && Objects.equals(f.value(), missing);
     }
 
@@ -476,7 +515,7 @@ public final class QueryRequirements {
         if (field == null || field.calculated()) {
             return false;
         }
-        if (before.matches(".*(?:换成|换为|改为|改成|只看|只要|变为|换到)$")
+        if (before.matches(LEXICON.expand(".*(?:{{edit.action}})$"))
                 && after.matches("(?:的|的记录)?[。？?]?$")) {
             return true;
         }
@@ -547,8 +586,7 @@ public final class QueryRequirements {
             return null;
         }
         String before = text.substring(0, at);
-        var modifier =
-                Pattern.compile("(?:特|超|新|旧|假|伪|非|仿|副|改良|加大|小型|大型|临时|原版|升级版)$").matcher(before);
+        var modifier = Pattern.compile(LEXICON.expand("(?:{{entity.prefix}})$")).matcher(before);
         return !before.endsWith(dim.name()) && modifier.find() ? modifier.group() + value : null;
     }
 }

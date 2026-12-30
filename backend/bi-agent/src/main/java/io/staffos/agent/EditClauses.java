@@ -1,6 +1,7 @@
 package io.staffos.agent;
 
 import io.staffos.agent.nlq.EditPeriod;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Enums;
 import io.staffos.semantic.model.Metric;
@@ -11,12 +12,26 @@ import org.jspecify.annotations.Nullable;
 
 /** 先校验分句间的承接关系，明确替换目标后再拆为单一操作。 */
 final class EditClauses {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+    private static final Pattern SEPARATOR =
+            Pattern.compile(LEXICON.expand("[，,；;]|并且|同时|并(?=按|{{filter.change}})"));
+
+    static String clean(String text) {
+        return text.strip().replaceFirst("呢?[?？。]?$", "");
+    }
+
+    static String[] split(String text, int limit) {
+        return SEPARATOR.split(text, limit);
+    }
+
     private static final Pattern SUBSTITUTE =
             Pattern.compile(
-                    "^(?:再|改为|改成|换成)?按照?([^，,]{1,24}?)(?:分组|统计|拆分|汇总|计算|算)[，,]?(?:替换|换掉|取代|代替)(?:原来的?)?([^，,]{1,24}?)(?:的?分组|维度)?$");
+                    LEXICON.expand(
+                            "^(?:再|改为|改成|换成)?按照?([^，,]{1,24}?)(?:{{clause.group}})[，,]?(?:替换|换掉|取代|代替)(?:原来的?)?([^，,]{1,24}?)(?:的?分组|维度)?$"));
     private static final Pattern NO_GROUP =
             Pattern.compile(
-                    "^(?:不再|不用|不要|取消|去掉|不)按([^，,]{1,24}?)(?:的?分组|拆分|汇总)?(?:了)?(?:[，,](?:合起来|合并|统一|一起)(?:计算|算|取|求)(平均值?|均值))?$");
+                    LEXICON.expand(
+                            "^(?:{{clause.cancel}})按([^，,]{1,24}?)(?:的?分组|拆分|汇总)?(?:了)?(?:[，,](?:合起来|合并|统一|一起)(?:计算|算|取|求)(平均值?|均值))?$"));
     private static final Pattern SWAP_GROUP =
             Pattern.compile(
                     "^(?:把|将)?([^，,]{1,24}?)(?:的?分组)?(?:换成|换为|替换为|改为|改成)([^，,]{1,24}?)的?分组$");
@@ -24,14 +39,15 @@ final class EditClauses {
             Pattern.compile("^(?:只|仅)(?:留|保留|留下)([^，,]{1,24}?)的?分组$");
     private static final Pattern TOTAL =
             Pattern.compile(
-                    "^(?:不再?|取消|去掉)(?:分组|拆分)[，,]?(?:算|求|给|查|看|统计|显示|列出)(?:一?个|一下)?(?:总计|合计|总数|总和)$");
+                    LEXICON.expand(
+                            "^(?:不再?|取消|去掉)(?:分组|拆分)[，,]?(?:{{clause.action}})(?:一?个|一下)?(?:总计|合计|总数|总和)$"));
     private static final Pattern REPEAT_RANK =
             Pattern.compile(
-                    "^(?:改为|改成|改看|换成|取|只看|只留)(最[高低多少大小])的?("
+                    LEXICON.expand("^(?:{{clause.replace}})(最[高低多少大小])的?(")
                             + EditPeriod.NUMBER
                             + ")(?:条|行|名|项|个)?[，,](最?[高低多少大小])的?(?:在前|排前面|排在前面)$");
     private static final Pattern DATE_METRIC =
-            Pattern.compile("^(?:改为|改看|看|换成|改成|改到|切换到)(.{1,22}?)的(.{2,25})$");
+            Pattern.compile(LEXICON.expand("^(?:{{clause.show}})(.{1,22}?)的(.{2,25})$"));
     private static final Pattern RESET =
             Pattern.compile(
                     "^(?:恢复|恢复到|改看|换成)(.{1,18}?)(?:全部|所有)(.{1,20}?)的?(?:合计数?|总数|总和|总计)[，,](?:不分组|合起来|不再拆分)$");
@@ -48,13 +64,14 @@ final class EditClauses {
                 || TOTAL.matcher(text).matches()
                 || text.matches("^(?:增加|追加).{1,24}分组$")
                 || text.matches(
-                        "^(?:再增加|新增|只按|只统计|只查|再去掉|再剔除|再移除|再删除).{1,24}(?:分组|拆分|分别列出|汇总)?(?:[，,].+)?$");
+                        LEXICON.expand(
+                                "^(?:{{clause.narrow}}).{1,24}(?:分组|拆分|分别列出|汇总)?(?:[，,].+)?$"));
     }
 
     static @Nullable String period(String text) {
         String date =
-                text.replaceFirst("^(?:还是|仍然|现在|那就)?(?:再看|看|统计|换到|查|算|改看|切换到)", "")
-                        .replaceFirst("(?:的|是多少|怎么样|怎样|呢|的数据)$", "");
+                text.replaceFirst(LEXICON.expand("^(?:还是|仍然|现在|那就)?(?:{{clause.switch}})"), "")
+                        .replaceFirst(LEXICON.expand("(?:{{clause.ending}})$"), "");
         return !text.equals(date) && EditPeriod.command(date) ? date : null;
     }
 

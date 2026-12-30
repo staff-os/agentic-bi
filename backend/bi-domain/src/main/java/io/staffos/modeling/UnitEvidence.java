@@ -1,5 +1,6 @@
 package io.staffos.modeling;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.CountUnit;
 import java.math.BigDecimal;
 import java.util.Locale;
@@ -81,12 +82,16 @@ record UnitEvidence(String dimension, String unit, String base, String factor) {
         if (declared == null) {
             return false;
         }
+        var terms = Vocabulary.of("measures");
         String expected = "";
-        if (title.matches(".*(?:重量|净重|毛重)$")) {
+        if (terms.is("dimension.mass", IdentifierWords.of(title).last())
+                || terms.terms("dimension.mass").stream().anyMatch(title::endsWith)) {
             expected = "质量";
-        } else if (title.matches(".*(?:长度|里程|距离)$")) {
+        } else if (terms.is("dimension.distance", IdentifierWords.of(title).last())
+                || terms.terms("dimension.distance").stream().anyMatch(title::endsWith)) {
             expected = "长度";
-        } else if (title.matches(".*(?:体积|容积)$")) {
+        } else if (terms.is("dimension.volume", IdentifierWords.of(title).last())
+                || terms.terms("dimension.volume").stream().anyMatch(title::endsWith)) {
             expected = "体积";
         }
         return !expected.isEmpty() && !expected.equals(declared.dimension());

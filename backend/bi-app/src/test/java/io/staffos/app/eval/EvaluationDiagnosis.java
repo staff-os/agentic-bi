@@ -88,18 +88,35 @@ final class EvaluationDiagnosis {
             Scorer.Verdict verdict,
             SemanticModel model) {
         if (verdict.outcome() == Scorer.Outcome.CORRECT) {
-            return new QuestionDiagnosis(
-                    question.id(),
-                    question.group(),
-                    verdict.outcome(),
+            var independent = new ArrayList<String>();
+            var scores =
                     new LayerScores(
                             WEIGHT_PROTOCOL_AND_COMPILE,
                             WEIGHT_DATASET_SELECTION,
                             WEIGHT_METRIC_AND_FIELD,
                             WEIGHT_BUSINESS_RULE,
-                            WEIGHT_DATA_RESULT),
+                            WEIGHT_DATA_RESULT);
+            if (question.answer() != null
+                    && "answer".equals(eventType)
+                    && payload.path("result").path("lineage").path("datasets").isArray()) {
+                // 原判正确也要独立核对实际绑定，差异单列而不改写冻结期望。
+                scores =
+                        scoreAnswer(
+                                WEIGHT_PROTOCOL_AND_COMPILE,
+                                question.answer(),
+                                eventType,
+                                payload,
+                                "",
+                                model,
+                                independent);
+            }
+            return new QuestionDiagnosis(
+                    question.id(),
+                    question.group(),
+                    verdict.outcome(),
+                    scores,
                     FailureCause.NONE,
-                    List.of(),
+                    List.copyOf(independent),
                     "");
         }
 
@@ -142,7 +159,14 @@ final class EvaluationDiagnosis {
         int l4 = WEIGHT_BUSINESS_RULE;
         int l5 = WEIGHT_DATA_RESULT;
         Set<String> expectedDatasets = datasetsOf(model, new LinkedHashSet<>(expected.m()));
-        Set<String> actualDatasets = datasetsOf(model, extractMetrics(payload.path("query")));
+        var bound = payload.path("result").path("lineage").path("datasets");
+        Set<String> actualDatasets = new LinkedHashSet<>();
+        if (bound.isArray()) {
+            bound.forEach(ds -> actualDatasets.add(ds.asString("")));
+        } else {
+            // 旧的合成事件没有血缘，仅用于兼容历史诊断。
+            actualDatasets.addAll(datasetsOf(model, extractMetrics(payload.path("query"))));
+        }
         if (!expectedDatasets.isEmpty() && !expectedDatasets.equals(actualDatasets)) {
             l2 = 0;
             failed.add("L2:dataset_mismatch");
@@ -296,7 +320,9 @@ final class EvaluationDiagnosis {
 
         List<QuestionDiagnosis> failures =
                 all.stream()
-                        .filter(d -> d.outcome() != Scorer.Outcome.CORRECT)
+                        .filter(d ->
+                                d.outcome() != Scorer.Outcome.CORRECT
+                                        || !d.failedChecks().isEmpty())
                         .sorted((a, b) -> Integer.compare(a.scores().total(), b.scores().total()))
                         .toList();
 
@@ -366,7 +392,7 @@ final class EvaluationDiagnosis {
                     .append(" |\n");
         }
 
-        md.append("\n## 失败题明细（按得分升序）\n\n");
+        md.append("\n## 失败与待复核差异（按得分升序，原判不变）\n\n");
         if (snapshot.failures().isEmpty()) {
             md.append("全部通过。\n");
         } else {

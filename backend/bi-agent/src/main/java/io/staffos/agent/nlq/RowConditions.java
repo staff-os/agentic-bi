@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.agent.nlq.Extra.RowLimit;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.SemanticModel;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -19,9 +20,11 @@ import org.jspecify.annotations.Nullable;
  * @param named 条件后面写明了是哪种记录
  */
 record RowConditions(RecordTable table, String text, List<RowLimit> limits, boolean named) {
-    private static final String AMOUNT = "([0-9零一二两三四五六七八九十百千万亿][0-9.,零一二两三四五六七八九十百千万亿]*+)";
+    private static final Vocabulary LEXICON = Vocabulary.of("requirements");
+
+    private static final String AMOUNT = "(" + Amounts.NUMBER + ")";
     private static final String UNIT = "([\\p{IsHan}A-Za-z]{1,3}?)??";
-    private static final String NEXT = "(?=\\s*(?:的|且|并|而且|同时|以及|和|或|、|，|,|以上|以下|及以|$))";
+    private static final String NEXT = LEXICON.expand("(?=\\s*(?:{{row.join}}|、|，|,|以上|以下|及以|$))");
     private static final Pattern CLOSED =
             Pattern.compile("^\\s*(?:(?:且|并且|而且|同时|以及|、|，|,)[^，,。？?]{1,20}?)?的.*", Pattern.DOTALL);
 

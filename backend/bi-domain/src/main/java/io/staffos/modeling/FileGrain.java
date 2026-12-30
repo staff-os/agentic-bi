@@ -1,7 +1,6 @@
 package io.staffos.modeling;
 
 import io.staffos.common.Hashing;
-import io.staffos.common.Scope;
 import io.staffos.datasource.DataSourceRecord;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
@@ -95,14 +94,14 @@ final class FileGrain {
     }
 
     static List<String> check(
-            Scope scope,
+            int clearance,
             DatasetSpec draft,
             DataSourceService sources,
             DataSourceRecord source,
             TableMeta table,
-            String kind,
+            TableKind kind,
             List<String> warnings) {
-        if (!"明细事实表".equals(kind) && !"待确认".equals(kind)
+        if (!kind.canCountRows()
                 || FieldNames.master(draft.name())
                 || FieldNames.summary(draft.name())) {
             warnings.add("待核实：请确认主表是否为明细，暂不建议记录数或逐行平均。");
@@ -120,7 +119,8 @@ final class FileGrain {
             return List.of();
         }
         var column = candidates.getFirst();
-        if (!available(draft, scope, column) || !unique(sources, source, table, column.name())) {
+        if (!available(draft, clearance, column)
+                || !unique(sources, source, table, column.name())) {
             warnings.add("已阻止按编号计数：当前批次未证明编号非空且唯一，请核对重复、缺失或检查权限。");
             return List.of();
         }
@@ -152,7 +152,7 @@ final class FileGrain {
         return candidates;
     }
 
-    private static boolean available(DatasetSpec draft, Scope scope, TableMeta.Column column) {
+    private static boolean available(DatasetSpec draft, int clearance, TableMeta.Column column) {
         var allowed =
                 draft.fields().stream()
                         .filter(f ->
@@ -162,7 +162,7 @@ final class FileGrain {
                                         && !f.hidden()
                                         && !f.suspectedSensitive()
                                         && f.sensitivity() == 0
-                                        && f.sensitivity() <= scope.clearance()
+                                        && f.sensitivity() <= clearance
                                         && f.name().equals(column.remarks())
                                         && f.dataType().equalsIgnoreCase(column.dataType())
                                         && (f.role() == SemanticType.DIMENSION
@@ -224,6 +224,23 @@ final class FileGrain {
             return original;
         }
         return "v2:" + Hashing.sha256(original + "\n" + f.name() + "\n" + f.description());
+    }
+
+    static void validate(
+            DataSourceRecord source,
+            DatasetSpec draft,
+            @org.jspecify.annotations.Nullable DatasetSpec published,
+            List<Issue> issues) {
+        for (var metric : draft.metrics()) {
+            var evidence = metric.fileEvidence();
+            if (evidence != null
+                    && (evidence.startsWith("v2:")
+                            || published == null
+                            || published.metric(metric.key()).filter(metric::equals).isEmpty())
+                    && !FileGrain.current(source, draft, metric)) {
+                issues.add(Issue.error("metric:" + metric.key(), "文件批次、字段或来源字典已变化，请重新分析并核实口径。"));
+            }
+        }
     }
 
     static boolean current(DataSourceRecord source, DatasetSpec draft, MetricSpec metric) {

@@ -1,5 +1,7 @@
 # 本体增强：按需召回、五层评测归因、SQL 规则抽取与值域画像
 
+**后续变更**　V68 后旧画像需重新采集。共享维度没有唯一可用来源、行权限受限或绑定变化时不提示兜底编码。通过 `BI_LLM_EXAMPLE_TENANTS` 明确允许的租户才能在模型提示中使用通过复核的示例，默认不外发。配置和校验边界见 [P0 实施与复验](nlq-p0-delivery.md)。
+
 本文记录面向企业级大目录与复杂存量 SQL 场景的六项本体增强能力（P0、P1 与 P2），所有实现均遵循「模型只产 `semq/v1`、确定性编译与权限下推、敏感列零取样、租户强隔离、规则仅入草稿」红线。
 
 ## 整体闭环架构
@@ -34,7 +36,7 @@ flowchart LR
 - **代码位置**：[SemanticQueryContextPacker.java](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/SemanticQueryContextPacker.java)、[ContextRecallBridge.java](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/ContextRecallBridge.java)、[LlmQuestionParser.java](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/LlmQuestionParser.java)
 - **机制**：
   - 在当前 `Scope` 可见权限内，确定性聚合五路证据：词法命中、`Discovery` 推荐、候选指标对齐的数据集维度、同租户 `VerifiedQuery`（经 `SemanticModel.verifiedQueries(tenant)` 严格隔离）以及口径场景/单位/业务过滤条件摘要。
-  - 可见指标数 `<= 20` 时保留全量目录并补齐口径证据；超过 20 个时按确定性排序裁剪至 Top-15 指标、Top-24 维度与 Top-3 已验证示例，避免大目录注意力稀释。
+  - 可查询指标不超过 20 个时保留目录并补齐口径证据。超过后，推荐和补齐的目标为 15 个指标、24 个维度，先加入的词法命中可能超过目标。已验证示例最多 3 个，未授权、含敏感维度或无法按当前范围编译的样例省略。
   - 密级 `>= 2` 的敏感维度绝不输出 `sampleValues` 或兜底值说明；所有召回内容均作为「候选证据」供模型参考，仍须通过 `QueryService.compile`、`preserves()` 与 `rules.stated()` 护栏校验。
 
 ## 2. 五层递进评测诊断与四因自动归因（`EvaluationDiagnosis`）

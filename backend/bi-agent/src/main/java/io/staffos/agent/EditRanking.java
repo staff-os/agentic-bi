@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import io.staffos.agent.nlq.EditPeriod;
 import io.staffos.agent.nlq.SpokenOrder;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -9,14 +10,18 @@ import org.jspecify.annotations.Nullable;
 
 /** 区分名次、取前若干个与解除截断。任意单个名次不能偷换为前若干名。 */
 final class EditRanking {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
     private static final String ASK =
-            "(?:(?:请|再|先|那|就|给我)?(?:只|仅)?(?:想|需要)?(?:保留|留下|显示|留|选取|取|看|列出|列|给我|给|要|截到|截取|选|返回|展示|显示出)?(?:其中的?)?(?:排名)?)";
+            LEXICON.expand(
+                    "(?:(?:{{rank.prefix}})?(?:只|仅)?(?:想|需要)?(?:{{rank.retain}})?(?:其中的?)?(?:排名)?)");
     private static final String END = "(?:结果|记录|数据)?(?:就行了?|即可|就好|就可以了?|够了|都要|都给我|全部显示|都列出来)?";
     private static final Pattern FIRST =
             Pattern.compile(
                     "^"
                             + ASK
-                            + "(?:排在?第[一1](?:名|位|项|个|行|条)?的?|第[一1](?:名|位|项|个|行|条|家|种|组)|首位|榜首|最?前面?的?(?:那)?[一1](?:个|条|行|项|名|位|种|家|组))"
+                            + LEXICON.expand(
+                                    "(?:排在?第[一1](?:{{rank.position}})?的?|第[一1](?:{{rank.counter}})|首位|榜首|最?前面?的?(?:那)?[一1](?:{{rank.counter}}))")
                             + END
                             + "$");
     private static final Pattern COUNT =
@@ -25,30 +30,37 @@ final class EditRanking {
                             + ASK
                             + "(?:前面|前边|最前|头|前|(?i:top))的?\\s*("
                             + EditPeriod.NUMBER
-                            + ")(?:名|项|个|行|条|种|家|组|位)?"
+                            + LEXICON.expand(")(?:{{rank.counter}})?")
                             + END
                             + "$");
     private static final Pattern RANK =
             Pattern.compile(
                     "^"
                             + ASK
-                            + "(?:第[0-9一二两三四五六七八九十几]+[名位行条]|前[0-9一二两三四五六七八九十几]+(?:名|位|项|行|个|条|组|家)|(?i:top)\\s*\\d+|头[0-9一二两三四五六七八九十几]+).*");
+                            + LEXICON.expand(
+                                    "(?:第[0-9一二两三四五六七八九十几]+[名位行条]|前[0-9一二两三四五六七八九十几]+(?:{{rank.singleCounter}})|(?i:top)\\s*\\d+|头[0-9一二两三四五六七八九十几]+).*"));
     private static final Pattern UNLIMITED =
             Pattern.compile(
-                    "^(?:把|将)?(?:取消|删除|去掉|解除|不再|不要)?(?:前(几|"
+                    LEXICON.expand("^(?:把|将)?(?:{{rank.cancel}})?(?:前(几|")
                             + EditPeriod.NUMBER
                             + ")名|名次|排名|行数|数量|条数)(?:的)?限制(?:去掉|取消|解除|移除)?(?:[，,；;](.+))?$");
 
     private EditRanking() {}
+
+    private static final Pattern WITHOUT = Pattern.compile("^不限前(" + EditPeriod.NUMBER + ")名?$");
 
     private static final Pattern FRONT =
             Pattern.compile(
                     "^(?:改为|改成|请|那就|排成)?(?:把|让)?(?:数值|金额|数量)?(?:较|更)?([高低多少大小])的?(?:排|放|列)?(?:在|到)?(?:最)?前(?:面|边|头)?(?:排|展示|显示)?$");
     private static final Pattern DIRECTION =
             Pattern.compile(
-                    "^(?:改为|改成|请|按|换成|再)?(?:按)?(?:从|由)?([高低多少大小])(?:的)?(?:往|到|至|排到)([高低多少大小])(?:的)?(?:排|排一下|排列|列出|展示|排序|显示|给我|看)?$");
+                    LEXICON.expand(
+                            "^(?:{{rank.adjust}})?(?:按)?(?:从|由)?([高低多少大小])(?:的)?(?:往|到|至|排到)([高低多少大小])(?:的)?(?:{{rank.sort}})?$"));
 
     static @Nullable String direction(String text) {
+        if (text.matches(LEXICON.expand("^(?:{{rank.limitChange}})(?:按)?[升降]序(?:排列|排序)?$"))) {
+            return text.contains("升序") ? "升序" : "降序";
+        }
         var front = FRONT.matcher(text);
         if (front.matches()) {
             return "低少小".contains(front.group(1)) ? "升序" : "降序";
@@ -67,7 +79,8 @@ final class EditRanking {
     /** 仅保留一个结果本身没有给出排序依据，必须有上轮已确认的顺序。 */
     static boolean oneOfCurrent(String text) {
         return text.matches(
-                "^(?:那|再|现在|请)?(?:只|仅|就)(?:给我|取|要|保留|留|看|选|留下|显示|展示|返回)(?:其中的?|最前面的?|排在前面的?)?[一1](?:项|个|行|条|组|家|种|位|名)(?:结果|记录|数据)?(?:就行了?|即可|就好)?$");
+                LEXICON.expand(
+                        "^(?:那|再|现在|请)?(?:只|仅|就)(?:{{rank.request}})(?:其中的?|最前面的?|排在前面的?)?[一1](?:{{rank.counter}})(?:结果|记录|数据)?(?:就行了?|即可|就好)?$"));
     }
 
     static boolean position(String term) {
@@ -99,12 +112,21 @@ final class EditRanking {
     }
 
     static boolean remove(String text) {
-        return EditIntent.first(text).matches(".*(?:取消|删除|去掉|解除|不再|不要|移除).*")
-                && UNLIMITED.matcher(text).matches();
+        return WITHOUT.matcher(text).matches()
+                || EditIntent.first(text).matches(LEXICON.expand(".*(?:{{rank.clear}}).*"))
+                        && UNLIMITED.matcher(text).matches();
     }
 
     static @Nullable List<SemanticQuery.OrderBy> fullOrder(
             String text, List<SemanticQuery.OrderBy> current, @Nullable Integer limit) {
+        var without = WITHOUT.matcher(text);
+        if (without.matches()) {
+            return limit != null
+                            && current.size() == 1
+                            && limit == EditPeriod.number(without.group(1))
+                    ? current
+                    : null;
+        }
         var request = UNLIMITED.matcher(text);
         if (!request.matches() || current.size() != 1 || limit == null) {
             return null;
@@ -131,7 +153,7 @@ final class EditRanking {
     }
 
     static boolean durationOrder(String word) {
-        return word.matches(".*(?:从|由)?(?:长[到往]短|短[到往]长)(?:排|排序|排列|排一下|列出|看)?$");
+        return word.matches(LEXICON.expand(".*(?:从|由)?(?:长[到往]短|短[到往]长)(?:{{rank.display}})?$"));
     }
 
     static @Nullable String duration(
@@ -157,7 +179,7 @@ final class EditRanking {
             if (!name.matches(".*(?:分钟|秒|小时|天|日)(?:数|[）)])?$")) {
                 return null;
             }
-        } else if (!unit.matches("天|日|小时|分钟|秒|毫秒|ms|min|h|s")) {
+        } else if (!unit.matches(LEXICON.alternatives("rank.duration"))) {
             return null;
         }
         var normalized =

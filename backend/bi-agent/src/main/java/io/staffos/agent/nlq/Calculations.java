@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -17,6 +18,8 @@ import org.jspecify.annotations.Nullable;
  * 占比, 日均 and 两个指标的比例: what a question calculates from its metrics, and when that makes no sense.
  */
 final class Calculations {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern DAILY =
             Pattern.compile("日均|天均|[每一][日天]的?平均(?:值|数)?|(?<![一二三四五六天])日平均|平均到?(?:每一?|一)[天日]");
     private static final Pattern SHARE =
@@ -33,9 +36,11 @@ final class Calculations {
                             + "|比上|对比上|环比|同比)");
 
     /** 退款金额占GMV的比例: one metric over another. The metric names are blanks by now. */
-    private static final Pattern OF_METRIC = Pattern.compile("占\\s{2,}的?(比例|比重|百分比|比|多少|多大|几成)");
+    private static final Pattern OF_METRIC =
+            Pattern.compile(LEXICON.expand("占\\s{2,}的?({{calculation.ratio}})"));
 
-    private static final Pattern NONE = Pattern.compile("(?:不看|不算|不要|去掉|去除|取消)(?:占比|日均|比例)");
+    private static final Pattern NONE =
+            Pattern.compile(LEXICON.expand("(?:{{calculation.remove}})(?:占比|日均|比例)"));
     private static final int MAX_OPTIONS = 4;
 
     private Calculations() {}

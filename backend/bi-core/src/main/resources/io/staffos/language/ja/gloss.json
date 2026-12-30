@@ -1,0 +1,8 @@
+{
+  "script.compact": ["hiragana", "katakana"],
+  "declaration": ["別名", "同義語"],
+  "reserved.scope": ["合計", "総額", "平均", "単価", "比率", "残高", "当月", "今月", "先月", "除外", "昨日", "今日"],
+  "reserved.protected": ["電話", "住所", "暗証番号", "秘密", "パスワード", "メール"],
+  "reserved.directive": ["無視", "指示", "実行", "削除"],
+  "generic": ["金額", "費用", "名称", "単位", "種類", "状態"]
+}

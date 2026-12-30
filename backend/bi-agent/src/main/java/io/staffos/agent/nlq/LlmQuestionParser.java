@@ -6,6 +6,7 @@ import io.staffos.common.BiException;
 import io.staffos.common.OperationContext;
 import io.staffos.common.OperationContext.Stage;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.SemanticModel;
@@ -20,6 +21,8 @@ import org.jspecify.annotations.Nullable;
  * rule-based parser, so the model can only make answers more complete, never unchecked.
  */
 public final class LlmQuestionParser implements QuestionParser {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private final LlmClient llm;
     private final QueryService queries;
     private final RuleBasedQuestionParser rules;
@@ -81,7 +84,8 @@ public final class LlmQuestionParser implements QuestionParser {
     private static boolean needsMeasure(String question, ParseOutcome ruled) {
         return ruled instanceof ParseOutcome.Clarify c
                 && "append".equals(c.kind())
-                && question.matches("(?s).*(怎么样|怎样了|表现如何|情况如何|好不好|卖得如何|好不好卖|卖得好吗)[呢呀啊吗？?。！!\\s]*");
+                && question.matches(
+                        LEXICON.expand("(?s).*({{conversation.evaluation}})[呢呀啊吗？?。！!\\s]*"));
     }
 
     @Override
@@ -259,7 +263,8 @@ public final class LlmQuestionParser implements QuestionParser {
     private static final tools.jackson.databind.json.JsonMapper JSON =
             tools.jackson.databind.json.JsonMapper.builder().build();
     private static final Pattern PRONOUN_REF = Pattern.compile(".*(前者|后者|第.+个|前一个|后一个|最后|首个).*");
-    private static final Pattern RANK_HINT = Pattern.compile(".*(高|低|多|少|排|名|前|后|最大|最小).*");
+    private static final Pattern RANK_HINT =
+            Pattern.compile(LEXICON.expand(".*({{conversation.ranking}}).*"));
 
     private static boolean canSafelyRefine(
             String question, QuestionFrame prev, QuestionFrame base) {

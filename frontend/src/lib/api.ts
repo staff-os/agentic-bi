@@ -16,6 +16,7 @@ import type { ChoiceView } from './datasetChoice'
 import type { HolidayView } from './holidays'
 import { learningApi } from './learning'
 import { ontologyApi } from './ontology'
+import { modelingApi } from './modelingPlans'
 import type {
   EmbeddingView,
   EmbeddingDraft,
@@ -312,6 +313,7 @@ export const api = {
   hints: hintApi(call),
   learning: learningApi(call),
   ontology: ontologyApi(call),
+  modeling: modelingApi(call),
   impact: {
     catalog: () => call<import('./impact').LineageEntry[]>('/api/v1/semantic/lineage/catalog'),
     trace: (target: import('./impact').LineageTarget) =>

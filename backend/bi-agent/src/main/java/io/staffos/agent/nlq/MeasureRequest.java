@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
@@ -21,6 +22,10 @@ import org.jspecify.annotations.Nullable;
 /** 只使用当前数据集有依据的原子量，区分先聚合再相除和单行字段比较。 */
 record MeasureRequest(
         Dataset ds, SemanticModel model, Scope scope, QueryService queries, List<Metric> metrics) {
+    private static final Set<String> CHARGE =
+            Set.copyOf(Vocabulary.of("units", "und").terms("currency.charge"));
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final Pattern EACH =
             Pattern.compile(
                     "^(?:计算|算一算|统计|请问)?每([1-9][0-9]{0,4}|[一二两三四五六七八九]?[十百千万]|[一二两三四五六七八九])(.{1,5}?)(.{2,24}?)(?:中|里|之中)[，,]?(?:平均|约)?(.{2,24}?)(?:了)?(?:几|多少)(.{1,5})$");
@@ -33,7 +38,7 @@ record MeasureRequest(
     private static final Pattern RELATIVE = Pattern.compile("^(.{2,24}?)比(.{2,24}?)(少|多|低|高)$");
     private static final Pattern DIRECT =
             Pattern.compile(
-                    "^(.{2,24}?)(?:正好|恰好)?(少于|低于|小于|高于|大于|多于|超过|不低于|不超过|不高于|等于|不等于)(.{2,24})$");
+                    LEXICON.expand("^(.{2,24}?)(?:正好|恰好)?({{measure.comparator}})(.{2,24})$"));
 
     ParseOutcome.@Nullable Understood read(String text, Dates dates, @Nullable Metric count) {
         var body = text.replaceFirst("^" + Pattern.quote(ds.name()) + "的?", "");
@@ -67,8 +72,7 @@ record MeasureRequest(
             String unit = split.group(4);
             if (cost == null
                     || !(unit.equals("钱")
-                            ? Set.of("元", "人民币", "CNY", "美元", "USD", "欧元", "EUR")
-                                    .contains(cost.unit())
+                            ? CHARGE.contains(cost.unit())
                             : cost.unit().equals(unit)
                                     || Set.of("元", "人民币").contains(unit)
                                             && "CNY".equals(cost.unit()))) {
@@ -115,8 +119,7 @@ record MeasureRequest(
             return null;
         }
         var amount = sum(match.group(2), null);
-        if (amount == null
-                || !Set.of("元", "人民币", "CNY", "美元", "USD", "欧元", "EUR").contains(amount.unit())) {
+        if (amount == null || !CHARGE.contains(amount.unit())) {
             return null;
         }
         return ratio(amount, count, dates);
@@ -227,7 +230,13 @@ record MeasureRequest(
                 amount.length() >= 2
                         ? Pattern.quote(amount) + "(?:了)?(?:几|多少)" + Pattern.quote(above.unit())
                         : a;
-        return wording.matches(per + "(?:的|要付多少|平均|平均能|平均有|平均每)?(?:" + a + "|" + spoken + ")")
+        return wording.matches(
+                        per
+                                + LEXICON.expand("(?:{{measure.average}})?(?:")
+                                + a
+                                + "|"
+                                + spoken
+                                + ")")
                 || amount.length() >= 2
                         && !amount.equals(above.name())
                         && metrics.stream()

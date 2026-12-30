@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.agent.nlq.TableVocabulary.Column;
+import io.staffos.language.Vocabulary;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -11,18 +12,17 @@ import java.util.regex.Pattern;
 
 /** 只在本地对可见维值找证据，发给模型的只有原话中的片段和列号。 */
 final class EntityCandidates {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private EntityCandidates() {}
 
     record Match(int start, int end, Column column, String value, String evidence, boolean exact) {}
 
     private static final Pattern COMPANY =
-            Pattern.compile("(?:股份有限公司|有限责任公司|集团有限公司|有限公司|控股集团|公司|股份|控股|集团|[(][^()]{1,8}[)])$");
-    private static final Pattern CODE = Pattern.compile("[0-9A-Za-z]{2,10}[.](?:sz|sh|hk|us|o|n)");
-    private static final Set<String> GENERIC =
-            Set.of(
-                    "公司", "集团", "中国", "股票", "银行", "证券", "企业", "行业", "城市", "商品", "数量", "合计", "总计",
-                    "平均", "最大", "最小", "名称", "市场", "全国", "同比", "环比", "增长", "投资", "客户", "产品", "业务",
-                    "其他", "其它", "全部", "本周", "上周", "时间", "日期");
+            Pattern.compile(LEXICON.expand("(?:{{entity.company}}|[(][^()]{1,8}[)])$"));
+    private static final Pattern CODE =
+            Pattern.compile(LEXICON.expand("[0-9A-Za-z]{2,10}[.](?:{{entity.exchange}})"));
+    private static final Set<String> GENERIC = Set.copyOf(LEXICON.terms("entity.generic"));
 
     static List<Match> find(String text, TableVocabulary vocabulary) {
         List<Match> candidates = new ArrayList<>();
@@ -55,7 +55,7 @@ final class EntityCandidates {
             add(text, word, token.substring(0, token.length() - 2), false, candidates);
         }
         if (token.length() >= 6
-                && word.column().name().matches(".*(剧名|电影|影片|名称|片名|作品).*")
+                && word.column().name().matches(LEXICON.expand(".*({{entity.title}}).*"))
                 && !text.contains(token)) {
             for (int size = Math.min(token.length() - 1, 10); size >= 4; size--) {
                 String prefix = token.substring(0, size);

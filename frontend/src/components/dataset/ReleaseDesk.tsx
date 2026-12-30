@@ -1,4 +1,5 @@
 import { Button } from '@heroui/react'
+import { QueryPilotSettings } from './QueryPilotSettings'
 import { useState, useEffect } from 'react'
 import { api } from '../../lib/api'
 import { formatTime } from '../../lib/datasource'
@@ -124,6 +125,7 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
   )
   return (
     <div className="mt-4 flex min-w-0 flex-col gap-4">
+      {admin && <QueryPilotSettings />}
       {mode && (
         <div className="bi-inline-row">
           <span>自然语言定义解释</span>

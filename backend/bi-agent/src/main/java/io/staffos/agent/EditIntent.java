@@ -3,12 +3,15 @@ package io.staffos.agent;
 import io.staffos.agent.nlq.EditPeriod;
 import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import java.util.regex.Pattern;
 
 /** 先识别需要基线的指令，再决定能否执行。未支持的动作不能被闲聊吞掉。 */
 final class EditIntent {
+    private static final Vocabulary LEXICON = Vocabulary.of("edit");
+
     private static final Pattern NEW_TASK =
             Pattern.compile(
                     "^(?:现在|接下来|请)?(?:下(?:一)?个问题|换个问题|另(?:一)?个问题|重新提?问|新问题|重新开始)[：:，,]\\s*(.+)$");
@@ -23,20 +26,25 @@ final class EditIntent {
                     "换算|折算|单位(?:改|换|变|调整|统一)|(?:改用|换用|按|以).{1,16}单位|去重|关联(?:到|上|表|查询|数据)?|联表|连接到");
     private static final Pattern COMMAND =
             Pattern.compile(
-                    "^(?:(?:请|帮我|麻烦|再|现在|这次|先|就|接着|然后|继续|仅|只|希望|我想|请帮我|使用|沿用|改用|改成|改为|换成|按|以|用|把|将|基于|增加|加上|做|要).*)?(?:换算|折算|去重|关联|联表|连接到|单位(?:改|换|变|调整|统一)).*$");
+                    LEXICON.expand(
+                            "^(?:(?:{{command.prefix}}).*)?(?:{{command.compute}}|单位(?:改|换|变|调整|统一)).*$"));
     private static final Pattern DISPLAY =
             Pattern.compile(
-                    "^(?:只取|只选|只显示|只列|只返回|只保留|取前|取排名|保留前|保留排名|选前|留下前|截取|截到|排名|排序|逆序|倒序|反过来|换个排序|分组改|变成按|仅取|仅保留|前[0-9一二三四五六七八九十]|改按|重新按|再分|先按|加一层|增加分组|增加一个分组|不再分组|取消分组|换上|换本|换昨|换今|取最高|取最低|前面[0-9一二两三四五六七八九十]).*");
+                    LEXICON.expand(
+                            "^(?:{{rank.operation}}|前[0-9一二三四五六七八九十]|{{group.command}}|前面[0-9一二两三四五六七八九十]).*"));
     private static final Pattern GROUP =
             Pattern.compile(
-                    "^(?:改为|改成|换成|换为|再|另|重新|只|请|继续)?按照?.{1,32}(?:分组|拆分|汇总|分开|分列|分开列|分开看|分别列|分开列出|列出|细分|排序|升序|降序|来排|排行|倒序|拆开)(?:一下|看看|展示|出来|统计)?$");
+                    LEXICON.expand(
+                            "^(?:{{group.replace}})?按照?.{1,32}(?:{{group.action}})(?:一下|看看|展示|出来|统计)?$"));
     private static final Pattern VIEW =
-            Pattern.compile("^(?:换成看|换个指标看|再看|改看|看看|看|只看|只取|换成|改为)(?:一下)?(.{1,40})$");
+            Pattern.compile(LEXICON.expand("^(?:{{measure.switch}})(?:一下)?(.{1,40})$"));
     private static final Pattern FILTER =
-            Pattern.compile("^(?:只看|只取|只保留|只留|仅看|筛选|限定|只选)(?:[\\p{IsHan}a-zA-Z0-9]{1,36})$");
+            Pattern.compile(
+                    LEXICON.expand("^(?:{{filter.command}})(?:[\\p{IsHan}a-zA-Z0-9]{1,36})$"));
     private static final Pattern OVERWRITE =
             Pattern.compile(
-                    "^(?:把|将)?(?:刚才的?|之前的?|上次的?|原有的?|原来?的?)?(?:筛选|筛选条件|过滤条件|限定范围)(?:直接)?(?:换成|改成|改为|替换为|换为|重新设为)(.+)$");
+                    LEXICON.expand(
+                            "^(?:把|将)?(?:刚才的?|之前的?|上次的?|原有的?|原来?的?)?(?:筛选|筛选条件|过滤条件|限定范围)(?:直接)?(?:{{command.replace}})(.+)$"));
 
     private EditIntent() {}
 
@@ -46,8 +54,9 @@ final class EditIntent {
 
     static boolean explanation(String text) {
         return text.matches(
-                        ".*(?:怎么(?:用|做|换算|计算|统计|理解|分组|关联|去重)|如何|支持哪些|能否|可否|什么是|什么意思|是什么|有哪些|可以.{0,16}吗|说明一下|解释|含义|介绍).*")
-                && !text.matches(".*(?:返回|查出|列出|筛出|取前|求出|实际值).*");
+                        LEXICON.expand(
+                                ".*(?:怎么(?:{{expression.action}})|{{help.question}}|可以.{0,16}吗|说明一下|解释|含义|介绍).*"))
+                && !text.matches(LEXICON.expand(".*(?:{{command.output}}).*"));
     }
 
     static boolean unsupported(String text) {
@@ -55,8 +64,8 @@ final class EditIntent {
                 && !explanation(text)
                 && (COMMAND.matcher(text).matches()
                         || text.matches(
-                                "^(?:全部|统一|这些|上述|当前|原有|现有|结果|输出|指标|数据|每项|所有).*(?:单位|换算|折算|去重|关联).*")
-                        || text.matches("^(?:按|用|以|将|把|再|改|换|请|帮我|统一).*(?:单位|分组|统计).*"));
+                                LEXICON.expand("^(?:{{scope.subject}}).*(?:单位|换算|折算|去重|关联).*"))
+                        || text.matches(LEXICON.expand("^(?:{{scope.verb}}).*(?:单位|分组|统计).*")));
     }
 
     static boolean command(String text) {
@@ -71,12 +80,15 @@ final class EditIntent {
                 || OVERWRITE.matcher(first).matches()
                 || unsupported(text)
                 || EditLanguage.limit(first) != null
-                || first.matches("^(?:从|由).+(?:换成|换为|换到|改成|改为|替换为|变成).+")
+                || first.matches(LEXICON.expand("^(?:从|由).+(?:{{command.revise}}).+"))
                 || first.matches("^(?:从|由|按|再按)?.*(?:长[到往]短|短[到往]长)(?:排|排序|排列|列出|看)?$")
                 || first.matches("^(?:换|看|切到|切换到|统计范围改为).+") && EditPeriod.command(first)
                 || first.matches(
-                        "^(?:只看|限定|筛选|只取|只选|仅看)(?!(?:不足|超过|高于|大于|不低于|至少|低于|小于|不超过|前|第|工作日|休息日|节假日|同比|环比|明细|上月|本月|昨天|上周|本周|最近)).+(?:的(?:记录|部分|结果)?|状态|阶段|类别)$")
-                || SpokenOrder.direction(first) != null && first.matches("^(?:按|再按|从|由|升序|降序).*");
+                        LEXICON.expand(
+                                "^(?:{{command.select}})(?!(?:{{filter.negation}})).+(?:的(?:记录|部分|结果)?|状态|阶段|类别)$"))
+                || EditRanking.direction(first) != null
+                || SpokenOrder.direction(first) != null
+                        && first.matches(LEXICON.expand("^(?:{{command.order}}).*"));
     }
 
     static boolean namesMetric(String text, SemanticModel model, Scope scope) {
@@ -106,7 +118,8 @@ final class EditIntent {
         return failed instanceof String s
                 && FILTER.matcher(s).matches()
                 && !s.matches(
-                        ".*(?:分组|分开|排名|排序|前[一二两三四五六七八九十0-9]|不含|日期|时间|换算|去重|关联|或者|同时|并且|按|昨天|上月|上周|本月|本周|[0-9]月).*");
+                        LEXICON.expand(
+                                ".*(?:分组|分开|排名|排序|前[一二两三四五六七八九十0-9]|{{edit.qualifier}}|[0-9]月).*"));
     }
 
     static String normalize(String word) {
@@ -119,11 +132,12 @@ final class EditIntent {
             return date;
         }
         // 目标开头的单个字不能决定是名次还是成员。只为完整的排名语法保留操作符。
-        String selection = word.replaceFirst("^(?:只统计|只查|只要|只取|仅取|只选|仅保留|仅看|仅限)", "");
+        String selection = word.replaceFirst(LEXICON.expand("^(?:{{filter.restrict}})"), "");
         if (!selection.equals(word) && !selection.isBlank() && !EditRanking.position(selection)) {
             word = "只看" + selection;
         }
-        return word.replaceFirst("^(?:从|由)(.+?)(?:换到|换成|换为|改为|改成|变成|替换为)(.+)$", "$1换成$2")
+        return word.replaceFirst(
+                        LEXICON.expand("^(?:从|由)(.+?)(?:{{command.switch}})(.+)$"), "$1换成$2")
                 .replaceFirst("^(?:改为|改成|换成)(?:统计|显示)", "指标改为")
                 .replaceFirst("^(?:不分组|不拆分|不再细分|取消分组)了?$", "取消分组")
                 .replaceFirst("^(?:再增加|再加上?|追加|新增|增加)(?!按|一层)(.+?)分组$", "再按$1分组")
@@ -131,7 +145,8 @@ final class EditIntent {
                 .replaceFirst("^(?:看看|看)(?:一下)?", "改看")
                 .replaceFirst("^(?:重新按|改按|换为按)", "改为按")
                 .replaceFirst(
-                        "^((?:(?:再|改为|改成|换成))?按照?.+?)(?:来|分别)?(?:分开列出|分开列|分开看|分列|分别列出|拆开|分开|列出)(?:一下|出来)?$",
+                        LEXICON.expand(
+                                "^((?:(?:再|改为|改成|换成))?按照?.+?)(?:来|分别)?(?:{{group.show}})(?:一下|出来)?$"),
                         "$1分组")
                 .replaceFirst("^(?:不再分组|去掉全部分组|取消所有分组|取消按组统计)$", "取消分组")
                 .replaceFirst(

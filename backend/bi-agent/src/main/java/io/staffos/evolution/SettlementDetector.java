@@ -1,6 +1,7 @@
 package io.staffos.evolution;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -21,7 +22,10 @@ import java.util.regex.Pattern;
  * </ul>
  */
 public final class SettlementDetector {
-    private static final Pattern EXCLUDE = Pattern.compile("(不含|不包含|剔除|排除|去掉|不算)");
+    private static final Vocabulary LEXICON = Vocabulary.of("governance");
+
+    private static final Pattern EXCLUDE =
+            Pattern.compile(LEXICON.expand("({{settlement.exclude}})"));
     private static final Pattern ALIAS =
             Pattern.compile(
                     "[「\"']?([\\p{IsHan}A-Za-z0-9]{2,12})[」\"']?\\s*(?:就是|即|指的是|也叫|等同于)\\s*[「\"']?([\\p{IsHan}A-Za-z0-9]{2,12})");

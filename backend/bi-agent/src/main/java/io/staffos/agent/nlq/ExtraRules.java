@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -13,9 +14,10 @@ import org.jspecify.annotations.Nullable;
 
 /** 组合条件是否能计算，以及追问时哪些可以沿用。说不清或不能计算的一律追问，不自行取舍。 */
 final class ExtraRules {
+    private static final Vocabulary LEXICON = Vocabulary.of("request");
+
     private static final int MAX_OPTIONS = 4;
-    private static final Pattern TOTAL =
-            Pattern.compile("合计|总计|一共|总共|共计|总额|总数|总量|汇总|加起来|多少|不看明细|不要明细|求和");
+    private static final Pattern TOTAL = Pattern.compile(LEXICON.alternatives("aggregate.total"));
     private static final Pattern MORE = Pattern.compile("再|也|同时|并且");
 
     private ExtraRules() {}
@@ -225,6 +227,6 @@ final class ExtraRules {
     /** 没有要求合计、分组或对比时，明细的追问仍然是明细。 */
     private static boolean stillListed(String question) {
         return !TOTAL.matcher(question).find()
-                && !question.matches("(?s).*(?:按|各|每个|趋势|环比|同比|占比|日均|排名|最[高低多少大小]).*");
+                && !question.matches(LEXICON.expand("(?s).*(?:{{aggregate.scope}}|最[高低多少大小]).*"));
     }
 }

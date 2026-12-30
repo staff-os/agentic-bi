@@ -7,6 +7,14 @@
 | 文档 | 覆盖范围 |
 | --- | --- |
 | [总体架构设计](architecture.md) | 六大后端模块分层、ArchUnit 硬性边界、端到端请求与数据流、多租户安全隔离、存储与多实例拓扑、React 19 双栏研报前端架构 |
+| [问数技术设计与演进方案](nlq-architecture-and-generalization.md) | 从自动构建数据集到答案核对的完整流程、成熟产品对照、工程实测、陌生业务泛化和分阶段验收 |
+| [问数 P0 实施与复验](nlq-p0-delivery.md) | 实际绑定与逐轮结果复核、复合身份与量纲证据、画像范围、条件保留、核对开关和隔离验证 |
+| [整库建模 P1](database-modeling-p1.md) | 整库目录分析、事实与快照拆分、维表验键、多份草稿审核、取消与中断恢复、业务对账和独立验证 |
+| [问数 P2](nlq-p2-delivery.md) | 多语言目录召回、跨数据集独立汇总、历史复合键和观察时点、预览确认、租户回退与独立验证 |
+| [问数 P3](nlq-p3-delivery.md) | 自动生成词义、同源实体识别、行级与汇总筛选、自然语言跨事实对齐及自动建模独立盲测 |
+| [问数语言包](language-packs.md) | 多语言资源、命名词组、词法边界、接入示例和防回退检查 |
+| [问数与自动建模规则审查](nlq-audit.md) | 字段和表角色、语义召回、成员排除、单位换算与执行前核对 |
+| [模型辅助语义推断与实体消歧](semantic-inference.md) | 模型开关、字段元数据边界、结构化反查、跨事实角色证据、确认和回放 |
 | [语义查询引擎实现原理](semantic-query-engine.md) | `semq/v1` 查询协议、语义绑定与 `CaliberTimeline` 口径切换提示与分段底表、Calcite 确定性编译、多方言适配、`SqlGateway`、行列权限下推、时间与节假日解析、结果缓存与暂存 |
 | [快慢双路径 Agent 与独立审查](agent-and-review.md) | 意图分流（`IntentRouter`）、对话与混合解析（规则 + LLM + `SemanticQueryContextPacker`）、自动选数据集、DAG 归因规划与并发执行、分析工具箱与独立隔离审查（`bi-review`） |
 | [UI 设计系统与工程防线](ui-design-system.md) | 石墨极简（Monochrome Graphite）设计语言、HeroUI v3 + Tailwind v4 防碰撞规范、无障碍与 E2E 语义钩子（配合根目录 [DESIGN.md](../../DESIGN.md)） |

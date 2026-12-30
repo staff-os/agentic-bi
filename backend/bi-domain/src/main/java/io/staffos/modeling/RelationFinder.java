@@ -6,6 +6,7 @@ import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.JoinCheck;
 import io.staffos.datasource.TableMeta;
 import io.staffos.datasource.jdbc.KeyMetadata;
+import io.staffos.language.Vocabulary;
 import io.staffos.modeling.DatasetSpec.JoinSpec;
 import io.staffos.modeling.DatasetSpec.KeyPair;
 import io.staffos.semantic.model.Enums.Cardinality;
@@ -15,7 +16,6 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -23,6 +23,10 @@ import org.jspecify.annotations.Nullable;
 
 /** 首先限定同一数据源与模式，再根据声明、已有模型和结构发现候选。数据命中本身不构成关联依据。 */
 final class RelationFinder {
+    private static final Vocabulary LEXICON = Vocabulary.of("naming");
+    static final Vocabulary RELATIONS = Vocabulary.of("relations");
+    private static final Vocabulary MODEL = Vocabulary.of("modeling");
+
     private static final int MAX_CANDIDATES = 8;
     private static final long MAX_MS = 8000;
     private final String tenant;
@@ -79,10 +83,12 @@ final class RelationFinder {
 
     private record Proposal(TableMeta target, List<KeyPair> pairs, Origin origin, boolean strong) {}
 
-    List<AutoModeler.Relation> find(List<String> warnings) {
+    record Scan(List<AutoModeler.Relation> relations, boolean complete) {}
+
+    Scan find(List<String> warnings, Runnable checkpoint) {
         if (!metadata.current() || ambiguous.contains(lower(base.name()))) {
             warnings.add("主表元数据已变化、表名有歧义或驱动缺少键元数据，请先同步并确认模式。");
-            return List.of();
+            return new Scan(List.of(), false);
         }
         var selected = draft.joins().stream().map(JoinSpec::table).collect(Collectors.toSet());
         var candidates =
@@ -103,9 +109,10 @@ final class RelationFinder {
                 warnings.add("已达探测时间预算，剩余候选未检查。");
                 break;
             }
-            out.add(inspect(candidate));
+            checkpoint.run();
+            out.add(inspect(candidate, checkpoint));
         }
-        return List.copyOf(out);
+        return new Scan(List.copyOf(out), out.size() == candidates.size());
     }
 
     private boolean eligible(TableMeta t) {
@@ -119,7 +126,11 @@ final class RelationFinder {
     private static boolean differentFamily(String left, String right) {
         String a = lower(left).split("_")[0];
         String b = lower(right).split("_")[0];
-        return !a.equals(b) && a.matches("old|new|v[0-9]+") && b.matches("old|new|v[0-9]+");
+        return !a.equals(b) && version(a) && version(b);
+    }
+
+    static boolean version(String token) {
+        return RELATIONS.is("table.version", token) || token.matches("v[0-9]+");
     }
 
     private static String lower(String value) {
@@ -156,14 +167,21 @@ final class RelationFinder {
     }
 
     private List<Proposal> inferred(TableMeta t) {
-        String name = lower(t.name()).replaceFirst("^(old_|new_|v[0-9]+_)", "");
-        String entity = singular(name.replaceFirst("^(dim_|d_|ref_)", ""));
-        boolean dimension = !entity.equals(singular(name));
-        // 没有维表前缀时，去掉常见的库表前缀再比较对象名称。
-        entity = singular(entity.replaceFirst("^(t|tb|tbl|base|sys|md|mst|bas)_", ""));
-        if (name.matches("(fct|fact|ods|dwd|dws)_.*")) {
+        String name = lower(t.name());
+        var first = name.split("_", 2);
+        if (first.length == 2 && version(first[0])) {
+            name = first[1];
+        }
+        var prefix = name.split("_", 2);
+        if (prefix.length == 2 && RELATIONS.is("table.fact", prefix[0])) {
             return List.of();
         }
+        boolean dimension =
+                prefix.length == 2
+                        && (MODEL.is("table.dimension", prefix[0])
+                                || RELATIONS.is("table.reference", prefix[0]));
+        String entity = singular(dimension ? prefix[1] : name);
+        entity = singular(entity.replaceFirst(LEXICON.expand("^({{table.prefix}})_"), ""));
         List<String> keys =
                 t.columns().stream()
                         .filter(TableMeta.Column::primaryKey)
@@ -178,22 +196,26 @@ final class RelationFinder {
                     ? List.of()
                     : List.of(new Proposal(t, same, Origin.STRUCTURE, false));
         }
+        return matchingKeys(t, entity, dimension, keys);
+    }
+
+    private List<Proposal> matchingKeys(
+            TableMeta t, String entity, boolean dimension, List<String> keys) {
         var pairs = new ArrayList<KeyPair>();
         boolean related = false;
         for (String key : keys) {
-            String stem = key.replaceFirst("_(id|code|key|no)$", "");
+            String stem = EntityIdentity.stem(key);
             String from = key;
-            if (key.matches("id|code|key|no")) {
+            if (MODEL.is("key.reference", key)) {
                 from = entity + "_" + key;
             }
             if (!has(base, from)) {
                 continue;
             }
             pairs.add(new KeyPair(from, key));
-            if ((stem.equals(entity)
-                            || from.equals(entity + "_id")
-                            || from.equals(entity + "_code"))
-                    && !from.matches("id|code|type|status|flag|.*_status|.*_flag")) {
+            if ((stem.equals(entity) || MODEL.is("key.reference", key))
+                    && !MODEL.is("role.identifier", from)
+                    && !RELATIONS.is("field.category", IdentifierWords.of(from).last())) {
                 related = true;
             }
         }
@@ -223,14 +245,18 @@ final class RelationFinder {
             if (direct.stream().anyMatch(p -> p.baseColumn().equals(from)) || c.primaryKey()) {
                 continue;
             }
-            boolean named =
-                    from.matches(
-                            ".+_" + java.util.regex.Pattern.quote(entity) + "_(id|code|key|no)");
-            String said = FieldNames.entity(FieldNames.remarks(base, c.name()));
+            var words = IdentifierWords.of(c.name());
+            boolean reference =
+                    words.tokens().size() > 1 && MODEL.is("key.reference", words.last());
+            boolean named = reference && EntityIdentity.stem(c.name()).endsWith("_" + entity);
+            var label = FieldNames.remarks(base, c.name());
+            String said = FieldNames.entity(label);
             boolean commented =
-                    from.matches(".*_(id|code|key|no)")
+                    reference
                             && noun.length() >= 2
-                            && noun.matches(".*\\p{IsHan}.*")
+                            && !MODEL.is("entity.generic", noun)
+                            && !MODEL.is("role.generic", noun)
+                            && !said.equals(label)
                             && said.equals(noun)
                             && only(noun, t);
             if (named || commented) {
@@ -254,8 +280,7 @@ final class RelationFinder {
     }
 
     private static boolean specific(String entity) {
-        return entity.length() >= 3
-                && !entity.matches("type|status|flag|code|dict|config|log|record");
+        return entity.length() >= 3 && !entity.matches(LEXICON.alternatives("table.role"));
     }
 
     private static String singular(String name) {
@@ -282,7 +307,18 @@ final class RelationFinder {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - nanos);
     }
 
-    private AutoModeler.Relation inspect(Proposal proposal) {
+    /** 展示文案与执行资格分开，翻译或调整说明不得改变关联决策。 */
+    private record Problem(String status, String reason) {
+        static Problem review(String reason) {
+            return new Problem("REVIEW", "需核实：" + reason);
+        }
+
+        static Problem blocked(String reason) {
+            return new Problem("BLOCKED", reason);
+        }
+    }
+
+    private AutoModeler.Relation inspect(Proposal proposal, Runnable checkpoint) {
         long begin = System.nanoTime();
         var target = proposal.target();
         var keys = proposal.pairs();
@@ -291,31 +327,31 @@ final class RelationFinder {
         var problem = invalid(proposal, live);
         JoinCheck check = null;
         if (problem == null) {
+            checkpoint.run();
             check = probe(sources, tenant, source.key(), base.name(), target.name(), keys);
-            problem = quality(check);
+            problem = qualityIssue(check);
         }
         if (problem == null && !proposal.strong()) {
-            problem = "需核实：缺少主键或业务角色依据，不能仅凭同名或样本匹配确定关联";
+            problem = Problem.review("缺少主键或业务角色依据，不能仅凭同名或样本匹配确定关联");
         }
         boolean ready = problem == null;
-        String status = ready ? "READY" : problem.startsWith("需核实") ? "REVIEW" : "BLOCKED";
+        String status = problem == null ? "READY" : problem.status();
         String basis =
                 switch (proposal.origin()) {
                     case FOREIGN_KEY -> "数据库外键";
                     case PUBLISHED -> "同域已发布模型";
                     case STRUCTURE -> "表名、列名与键结构";
                 };
-        var from = keys.stream().map(KeyPair::baseColumn).toList();
-        boolean extension =
-                !metadata.primary().isEmpty()
-                        && from.size() == metadata.primary().size()
-                        && from.containsAll(
-                                metadata.primary().stream().map(RelationFinder::lower).toList());
+        boolean extension = cardinality(metadata.primary(), keys) == Cardinality.ONE_TO_ONE;
         String role = extension ? "一对一扩展" : "多对一维表";
         if (!ready) {
             role = "候选关联";
         }
-        String proof = ready ? proof(source, base, metadata, target, live, keys) : "";
+        String proof =
+                ready
+                        ? RelationStamp.issue(
+                                source, base, metadata, target, live, keys, soleForeign(proposal))
+                        : "";
         return new AutoModeler.Relation(
                 id,
                 target.name(),
@@ -323,7 +359,7 @@ final class RelationFinder {
                 keys,
                 basis,
                 status,
-                ready ? "目标键唯一，样本全部匹配，建议左关联" : problem,
+                problem == null ? "目标键唯一，样本全部匹配，建议左关联" : problem.reason(),
                 check != null && check.completed(),
                 check != null && check.lookupUnique(),
                 check == null ? 0 : check.sampledRows(),
@@ -333,35 +369,62 @@ final class RelationFinder {
                 proof);
     }
 
-    private @Nullable String invalid(Proposal proposal, KeyMetadata live) {
+    static Cardinality cardinality(List<String> primary, List<KeyPair> keys) {
+        var from = keys.stream().map(KeyPair::baseColumn).toList();
+        boolean whole =
+                !primary.isEmpty()
+                        && from.size() == primary.size()
+                        && from.containsAll(primary.stream().map(RelationFinder::lower).toList());
+        return whole ? Cardinality.ONE_TO_ONE : Cardinality.MANY_TO_ONE;
+    }
+
+    private boolean verifiedReference(Proposal proposal, KeyMetadata live) {
+        return ModelConcepts.referenceShape(proposal.target())
+                && soleForeign(proposal)
+                && live.foreign().isEmpty()
+                && !live.primary().isEmpty();
+    }
+
+    private @Nullable Problem invalid(Proposal proposal, KeyMetadata live) {
         var target = proposal.target();
         if (!live.current()) {
-            return "需核实：维表结构发生变化或元数据不可用";
+            return Problem.review("维表结构发生变化或元数据不可用");
         }
         if (temporal(target) || temporal(base)) {
-            return "需核实：历史表需要有效期条件，不能直接等值关联";
+            return Problem.review("历史表需要有效期条件，不能直接等值关联");
         }
-        if (ModelConcepts.bridge(target) || ModelConcepts.bridge(base)) {
-            return "桥表可能形成多对多，请先独立建模";
+        if (ModelConcepts.bridge(base)
+                || ModelConcepts.bridge(target) && !verifiedReference(proposal, live)) {
+            return Problem.blocked("桥表可能形成多对多，请先独立建模");
         }
         if (!"TABLE".equals(target.type()) || !"TABLE".equals(base.type())) {
-            return "需核实：视图的键约束不明确";
+            return Problem.review("视图的键约束不明确");
         }
         var pairs = proposal.pairs();
         if (proposal.origin() != Origin.FOREIGN_KEY && referencesAnotherRole(pairs)) {
-            return "需核实：主表键已声明其他关联，不能以同名列替代";
+            return Problem.review("主表键已声明其他关联，不能以同名列替代");
         }
         if (pairs.isEmpty() || pairs.size() > 8) {
-            return "键数量超出探测范围";
+            return Problem.blocked("键数量超出探测范围");
         }
+        return validatePairs(proposal, live);
+    }
+
+    private @Nullable Problem validatePairs(Proposal proposal, KeyMetadata live) {
+        var pairs = proposal.pairs();
+        var target = proposal.target();
         var right = pairs.stream().map(KeyPair::lookupColumn).collect(Collectors.toSet());
         var pk = live.primary().stream().map(RelationFinder::lower).collect(Collectors.toSet());
         if (right.size() != pairs.size()
                 || pairs.stream().map(KeyPair::baseColumn).distinct().count() != pairs.size()) {
-            return "关联键重复";
+            return Problem.blocked("关联键重复");
+        }
+        if (proposal.origin() == Origin.FOREIGN_KEY
+                && !RelationStamp.complete(target, live.primary())) {
+            return Problem.review("缺少可信的主键元数据，请核实完整关联键");
         }
         if (!pk.isEmpty() && !pk.equals(right)) {
-            return "缺少完整主键，不能只用复合键的一部分";
+            return Problem.blocked("缺少完整主键，不能只用复合键的一部分");
         }
         for (var k : pairs) {
             var reason = pairProblem(target, k);
@@ -373,17 +436,23 @@ final class RelationFinder {
     }
 
     /** 任一端存在版本有效期时，等值关联无法证明业务时点归属。 */
-    private static boolean temporal(TableMeta table) {
+    static boolean temporal(TableMeta table) {
         return ModelConcepts.historical(table.name())
+                || RELATIONS
+                        .pattern("table.history")
+                        .matcher(java.util.Objects.toString(table.remarks(), ""))
+                        .find()
                 || table.columns().stream()
                         .anyMatch(c ->
                                 lower(c.name())
                                                 .matches(
-                                                        "(?:.*_)?(?:valid|effective)_(?:from|to|until|start|end)(?:_date|_time|_at)?")
+                                                        RELATIONS.expand(
+                                                                "(?:.*_)?(?:{{period.constraint}})_(?:{{period.bound}})(?:_(?:{{period.qualifier}}))?"))
                                         || ColumnComment.of(c.remarks())
                                                 .name()
                                                 .matches(
-                                                        ".*(?:有效期起|有效期止|生效起始日|生效截止日|有效起始时间|有效截止时间)$"));
+                                                        LEXICON.expand(
+                                                                ".*(?:{{table.validity}})$")));
     }
 
     private boolean referencesAnotherRole(List<KeyPair> pairs) {
@@ -393,11 +462,11 @@ final class RelationFinder {
                 .anyMatch(pair -> columns.contains(lower(pair.from())));
     }
 
-    private @Nullable String pairProblem(TableMeta t, KeyPair k) {
+    private @Nullable Problem pairProblem(TableMeta t, KeyPair k) {
         var a = column(base, k.baseColumn());
         var b = column(t, k.lookupColumn());
         if (a == null || b == null) {
-            return "键列缺失或标识不支持";
+            return Problem.blocked("键列缺失或标识不支持");
         }
         if (ModelConcepts.sensitive(a)
                 || ModelConcepts.sensitive(b)
@@ -406,26 +475,27 @@ final class RelationFinder {
                                 f.alias().equals(draft.base().alias())
                                         && f.column().equalsIgnoreCase(a.name())
                                         && (f.sensitivity() >= 2 || f.suspectedSensitive()))) {
-            return "受保护列不参与自动关联";
+            return Problem.blocked("受保护列不参与自动关联");
         }
         if (!compatible(a.dataType(), b.dataType())) {
-            return "关联列的类型不兼容";
+            return Problem.blocked("关联列的类型不兼容");
         }
-        if (lower(a.name()).matches("(.*_)?(flag|status|type)(_(code|id|key|no))?")
+        if (RELATIONS.is("field.category", IdentifierWords.of(EntityIdentity.stem(a.name())).last())
                 || lower(a.dataType()).matches("bool.*|bit")) {
-            return "需核实：状态或标记列容易偶然命中";
+            return Problem.review("状态或标记列容易偶然命中");
         }
         return null;
     }
 
     private TableMeta.@Nullable Column column(TableMeta table, String name) {
-        return table.columns().stream()
-                .filter(c ->
-                        FieldInference.usableColumn(c.name(), source.type())
-                                .filter(name::equals)
-                                .isPresent())
-                .findFirst()
-                .orElse(null);
+        var matches =
+                table.columns().stream()
+                        .filter(c ->
+                                FieldInference.usableColumn(c.name(), source.type())
+                                        .filter(name::equals)
+                                        .isPresent())
+                        .toList();
+        return matches.size() == 1 ? matches.getFirst() : null;
     }
 
     private static boolean compatible(String a, String b) {
@@ -453,33 +523,38 @@ final class RelationFinder {
     }
 
     static @Nullable String quality(JoinCheck c) {
+        var issue = qualityIssue(c);
+        return issue == null ? null : issue.reason();
+    }
+
+    private static @Nullable Problem qualityIssue(JoinCheck c) {
         if (!c.completed()) {
-            return "需核实：检查超时或未完成";
+            return Problem.review("检查超时或未完成");
         }
         if (!c.lookupUnique()) {
-            return "目标键不唯一，关联会重复主表行并放大指标";
+            return Problem.blocked("目标键不唯一，关联会重复主表行并放大指标");
         }
         if (c.sampledRows() == 0) {
-            return "需核实：没有可用于验证的主表数据";
+            return Problem.review("没有可用于验证的主表数据");
         }
         if (c.nullRows() > 0) {
-            return "需核实：主表样本存在空键，左关联将产生空维度";
+            return Problem.review("主表样本存在空键，左关联将产生空维度");
         }
         if (c.matchedRows() != c.sampledRows()) {
-            return "需核实：部分主表行找不到目标记录，内关联会丢失数据";
+            return Problem.review("部分主表行找不到目标记录，内关联会丢失数据");
         }
         return null;
     }
 
-    private static String proof(
-            DataSourceRecord source,
-            TableMeta base,
-            KeyMetadata from,
-            TableMeta target,
-            KeyMetadata to,
-            List<KeyPair> keys) {
-        return Hashing.sha256(
-                List.of(source.key(), source.version(), base, from, target, to, keys).toString());
+    /** 只有指向同一目标且角色唯一的声明外键可以跨来源表比较角色。旧摘要仍能复验。 */
+    static final String DECLARED = RelationStamp.DECLARED;
+
+    private boolean soleForeign(Proposal proposal) {
+        return proposal.origin() == Origin.FOREIGN_KEY
+                && metadata.foreign().stream()
+                                .filter(f -> f.table().equalsIgnoreCase(proposal.target().name()))
+                                .count()
+                        == 1;
     }
 
     /** 对已采用的自动关联重新核对结构和依据，避免将上一次采样当作持续有效的保证。 */
@@ -499,11 +574,20 @@ final class RelationFinder {
         }
         var t = target.get();
         var live = sources.keys(tenant, source.key(), t);
-        if (!Objects.equals(join.evidence(), proof(source, base, metadata, t, live, join.keys()))) {
+        String proof = join.evidence();
+        if (proof == null
+                || !join.cardinality().equals(cardinality(metadata.primary(), join.keys()))) {
+            return false;
+        }
+        boolean declared = proof.startsWith(DECLARED);
+        if (!RelationStamp.matches(proof, source, base, metadata, t, live, join.keys(), declared)) {
             return false;
         }
         return propose(t).stream()
                 .anyMatch(p ->
-                        p.strong() && p.pairs().equals(join.keys()) && invalid(p, live) == null);
+                        p.strong()
+                                && (!declared || soleForeign(p))
+                                && p.pairs().equals(join.keys())
+                                && invalid(p, live) == null);
     }
 }

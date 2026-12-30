@@ -1,0 +1,11 @@
+{
+  "table.fact": ["fct", "fact", "ods", "dwd", "dws"],
+  "table.reference": ["ref"],
+  "table.version": ["old", "new"],
+  "table.backup": ["bak", "backup"],
+  "field.category": ["flag", "status", "type"],
+  "field.title": ["name", "label", "title"],
+  "period.constraint": ["valid", "effective"],
+  "period.bound": ["from", "to", "until", "start", "end"],
+  "period.qualifier": ["date", "time", "at"]
+}

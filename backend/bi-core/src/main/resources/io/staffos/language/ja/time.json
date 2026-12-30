@@ -1,0 +1,18 @@
+{
+  "period.this_week": ["今週"],
+  "period.last_week": ["先週"],
+  "period.this_month": ["今月"],
+  "period.last_month": ["先月"],
+  "period.last_year": ["昨年"],
+  "rolling.start": ["過去"],
+  "span.days": ["日間", "日"],
+  "span.weeks": ["週間"],
+  "span.months": ["か月"],
+  "grain.day": ["日別"],
+  "grain.week": ["週別"],
+  "grain.month": ["月別"],
+  "compare.yoy": ["前年同期比", "前年比"],
+  "compare.mom": ["前月比"],
+  "compare.wow": ["前週比"],
+  "rolling.bare": ["日間", "か月", "週間"]
+}

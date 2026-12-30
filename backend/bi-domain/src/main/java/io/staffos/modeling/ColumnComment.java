@@ -1,5 +1,6 @@
 package io.staffos.modeling;
 
+import io.staffos.language.Vocabulary;
 import io.staffos.semantic.model.CountUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,13 +23,15 @@ record ColumnComment(String name, String unit, List<Code> codes) {
     private static final int MAX_CODES = 50;
 
     /** 只承认常见计量单位，括号里的其他说明保留在名称中交给管理员判断。 */
+    private static final Vocabulary TERMS = Vocabulary.of("measures");
+
     private static final Pattern UNIT =
             Pattern.compile(
-                    "\\s*[（(\\[【]\\s*(?:单位\\s*[:：]?\\s*)?((?:人民币|百|千|万|百万|千万|亿)?元|美元|港币|欧元|美金|港元|人民币|CNY|RMB|USD|EUR|HKD|[%％‰]"
-                        + "|千克|公斤|kg|克|g|吨|t|升|L|毫升|ml|立方米?|m³|平方米|平米|㎡|公里|千米|km|米|m|厘米|cm|毫米|mm"
-                        + "|千瓦时|kwh|度|千瓦|kw|兆瓦时|mwh|小时|h|分钟|分|min|秒|s|毫秒|ms|天|日|月|年|岁|周岁|个月"
-                        + "|件|个|晚|间夜|间|席|台|套|箱|盒|瓶|包|只|条|张|份|笔|单|次|人|人次|户|家|辆|车次|吨公里"
-                        + "|节|课时|堂|本|册|部|架|支|枚|粒|片|根|双|把|卷|批|床|股|头|棵|株|幅|块)\\s*[)）\\]】]\\s*$",
+                    "\\s*[（(\\[【]\\s*(?:"
+                            + TERMS.rx("marker.unit")
+                            + "\\s*[:：]?\\s*)?("
+                            + TERMS.rxGroup("unit")
+                            + ")\\s*[)）\\]】]\\s*$",
                     Pattern.CASE_INSENSITIVE);
 
     private static final Pattern PIECE =
@@ -52,7 +55,7 @@ record ColumnComment(String name, String unit, List<Code> codes) {
         }
         var repeated = REPEATED_UNIT.matcher(remarks.strip());
         if (repeated.matches()
-                && !repeated.group(2).matches(".*(?:比|率|分|指|系|序|倍|参|因|均|基|版|位|号|得|常|名|权).*")) {
+                && !TERMS.pattern("count.excluded").matcher(repeated.group(2)).find()) {
             return new ColumnComment(repeated.group(1), repeated.group(2), List.of());
         }
         return known;

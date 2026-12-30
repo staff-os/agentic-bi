@@ -13,6 +13,47 @@ import org.junit.jupiter.api.Test;
 
 class QueryRequirementsTest {
     @Test
+    void requireAnExplicitScopeOnlyWhenTheNewGroupClauseIsUnfinished() {
+        var grouped =
+                plan(
+                        ",\"dimensions\":[\"channel\"],\"having\":{\"field\":\"gmv\",\"op\":\"gt\",\"value\":45}");
+        assertThat(QueryRequirements.problem("按渠道看成交额超过45的", grouped, MODEL)).contains("汇总");
+        assertThat(QueryRequirements.problem("按渠道看成交额合计超过45的", grouped, MODEL)).isNull();
+        assertThat(QueryRequirements.problem("只保留超过45的", grouped, MODEL)).isNull();
+    }
+
+    @Test
+    void aMeasurementBasisCannotBeDroppedFromTheOutput() {
+        var total = plan(",\"dimensions\":[\"channel\"]");
+        for (var question :
+                List.of("各渠道每千克的成交额", "每升营业额按渠道统计", "按渠道查每千米金额", "revenue per hour by channel")) {
+            assertThat(QueryRequirements.problem(question, total, MODEL))
+                    .as(question)
+                    .contains("分母");
+        }
+        assertThat(QueryRequirements.problem("各渠道的成交额", total, MODEL)).isNull();
+        var original = MODEL.metric("gmv").orElseThrow();
+        var price =
+                new io.staffos.semantic.model.Metric(
+                        original.key(),
+                        original.name(),
+                        original.synonyms(),
+                        original.description(),
+                        original.domain(),
+                        original.type(),
+                        "元/kg",
+                        original.format(),
+                        original.polarity(),
+                        original.defaultCaliber(),
+                        original.owner(),
+                        List.of(),
+                        null);
+        var priced = MODEL.toBuilder().putMetric(price).build();
+        assertThat(QueryRequirements.problem("各渠道每公斤的成交额", total, priced)).isNull();
+        assertThat(QueryRequirements.problem("各渠道每克的成交额", total, priced)).contains("分母");
+    }
+
+    @Test
     void negativeDirectionAbsoluteYearAndImplicitMonthCannotBeReinterpreted() {
         var wrong = plan(",\"time\":{\"range\":{\"start\":\"2025-04-29\",\"end\":\"2025-04-30\"}}");
         var now = java.time.LocalDate.of(2026, 5, 7);

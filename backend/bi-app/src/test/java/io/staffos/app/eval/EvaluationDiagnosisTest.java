@@ -68,6 +68,16 @@ class EvaluationDiagnosisTest {
         assertThat(result.scores().total()).isEqualTo(100);
         assertThat(result.primaryCause()).isEqualTo(EvaluationDiagnosis.FailureCause.NONE);
         assertThat(result.failedChecks()).isEmpty();
+        var wrongSource =
+                EvaluationDiagnosis.diagnose(
+                        q,
+                        "answer",
+                        JSON.readTree(
+                                "{\"result\":{\"lineage\":{\"datasets\":[\"ds_inventory\"]}}}"),
+                        new Scorer.Verdict(Scorer.Outcome.CORRECT, ""),
+                        MODEL);
+        assertThat(wrongSource.outcome()).isEqualTo(Scorer.Outcome.CORRECT);
+        assertThat(wrongSource.failedChecks()).containsExactly("L2:dataset_mismatch");
     }
 
     @Test

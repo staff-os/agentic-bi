@@ -6,8 +6,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.staffos.app.intelligence.OntologyAdvice;
+import io.staffos.app.intelligence.OntologyAdvice.AdoptionRequest;
 import io.staffos.app.store.FileSources;
 import io.staffos.common.BiException;
+import io.staffos.common.Scope;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.modeling.AutoModeler;
@@ -26,6 +29,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
@@ -36,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
                 "spring.datasource.url=jdbc:h2:mem:p2Model;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
 class AutoModelApiTest extends IsolatedApiTestSupport {
     @Autowired ModelingService service;
+    @Autowired OntologyAdvice ontology;
     @Autowired DataSourceService sources;
     @Autowired JsonMapper mapper;
     @Autowired QueryService queries;
@@ -56,6 +61,181 @@ class AutoModelApiTest extends IsolatedApiTestSupport {
                         new ModelingService.CreateRequest(
                                 key, name, null, "trade", source, "uploaded_data"))
                 .draft();
+    }
+
+    @Test
+    void compoundIdentitySurvivesPublicationOnlyAsACompleteAuthorizedGroup() {
+        var pool =
+                new DriverManagerDataSource(
+                        "jdbc:h2:mem:ordered_grain;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+                        "sa",
+                        "");
+        var jdbc = new JdbcTemplate(pool);
+        jdbc.execute(
+                "CREATE TABLE meter_readings(reading_id INT, zone_id INT, read_date DATE, volume"
+                        + " DECIMAL(16,2), PRIMARY KEY(zone_id,reading_id))");
+        jdbc.execute("COMMENT ON COLUMN meter_readings.volume IS '供应量（升）'");
+        jdbc.execute("INSERT INTO meter_readings VALUES(1,1,'2026-01-01',5),(1,2,'2026-01-01',7)");
+        sources.registerBuiltIn(
+                new DataSourceService.BuiltIn(
+                        "ordered_grain", "抄表记录", "", DataSourceType.H2, pool));
+        sources.sync("*", "ordered_grain");
+        var scope = DemoModel.admin("ada");
+        String key = "physical_grain";
+        var initial =
+                service.create(
+                                "t1",
+                                "ada",
+                                new ModelingService.CreateRequest(
+                                        key,
+                                        "抄表明细",
+                                        null,
+                                        "trade",
+                                        "ordered_grain",
+                                        "meter_readings"))
+                        .draft();
+        var auto = service.automatic(scope, key, initial, 0);
+        var plan = auto.preview(scope, 0);
+        var amount =
+                plan.metrics().stream().filter(m -> m.unit().equals("升")).findFirst().orElseThrow();
+        var selected =
+                auto.apply(
+                        scope,
+                        new Adoption(
+                                0,
+                                initial,
+                                plan.signature(),
+                                List.of("grain", "metric:" + amount.key())));
+        assertThat(selected.grainEvidence().fields()).containsExactly("zone_id", "reading_id");
+        assertThat(selected.field("reading_id").orElseThrow().hidden()).isTrue();
+        var first = showKey(selected, "reading_id", 0);
+        service.save("t1", "ada", key, first, 0);
+        service.publish("t1", "ada", key, 1);
+        assertThat(ontology.suggestions(scope, key, 0, true)).isEmpty();
+        var restored = service.get("t1", key).draft();
+        assertThat(restored.grainEvidence()).isEqualTo(selected.grainEvidence());
+        var next = showKey(restored, "zone_id", 0);
+        service.save("t1", "ada", key, next, 2);
+        service.publish("t1", "ada", key, 3);
+        var candidate = ontology.suggestions(scope, key, 0, true).getFirst();
+        assertThat(candidate.basis()).contains("zone_id + reading_id", "完整主键", "主时间 read_date");
+        var request =
+                new AdoptionRequest(
+                        0, candidate.candidateId(), true, null, null, null, null, null, null);
+        var changed =
+                new Scope(
+                        "t1",
+                        scope.workspace(),
+                        "ada",
+                        scope.roles(),
+                        scope.attributes(),
+                        0,
+                        scope.groups());
+        assertThatThrownBy(() -> ontology.adopt(changed, key, true, request))
+                .isInstanceOf(BiException.class);
+        var object = ontology.adopt(scope, key, true, request).draft();
+        assertThat(object.definition().identityFields()).containsExactly("zone_id", "reading_id");
+        var field =
+                ontology.suggestions(scope, object.id(), object.rev(), false).stream()
+                        .filter(c -> c.key().equals("volume"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(field.basis()).contains("MEASURE", "体积", "升");
+        assertThat(field.unit()).isEqualTo("升");
+        var invalid =
+                new AdoptionRequest(
+                        object.rev(),
+                        field.candidateId(),
+                        true,
+                        null,
+                        "供应量",
+                        "毫升",
+                        null,
+                        null,
+                        null);
+        assertThatThrownBy(() -> ontology.adopt(scope, object.id(), false, invalid))
+                .isInstanceOf(BiException.class);
+        jdbc.execute("ALTER TABLE meter_readings ADD area_code VARCHAR(10)");
+        sources.sync("*", "ordered_grain");
+        assertThat(ontology.suggestions(scope, key, 0, true)).isEmpty();
+        assertThatThrownBy(() -> ontology.adopt(scope, key, true, request))
+                .isInstanceOf(BiException.class);
+    }
+
+    private static DatasetSpec showKey(DatasetSpec spec, String key, int sensitivity) {
+        var f = spec.field(key).orElseThrow();
+        return spec.withField(
+                new DatasetSpec.FieldSpec(
+                        f.key(),
+                        f.alias(),
+                        f.column(),
+                        f.dataType(),
+                        f.role(),
+                        f.name(),
+                        f.description(),
+                        sensitivity,
+                        false,
+                        f.dimension(),
+                        false,
+                        null));
+    }
+
+    @Test
+    void fileSnapshotUsesLastObservedDayAndRefusesADuplicateObjectDate() {
+        var scope = DemoModel.admin("ada");
+        String header = "站点编号,快照日期,期末库存量（kg）\n";
+        String data = "A,2026-02-03,10\nA,2026-02-04,2\nB,2026-02-04,3\n";
+        var draft = uploaded("stock_readings", "库存快照", header + data);
+        var auto = service.automatic(scope, draft.key(), draft, 0);
+        var plan = auto.preview(scope, 0);
+        assertThat(plan.metrics()).as(plan.warnings().toString()).hasSize(1);
+        var stock = plan.metrics().getFirst();
+        assertThat(stock.name()).isEqualTo("期末库存量");
+        assertThat(stock.unit()).isEqualTo("千克");
+        assertThat(stock.additivity())
+                .isEqualTo(io.staffos.semantic.model.Enums.Additivity.SEMI_ADDITIVE);
+        var selected =
+                auto.apply(
+                        scope,
+                        new Adoption(0, draft, plan.signature(), List.of("metric:" + stock.key())));
+        service.save("t1", "ada", draft.key(), selected, 0);
+        service.publish("t1", "ada", draft.key(), 1);
+        assertThat(value(scope, stock.key())).isEqualTo(5);
+        var duplicate = uploaded("duplicate_readings", "库存快照", header + data + "A,2026-02-04,1\n");
+        assertThat(
+                        service.automatic(scope, duplicate.key(), duplicate, 0)
+                                .preview(scope, 0)
+                                .metrics())
+                .isEmpty();
+    }
+
+    @Test
+    void fileIdentityExpiresWithTheBatch() {
+        var scope = DemoModel.admin("ada");
+        String header = "检验单编号,检验日期,取样重量（克）\n";
+        var spec = uploaded("batch_identity", "检验明细", header + "A,2026-01-03,8\nB,2026-01-04,9\n");
+        var auto = service.automatic(scope, spec.key(), spec, 0);
+        var plan = auto.preview(scope, 0);
+        var d = auto.apply(scope, new Adoption(0, spec, plan.signature(), List.of("grain")));
+        assertThat(d.grainEvidence().batchOnly()).isTrue();
+        service.save("t1", "ada", spec.key(), d, 0);
+        service.publish("t1", "ada", spec.key(), 1);
+        var candidate = ontology.suggestions(scope, spec.key(), 0, true).getFirst();
+        assertThat(candidate.basis()).contains("仅当前文件批次", "field_1");
+        var source = sources.get("t1", spec.dataSource());
+        files.update(
+                source,
+                "ada",
+                source.version(),
+                FileSources.Mode.REPLACE,
+                sheet(header + "A,2026-01-03,8\nA,2026-01-04,9\n"),
+                null);
+        assertThat(ontology.suggestions(scope, spec.key(), 0, true)).isEmpty();
+        var request =
+                new AdoptionRequest(
+                        0, candidate.candidateId(), true, null, null, null, null, null, null);
+        assertThatThrownBy(() -> ontology.adopt(scope, spec.key(), true, request))
+                .isInstanceOf(BiException.class);
     }
 
     @Test
@@ -1266,6 +1446,10 @@ class AutoModelApiTest extends IsolatedApiTestSupport {
                         "区域编号,登记日期,业务金额（元）\nA,2026-03-01,15\nB,2026-03-02,19\n");
         var plan = service.automatic(scope, draft.key(), draft, 0).preview(scope, 0);
         assertThat(plan.fields().getFirst().role()).isEqualTo(SemanticType.DIMENSION);
+        var adopted =
+                service.automatic(scope, draft.key(), draft, 0)
+                        .apply(scope, new Adoption(0, draft, plan.signature(), List.of("grain")));
+        assertThat(adopted.grainEvidence()).isNull();
         var ambiguous =
                 uploaded(
                         "raw_both",

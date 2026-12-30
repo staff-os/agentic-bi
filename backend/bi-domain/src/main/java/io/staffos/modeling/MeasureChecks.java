@@ -47,6 +47,14 @@ final class MeasureChecks {
                     || !draft.base().alias().equals(field.alias())) {
                 continue;
             }
+            if (metric.fileEvidence() != null
+                    && StockSnapshot.marked(UnitClaims.header(base.getFirst(), field))) {
+                if (!validStock(sources, source, draft, base.getFirst(), field, metric)) {
+                    issues.add(
+                            Issue.error("metric:" + metric.key(), "库存建议必须按期末核算，并复查快照日期、对象键和计量单位。"));
+                }
+                continue;
+            }
             if (agg.function() == AggFunction.SUM
                     && EventAttendance.claimed(UnitClaims.header(base.getFirst(), field), metric)) {
                 if (!EventAttendance.verified(
@@ -69,6 +77,28 @@ final class MeasureChecks {
                 issues.add(Issue.error("metric:" + metric.key(), problem));
             }
         }
+    }
+
+    private static boolean validStock(
+            DataSourceService sources,
+            DataSourceRecord source,
+            DatasetSpec draft,
+            TableMeta table,
+            FieldSpec field,
+            MetricSpec metric) {
+        String header = UnitClaims.header(table, field);
+        var label = FileMeasure.read(field.name(), header, field.description());
+        var aggregation = metric.aggregation();
+        return source.type() == io.staffos.datasource.DataSourceType.FILE
+                && !protectedField(table, field)
+                && metric.additivity() == io.staffos.semantic.model.Enums.Additivity.SEMI_ADDITIVE
+                && aggregation != null
+                && aggregation.function() == AggFunction.SUM
+                && label != null
+                && UnitEvidence.same(label.unit(), metric.unit())
+                && StockSnapshot.supported(field, header, label.name(), metric.unit())
+                && FileGrain.current(source, draft, metric)
+                && StockSnapshot.ready(draft, table, List.of(), source, sources);
     }
 
     private static @Nullable String problem(

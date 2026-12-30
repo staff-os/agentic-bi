@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronsUpDown,
   Database,
+  Network,
   Ellipsis,
   Layers,
   Plus,
@@ -38,6 +39,7 @@ interface ListProps {
   setState: Dispatch<SetStateAction<DatasetCatalogState>>
   onOpen: (key: string) => void
   onCreate: () => void
+  onModeling: () => void
   onOntology: () => void
   onReconcile: () => void
 }
@@ -173,6 +175,7 @@ export function DatasetList({
   state,
   setState,
   onCreate,
+  onModeling,
   onOntology,
   onOpen,
   onReconcile,
@@ -227,7 +230,10 @@ export function DatasetList({
             <ActionMenu
               label="更多数据集操作"
               iconOnly
-              actions={[{ label: '财务对账', icon: Scale, onSelect: onReconcile }]}
+              actions={[
+                { label: '整库建模', icon: Network, onSelect: onModeling },
+                { label: '财务对账', icon: Scale, onSelect: onReconcile },
+              ]}
             >
               <Ellipsis size={17} aria-hidden="true" />
             </ActionMenu>

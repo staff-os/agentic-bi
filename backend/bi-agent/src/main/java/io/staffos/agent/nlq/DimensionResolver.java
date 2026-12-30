@@ -21,7 +21,8 @@ final class DimensionResolver {
 
     private record Term(Kind kind, String text) {}
 
-    static Result resolve(List<Hit> hits, SemanticModel model, Scope scope, Turn turn) {
+    static Result resolve(
+            String question, List<Hit> hits, SemanticModel model, Scope scope, Turn turn) {
         List<String> metrics =
                 hits.stream()
                         .filter(h -> h.kind() == Kind.METRIC)
@@ -76,6 +77,17 @@ final class DimensionResolver {
                 }
                 selected.put(entry.getKey(), choice.value());
             } else if (candidates.isEmpty()) {
+                if (sources.size() > 1) {
+                    return new Result(
+                            List.of(),
+                            new ParseOutcome.Clarify(
+                                    "「"
+                                            + entry.getKey().text()
+                                            + "」在不同数据集中的定义无法对齐。请指定同一份数据集的指标，或先确认共同维度。",
+                                    "revise",
+                                    question,
+                                    List.of()));
+                }
                 throw new BiException(
                         ErrorCode.INVALID_QUERY,
                         "所选指标没有共同的「" + entry.getKey().text() + "」维度，请切换指标或数据集");

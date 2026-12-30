@@ -1,28 +1,56 @@
 package io.staffos.app.intelligence;
 
 import io.staffos.common.Hashing;
+import io.staffos.language.Vocabulary;
 import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
-/** 无模型部署使用字符一至三元组、业务词扩展和逆文档频率加权。 */
+/** 只用当前身份的目录学习词项权重。同义词证据只影响推荐，不能授权执行。 */
 final class TermVectors {
-    private static final List<List<String>> CONCEPTS =
-            List.of(
-                    List.of("销售额", "交易额", "成交额", "成交金额", "销售金额", "销售收入", "gmv"),
-                    List.of("订单量", "成交笔数", "下单笔数", "订单数", "单量"),
-                    List.of("退款金额", "退款额", "退货金额", "退了多少钱"),
-                    List.of("支付转化率", "支付成功率", "支付转化", "付款转化率"),
-                    List.of("库存", "存货", "结存", "库存量"));
+    private static final Vocabulary TERMS = Vocabulary.of("concepts");
+    private static final java.util.regex.Pattern ENDING =
+            java.util.regex.Pattern.compile(TERMS.rx("label.ending") + "$");
+    private static final java.util.regex.Pattern COUNT =
+            java.util.regex.Pattern.compile(
+                    Vocabulary.of("conditions").rx("ask.count") + "([\\p{L}]{1,8})$");
+    private static final java.util.regex.Pattern COUNT_END =
+            java.util.regex.Pattern.compile(TERMS.rx("label.count") + "$");
+    private final Map<String, String> counters = new HashMap<>();
+    private final Map<String, String> labels = new HashMap<>();
     private final Map<String, Double> idf = new HashMap<>();
 
     TermVectors(List<CatalogGraph.Document> docs) {
         for (var d : docs) {
             terms(d.text()).keySet().forEach(k -> idf.merge(k, 1.0, Double::sum));
+            Stream.concat(Stream.of(d.name()), d.aliases().stream())
+                    .map(TermVectors::clean)
+                    .map(String::strip)
+                    .distinct()
+                    .forEach(t -> {
+                        index(t, d.key());
+                        var end = COUNT_END.matcher(t);
+                        if (end.find() && end.start() > 0) {
+                            counters.merge(
+                                    t.substring(0, end.start()), d.key(), TermVectors::unique);
+                        }
+                        index(ENDING.matcher(t).replaceFirst(""), d.key());
+                    });
         }
         idf.replaceAll((key, n) -> 1 + Math.log((1.0 + docs.size()) / (1 + n)));
+    }
+
+    private static String unique(String a, String b) {
+        return a.equals(b) ? a : "";
+    }
+
+    private void index(String word, String key) {
+        if (word.length() >= 2 && !word.isBlank()) {
+            labels.merge(word, key, TermVectors::unique);
+        }
     }
 
     static String clean(String s) {
@@ -34,11 +62,6 @@ final class TermVectors {
     private static Map<String, Double> terms(String input) {
         String text = clean(input);
         Map<String, Double> out = new HashMap<>();
-        for (int i = 0; i < CONCEPTS.size(); i++) {
-            if (CONCEPTS.get(i).stream().anyMatch(text::contains)) {
-                out.put("concept" + i, 8.0);
-            }
-        }
         for (String word : text.split(" ")) {
             for (int n = 1; n <= 3; n++) {
                 for (int i = 0; i + n <= word.length(); i++) {
@@ -50,13 +73,38 @@ final class TermVectors {
     }
 
     double[] encode(String text) {
+        var request = clean(text).strip();
+        var period = ObjectGrammar.RELATIVE.matcher(request);
+        if (!labels.containsKey(request) && period.lookingAt() && period.end() < request.length()) {
+            request = request.substring(period.end()).strip();
+        }
+        var words = terms(request);
+        var stem = ENDING.matcher(request).replaceFirst("");
+        var key = labels.getOrDefault(request, labels.getOrDefault(stem, ""));
+        var count = COUNT.matcher(request);
+        if (key.isEmpty() && !labels.containsKey(request) && count.find()) {
+            key = counters.getOrDefault(count.group(1), "");
+        }
+        if (!key.isEmpty()) {
+            words.put("metric:" + key, 8.0);
+        }
+        return vector(words);
+    }
+
+    double[] document(CatalogGraph.Document doc) {
+        var words = terms(doc.text());
+        terms(doc.name()).forEach((term, count) -> words.merge(term, count, Double::sum));
+        words.put("metric:" + doc.key(), 8.0);
+        return vector(words);
+    }
+
+    private double[] vector(Map<String, Double> words) {
         double[] v = new double[512];
-        terms(text)
-                .forEach((k, count) -> {
-                    int hash = Hashing.sha256(k).substring(0, 8).hashCode();
-                    v[Math.floorMod(hash, v.length)] +=
-                            (hash < 0 ? -1 : 1) * Math.sqrt(count) * idf.getOrDefault(k, 1.0);
-                });
+        words.forEach((k, count) -> {
+            int hash = Hashing.sha256(k).substring(0, 8).hashCode();
+            v[Math.floorMod(hash, v.length)] +=
+                    (hash < 0 ? -1 : 1) * Math.sqrt(count) * idf.getOrDefault(k, 1.0);
+        });
         return normalize(v);
     }
 

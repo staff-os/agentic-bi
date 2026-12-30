@@ -1,0 +1,12 @@
+{
+  "per": ["per"],
+  "basis.litre": ["liter", "litre"],
+  "basis.kilogram": ["kilogram"],
+  "basis.kilometre": ["kilometer", "kilometre"],
+  "basis.hour": ["hour"],
+  "basis.minute": ["minute"],
+  "basis.second": ["second"],
+  "basis.tonne": ["tonne"],
+  "basis.gram": ["gram"],
+  "basis.metre": ["meter", "metre"]
+}
