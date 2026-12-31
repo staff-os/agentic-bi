@@ -3,7 +3,7 @@
 # 退出码：0 成功，1 出错，3 目标版本未通过验收且已恢复原版本，4 未通过且没有可恢复的版本。
 set -euo pipefail
 umask 077
-root=$(cd "$(dirname "$0")/../.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd -P)
 command=${1:-status}
 mkdir -p "$root/backups" "$root/failures"
 exec 9>>"$root/lock"
@@ -13,9 +13,11 @@ read_state() { cat "$root/$1" 2>/dev/null || true; }
 say() { echo "[测试环境] $*"; }
 
 dc() {
-  local sha=$1
+  local sha=$1 project
+  project=$(sed -n 's/^BI_TEST_PROJECT=//p' "$root/env")
+  [ -n "$project" ] || { echo "$root/env 缺少 BI_TEST_PROJECT" >&2; return 1; }
   shift
-  BI_TEST_SHA=$sha docker compose -p "$(basename "$root")" --env-file "$root/env" -f "$root/releases/$sha/docker-compose.yml" "$@"
+  BI_TEST_SHA=$sha docker compose -p "$project" --env-file "$root/env" -f "$root/releases/$sha/docker-compose.yml" "$@"
 }
 
 init_env() {
@@ -23,6 +25,8 @@ init_env() {
   # 密钥只在测试机生成和保存，不经过开发机，也不输出。
   secret() { openssl rand -hex 24; }
   {
+    # 按完整路径区分，不同上级目录下的同名目录不会共用容器和数据库。
+    echo "BI_TEST_PROJECT=$(basename "$root")-$(printf %s "$root" | sha256sum | cut -c1-10)"
     echo "BI_DB_PASSWORD=$(secret)"
     echo "BI_JWT_SECRET=$(secret)"
     echo "BI_DATASOURCE_SECRET_KEY=$(openssl rand -base64 32)"

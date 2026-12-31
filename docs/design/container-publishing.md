@@ -62,7 +62,7 @@ node scripts/deploy-test.mjs status             # 当前版本、可回滚的版
 node scripts/deploy-test.mjs rollback           # 回到上一个版本
 ```
 
-测试机取 Git 配置 `bi.testHost`，没有时用预检的 `bi.preprHost`。环境使用独立的 Compose 项目、数据库卷和 8092 端口，默认目录 `/opt/staffos-test/bi-accept`，可用环境变量 `BI_TEST_DIR` 改为其他绝对路径。目录名就是 Compose 项目名，不同目录互不影响，同时运行时需在各自的 `env` 中改用不同端口。测试机需要 Docker Compose、Python 3、OpenSSL 和 flock。
+测试机取 Git 配置 `bi.testHost`，没有时用预检的 `bi.preprHost`。环境使用独立的 Compose 项目、数据库卷和 8092 端口，默认目录 `/opt/staffos-test/bi-accept`，可用环境变量 `BI_TEST_DIR` 改为其他绝对路径。首次部署时按完整路径生成 Compose 项目名，记录在 `env` 的 `BI_TEST_PROJECT`，不同目录互不影响，之后不要修改。同时运行时需在各自的 `env` 中改用不同端口。测试机需要 Docker Compose、Python 3、OpenSSL 和 flock。
 
 - 只部署 origin/main 上已发布 `sha-` 镜像的提交。镜像由执行命令的电脑下载，逐层校验摘要后经 SSH 载入，测试机不需要访问 GitHub。
 - 启动后核对首页和脚本、未登录被拒绝、管理员登录与身份、一次演示数据问数。只启用内置演示数据，不连接模型、邮件和外部系统。

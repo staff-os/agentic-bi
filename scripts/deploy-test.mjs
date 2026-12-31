@@ -27,7 +27,7 @@ export function target(host, dir) {
   if (!/^\/[A-Za-z0-9._/-]+$/.test(dir) || dir.split('/').includes('..') || dir.split('/').filter(Boolean).length < 2) {
     throw new Error('部署目录必须是至少两级的绝对路径')
   }
-  // 目录名同时是 Compose 项目名，不同目录的容器和数据互不影响。
+  // 目录名是 Compose 项目名的前一部分，须符合 Compose 的命名规则。
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(dir.split('/').filter(Boolean).pop())) throw new Error('部署目录名只能用小写字母、数字、下划线和连字符')
   return { host, dir }
 }

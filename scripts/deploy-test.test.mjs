@@ -32,8 +32,9 @@ test('只取唯一的 linux/amd64 镜像，内容必须与摘要一致', async t
 })
 
 /** 用替身代替 docker 和验收脚本，只验证发布脚本自己的状态变化。 */
-function release(t) {
-  const root = temp(t)
+function release(t, name = '') {
+  const root = join(temp(t), name)
+  mkdirSync(root, { recursive: true })
   const bin = join(root, 'bin')
   mkdirSync(bin)
   const fake = (name, body) => { writeFileSync(join(bin, name), '#!/bin/sh\n' + body); chmodSync(join(bin, name), 0o755) }
@@ -82,9 +83,19 @@ test('升级失败时恢复原版本和升级前的数据库', linux, t => {
 })
 
 test('不同部署目录使用不同的容器项目', linux, t => {
-  const env = release(t)
-  env.run(A, ['deploy', A])
-  assert.match(env.calls(), new RegExp('compose -p ' + env.root.split('/').pop() + ' '))
+  const projects = [release(t, 'bi-accept'), release(t, 'bi-accept')].map(env => {
+    assert.equal(env.run(A, ['deploy', A]).status, 0)
+    const used = new Set([...env.calls().matchAll(/compose -p (\S+)/g)].map(m => m[1]))
+    assert.equal(used.size, 1)
+    const [name] = used
+    // 项目名记录在环境自己的配置里，再次部署和回滚不会变。
+    env.run(B, ['deploy', B])
+    env.run(B, ['rollback'])
+    assert.ok([...env.calls().matchAll(/compose -p (\S+)/g)].every(m => m[1] === name))
+    return name
+  })
+  assert.match(projects[0], /^bi-accept-[0-9a-f]{10}$/)
+  assert.notEqual(projects[0], projects[1], '目录名相同但上级目录不同时也必须隔离')
 })
 
 test('部署中断后先恢复升级前的数据，再继续部署', linux, t => {
