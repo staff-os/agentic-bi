@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Attention, decide, deliver, latestChecks } from './deliver.mjs'
+import { Attention, allNodes, decide, deliver, latestChecks } from './deliver.mjs'
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40)
 const check = (name, state = 'passed') => ({ name, state, url: 'https://example.test/' + name })
@@ -33,6 +33,12 @@ test('重跑后以最近一次检查为准，取消算失败', () => {
   assert.equal(latestChecks([node('CANCELLED', '1')])[0].state, 'failed')
   assert.equal(latestChecks([node(null, '1')])[0].state, 'pending')
   assert.equal(latestChecks([{ context: 'x', state: 'PENDING', createdAt: '1' }])[0].state, 'pending')
+})
+
+test('讨论或检查没有读全时停下，不能只看第一页', () => {
+  assert.deepEqual(allNodes({ pageInfo: { hasNextPage: false }, nodes: [1] }, '讨论'), [1])
+  assert.deepEqual(allNodes(undefined, '检查'), [])
+  assert.throws(() => allNodes({ pageInfo: { hasNextPage: true }, nodes: [1] }, '讨论'), error => error instanceof Attention && /讨论/.test(error.message))
 })
 
 /** 依次返回给定快照，最后一个重复使用，并记录所有写操作。 */
@@ -123,6 +129,12 @@ test('审查没有开始时只申请一次，已开始则不打扰', async () =>
   const running = fake([{ ...idle, reviewStarted: true }])
   await assert.rejects(deliver(running, { merge: true }), /等待超时/)
   assert.deepEqual(running.calls, ['submit'])
+})
+
+test('合并后偶发的查询失败不中断，连续失败才报错', async () => {
+  const flaky = count => async () => { if (count-- > 0) throw new Error('网络中断'); return true }
+  assert.equal((await deliver(fake([merged], { published: flaky(4) }), { merge: true })).merged, true)
+  await assert.rejects(deliver(fake([merged], { published: flaky(5) }), { merge: true }), error => !(error instanceof Attention) && /网络中断/.test(error.message))
 })
 
 test('合并后主线检查或发布失败要报告，没有触发也不能算完成', async () => {

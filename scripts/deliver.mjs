@@ -55,6 +55,29 @@ export function latestChecks(nodes) {
   return [...checks.values()]
 }
 
+/** 分页没有读全时不能下结论，否则后面几页的失败检查或未解决意见会被漏掉。 */
+export function allNodes(connection, what) {
+  if (connection?.pageInfo.hasNextPage) throw new Attention(what + '超过 100 项，无法完整核对，请人工确认')
+  return connection?.nodes ?? []
+}
+
+/** 等待可能超过一小时，偶发的网络错误不中断，连续五次失败才报错。 */
+function tolerant(io, what, read) {
+  let failures = 0
+  return async () => {
+    try {
+      const value = await read()
+      failures = 0
+      return { value }
+    } catch (error) {
+      failures += 1
+      if (error instanceof Attention || failures >= 5) throw error
+      io.log(what + '失败，稍后重试（' + failures + '/5）')
+      return {}
+    }
+  }
+}
+
 /** 流程本身，所有外部操作由 io 提供，便于用替身验证每个分支。 */
 export async function deliver(io, { merge, limit = 90 * MINUTE, interval = MINUTE / 2 }) {
   // 合并后的核对中断过时直接续查，不能再提交一次已合并的候选。
@@ -69,18 +92,13 @@ export async function deliver(io, { merge, limit = 90 * MINUTE, interval = MINUT
   let since = io.now()
   let requested = ''
   const deadline = since + limit
-  let failures = 0
+  const read = tolerant(io, '读取 PR', () => io.read(number))
   for (;;) {
-    let pr
-    try { pr = await io.read(number) } catch (error) {
-      // 等待可能超过一小时，偶发的网络错误不中断，连续失败才报错。
-      failures += 1
-      if (failures >= 5) throw error
-      io.log('读取 PR 失败，稍后重试（' + failures + '/5）')
+    const { value: pr } = await read()
+    if (!pr) {
       await io.sleep(interval)
       continue
     }
-    failures = 0
     const { next, why, details = [] } = decide(pr, sha)
     // 刚推送后 GitHub 可能短暂返回旧提交，两分钟后仍不一致才认为有他人提交。
     if (next === 'moved' && io.now() - since <= 2 * MINUTE) {
@@ -118,7 +136,8 @@ async function verify(io, number, interval) {
   const commit = await io.mergeCommit(number)
   const until = async (what, done) => {
     const end = io.now() + 40 * MINUTE
-    while (!await done()) {
+    const poll = tolerant(io, '核对' + what, done)
+    while (!(await poll()).value) {
       if (io.now() > end) throw new Attention('已合并，但没有等到' + what)
       await io.sleep(interval)
     }
@@ -145,7 +164,7 @@ export function live(title, body) {
   const request = (path, ...args) => JSON.parse(gh('api', 'repos/' + repo + '/' + path, ...args))
   const query = `query($number:Int!){repository(owner:"staff-os",name:"agentic-bi"){pullRequest(number:$number){
     state headRefOid mergeStateStatus
-    reviewThreads(first:100){nodes{isResolved path line comments(first:1){nodes{url}}}}
+    reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved path line comments(first:1){nodes{url}}}}
     commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{
       ... on CheckRun{name conclusion startedAt detailsUrl} ... on StatusContext{context state createdAt targetUrl}}}}}}}}}}`
   // 记在分支配置里，换工作树或重新执行仍有效，删除分支时一并清除。
@@ -177,15 +196,15 @@ export function live(title, body) {
     },
     read(number) {
       const pr = JSON.parse(gh('api', 'graphql', '-f', 'query=' + query, '-F', 'number=' + number)).data.repository.pullRequest
-      const contexts = pr.commits.nodes[0].commit.statusCheckRollup?.contexts
-      if (contexts?.pageInfo.hasNextPage) throw new Error('检查超过 100 项，无法完整核对')
+      const checks = allNodes(pr.commits.nodes[0].commit.statusCheckRollup?.contexts, '检查')
+      const threads = allNodes(pr.reviewThreads, '审查讨论')
       const review = pr.state === 'OPEN' ? reconcile(String(number), false, request) : null
       return {
         state: pr.state,
         head: pr.headRefOid,
         merge: pr.mergeStateStatus,
-        checks: latestChecks(contexts?.nodes ?? []),
-        threads: pr.reviewThreads.nodes.filter(t => !t.isResolved).map(t => t.path + ':' + (t.line ?? '?') + ' ' + t.comments.nodes[0]?.url),
+        checks: latestChecks(checks),
+        threads: threads.filter(t => !t.isResolved).map(t => t.path + ':' + (t.line ?? '?') + ' ' + t.comments.nodes[0]?.url),
         // 审查摘要按提交核对，读取期间分支变化时为空，下一轮重读。
         review: review?.sha === pr.headRefOid ? review.state : 'pending',
         reviewNote: review?.description ?? '',
