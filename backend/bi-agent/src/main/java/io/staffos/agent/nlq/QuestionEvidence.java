@@ -40,11 +40,12 @@ record QuestionEvidence(
             var plain = SpokenOrder.withoutDirection(text);
             var ranking = Ranking.of(plain);
             LanguageRequest.Rank rank = null;
-            if (ranking.top() != null && direction == null) {
+            var top = ranking.top();
+            if (top != null && direction == null) {
                 if (Ranking.in(plain.substring(ranking.at() + 1))) {
                     return null;
                 }
-                rank = new LanguageRequest.Rank(ranking.top(), ranking.ascending());
+                rank = new LanguageRequest.Rank(top, ranking.ascending());
                 plain = Ranking.unranked(plain).strip();
             } else if (direction != null && ranking.at() < 0) {
                 rank = new LanguageRequest.Rank(0, direction);
@@ -168,15 +169,15 @@ record QuestionEvidence(
         if (Objects.equals(time.grain(), actual.grain())) {
             return true;
         }
+        var range = actual.range();
         if (time.grain() != null
-                || actual.range() == null
+                || range == null
                 || !time.compare().isEmpty()
-                || !Integer.valueOf(1).equals(actual.range().n())) {
+                || !Integer.valueOf(1).equals(range.n())) {
             return false;
         }
-        return ("week".equals(actual.grain()) && "last_n_weeks".equals(actual.range().relative()))
-                || ("month".equals(actual.grain())
-                        && "last_n_months".equals(actual.range().relative()));
+        return ("week".equals(actual.grain()) && "last_n_weeks".equals(range.relative()))
+                || ("month".equals(actual.grain()) && "last_n_months".equals(range.relative()));
     }
 
     private void numeric(SemanticQuery candidate, Items items) {
@@ -248,7 +249,8 @@ record QuestionEvidence(
         }
         var ref = candidate.metrics().getFirst();
         var actual = resolver.resolve(model, metric, ref.caliber(), scope.userId()).caliber();
-        var field = candidate.time() == null ? null : candidate.time().field();
+        var time = candidate.time();
+        var field = time == null ? null : time.field();
         items.check(
                 Aspect.TIME_ROLE,
                 expected.timeField().equals(field == null ? actual.timeField() : field),

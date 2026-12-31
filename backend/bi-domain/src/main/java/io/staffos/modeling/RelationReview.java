@@ -119,13 +119,16 @@ final class RelationReview {
             return false;
         }
         var c = model.caliber(m.defaultCaliber()).orElse(null);
-        return c != null
-                && c.status() == CaliberStatus.ACTIVE
+        if (c == null) {
+            return false;
+        }
+        var aggregation = c.aggregation();
+        return c.status() == CaliberStatus.ACTIVE
                 && draft.key().equals(c.dataset())
                 && c.filters().isEmpty()
                 && c.additivity() == Additivity.ADDITIVE
-                && c.aggregation() != null
-                && c.aggregation().fn() == AggFunction.SUM
-                && c.aggregation().field().equals(field);
+                && aggregation != null
+                && aggregation.fn() == AggFunction.SUM
+                && aggregation.field().equals(field);
     }
 }

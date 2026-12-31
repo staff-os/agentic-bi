@@ -31,4 +31,11 @@
   <Match>
     <Source name="~.*Test\.java"/>
   </Match>
+  <!-- The relation audit composes only identifier-quoted synced table and column names.
+       It does not interpolate business values or SQL from the request. -->
+  <Match>
+    <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
+    <Class name="io.staffos.datasource.jdbc.JoinAudit"/>
+    <Method name="read"/>
+  </Match>
 </FindBugsFilter>
