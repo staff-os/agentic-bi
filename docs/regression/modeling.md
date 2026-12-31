@@ -30,6 +30,10 @@
 
 修改口径生效日期或分段底表（`CaliberTimeline`、`BaseTables`、`TableFamily`、`SegmentChecks`）时，回归 CaliberTimelineTest、TableFamilyTest、CaliberDatesTest、SegmentedTablesTest、DateSwitchApiTest、CompilerSnapshotTest、MetricServiceTest、ModelingServiceTest、LineageTraceTest、SyncServiceTest、FreshnessProbeTest、dataset.test.ts、metrics.test.ts、@date-switch 和 @metric-access。口径生效日期只用于提示，不得改变取数，也不得与计划生效时间混用。没有日期的旧版本不得猜测日期。分段日期重叠、留空或缺列必须阻止发布，查询日期缺少底表时必须拒绝，不得少算。读取底表须经 `Dataset.baseTables` 或 `CaliberTimeline.baseSource`，未配置分段时编译快照不得变化。见[口径生效日期](../design/metric-management.md#55-口径生效日期)和[按日期切换底表](../design/dataset-modeling.md#59-按日期切换底表)。
 
+## 半累加窗口
+
+修改半累加窗口（`NonAdditiveSpec`、`NonAdditiveSql`、`SnapshotDay`）时，回归 NonAdditiveExecutionTest、NonAdditiveTest、CompilerSnapshotTest 和 QueryPeriodsTest。时间范围、行权限、查询筛选和口径过滤都先于取快照。各分组使用自己的最新或最早日期，同一天的多行全部计入。合计按整个区间重新取快照，不得把各周期相加。新增能力须在 NonAdditiveExecutionTest 中执行 SQL 并核对手算数值，只检查 SQL 文本不算覆盖。见[半累加窗口](../design/semantic-query-engine.md#35-分支聚合drill-across-与明细路径)。
+
 ## W7 与 W8
 
 W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、ReportDownloadApiTest、RelationBindingTest、OntologyApiTest、@quality-coverage、@answer-quality、@business-object。练习报告不得写入自动化准入。历史关系的 AS_OF 参数必须按方言绑定，隐私字段与重复键不得进入验证输出。数据校验与只读试编译分离。
