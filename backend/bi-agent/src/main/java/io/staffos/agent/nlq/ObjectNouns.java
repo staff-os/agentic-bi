@@ -169,7 +169,7 @@ final class ObjectNouns {
         }
         return !GroupingTerms.excluded(question, name)
                 && Pattern.compile(
-                                "(?:按照?|各个?|每一?个?|不同|分|和|与|及|跟|、)\\s*"
+                                LEXICON.expand("(?:{{object.also}})\\s*")
                                         + Pattern.quote(name)
                                         + "(?!数)",
                                 Pattern.CASE_INSENSITIVE)
