@@ -653,6 +653,34 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "要求的粒度(month)不一致");
+        assertRejectedByVerifier(
+                model,
+                "本月GMV月环比是多少",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "time": {"explicit": true, "range": "this_month", "compare": "wow"}
+                  }
+                }
+                """,
+                "对比方式(mom)不一致");
+        assertRejectedByVerifier(
+                model,
+                "2026年1月1日至2026年1月15日的GMV是多少",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "time": {"explicit": true, "start": "2026-01-01", "end": "2026-12-31"}
+                  }
+                }
+                """,
+                "原问题指定的时间段冲突");
         // 追问对已有正向包含条件的维度追加排除条件时，必须保留原有包含集合
         var prevIn =
                 new QuestionFrame(

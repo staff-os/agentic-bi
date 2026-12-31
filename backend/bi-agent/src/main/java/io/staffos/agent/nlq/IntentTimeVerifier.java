@@ -141,12 +141,21 @@ final class IntentTimeVerifier {
             return compare;
         }
         String asked = TimePhrases.compare(question, askedRange, day);
-        boolean hasWord = asked != null || COMPARE_WORD.matcher(question).find();
+        var matcher = COMPARE_WORD.matcher(question);
+        boolean hasWord = asked != null || matcher.find();
         if (!hasWord) {
             throw new VerificationException("原问题未要求同期对比，请省略 time.compare");
         }
-        if (asked != null && "yoy".equals(asked) != "yoy".equals(compare)) {
-            throw new VerificationException("time.compare(" + compare + ") 与原问题对比方式不一致");
+        String expected = asked;
+        if (expected == null) {
+            String meaning = TIME_WORDS.meaning("compare", matcher.group());
+            if (COMPARES.contains(meaning)) {
+                expected = meaning;
+            }
+        }
+        if (expected != null && !expected.equals(compare)) {
+            throw new VerificationException(
+                    "time.compare(" + compare + ") 与原问题要求的对比方式(" + expected + ")不一致");
         }
         return compare;
     }
@@ -303,14 +312,14 @@ final class IntentTimeVerifier {
         boolean matches =
                 exp.start().equals(act.start())
                         && (exp.end().equals(act.end())
-                                || isSameOpenCalendarPeriod(asked, exp.end(), act.end()));
+                                || isSameOpenCalendarPeriod(asked, day, exp.end(), act.end()));
         if (!matches) {
             throw new VerificationException("时间范围与原问题指定的时间段冲突，请严格按原问题时间段设置 time");
         }
     }
 
     private static boolean isSameOpenCalendarPeriod(
-            TimePhrases.Range asked, LocalDate expEnd, LocalDate actEnd) {
+            TimePhrases.Range asked, Day day, LocalDate expEnd, LocalDate actEnd) {
         if (!actEnd.isAfter(expEnd)) {
             return false;
         }
@@ -328,7 +337,8 @@ final class IntentTimeVerifier {
         }
         Dates askedDates = asked.dates();
         return askedDates != null
-                && askedDates.start().getDayOfYear() == 1
+                && asked.label().matches("[0-9]{4}年")
+                && askedDates.end().equals(day.date())
                 && actEnd.equals(LocalDate.of(expEnd.getYear(), 12, 31));
     }
 
