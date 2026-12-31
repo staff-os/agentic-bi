@@ -9,6 +9,7 @@ import io.staffos.datasource.jdbc.ConnectionPools;
 import io.staffos.datasource.jdbc.ConnectionTester;
 import io.staffos.datasource.jdbc.ErrorClassifier;
 import io.staffos.datasource.jdbc.JdbcUrls;
+import io.staffos.datasource.jdbc.JoinAudit;
 import io.staffos.datasource.jdbc.KeyMetadata;
 import io.staffos.datasource.jdbc.MetadataReader;
 import io.staffos.datasource.jdbc.PreviewReader;
@@ -444,15 +445,58 @@ public final class DataSourceService implements AutoCloseable {
             String lookup,
             List<String> left,
             List<String> right) {
+        return inspectJoin(tenant, key, base, lookup, left, right, false);
+    }
+
+    /** 只在复核已采用的自动关联时要求覆盖整表。 */
+    public JoinCheck inspectJoin(
+            String tenant,
+            String key,
+            String base,
+            String lookup,
+            List<String> left,
+            List<String> right,
+            boolean requireComplete) {
         if (left.isEmpty() || left.size() > 8 || left.size() != right.size()) {
             throw new BiException(ErrorCode.INVALID_REQUEST, "候选关联需要 1–8 对键");
         }
         requireColumns(tenant, key, base, left);
         requireColumns(tenant, key, lookup, right);
         try (Connection c = connection(get(tenant, key))) {
-            return TableProfiler.inspect(c, base, lookup, left, right);
+            return TableProfiler.inspect(c, base, lookup, left, right, requireComplete);
         } catch (SQLException e) {
             return new JoinCheck(false, false, List.of(), 0, 0, "检查未完成");
+        }
+    }
+
+    /** 仅由受权复核入口传入已同步的键与度量。失败时不暴露驱动消息。 */
+    public Optional<JoinAudit> auditJoin(
+            String tenant,
+            DataSourceRecord expected,
+            String base,
+            String lookup,
+            List<String> left,
+            List<String> right,
+            List<String> primary,
+            List<String> measures) {
+        String key = expected.key();
+        if (!get(tenant, key).equals(expected)
+                || left.isEmpty()
+                || left.size() > 8
+                || left.size() != right.size()) {
+            return Optional.empty();
+        }
+        requireColumns(tenant, key, base, left);
+        requireColumns(tenant, key, base, primary);
+        requireColumns(tenant, key, base, measures);
+        requireColumns(tenant, key, lookup, right);
+        try (Connection c = connection(expected)) {
+            var result =
+                    JoinAudit.read(
+                            c, base, lookup, left, right, primary, measures, PROFILE_TIMEOUT);
+            return get(tenant, key).equals(expected) ? Optional.of(result) : Optional.empty();
+        } catch (SQLException | ArithmeticException e) {
+            return Optional.empty();
         }
     }
 

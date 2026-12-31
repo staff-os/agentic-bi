@@ -81,6 +81,7 @@ public class BusinessExplorer {
     private final AgentService agent;
     private final SessionEventStore events;
     private final OntologyEffect effects;
+    private final BusinessPlanCheck planCheck;
     private static final Pattern DEFINITION =
             Pattern.compile("^(?:什么是(.{1,64}?)|(.{1,64}?)(?:是什么|的定义|的业务定义|有哪些属性|有哪些关系))[？?。]?$");
 
@@ -91,7 +92,9 @@ public class BusinessExplorer {
             OntologyPaths paths,
             AgentService agent,
             SessionEventStore events,
-            OntologyEffect effects) {
+            OntologyEffect effects,
+            BusinessPlanCheck planCheck) {
+        this.planCheck = planCheck;
         this.effects = effects;
         this.semantics = semantics;
         this.planner = planner;
@@ -446,10 +449,10 @@ public class BusinessExplorer {
     private record Executed(Plan plan, QueryResult result) {}
 
     public QueryResult run(Scope scope, Execute request) {
-        return execute(scope, request).result();
+        return execute(scope, request, false).result();
     }
 
-    private Executed execute(Scope scope, Execute request) {
+    private Executed execute(Scope scope, Execute request, boolean chat) {
         if (request.session() == null) {
             throw hidden();
         }
@@ -457,6 +460,9 @@ public class BusinessExplorer {
         var selection = ticket.selection();
         var model = authorize(scope, selection);
         var plan = planner.plan(model, scope, selection, ticket.value());
+        if (chat) {
+            planCheck.verify(model, selection, plan);
+        }
         var result = queries.execute(plan.query(), plan.view(), scope);
         paths.current(scope, ticket.version(), ticket.access());
         if (ticket.revision() != planner.revision(scope.tenant())
@@ -500,7 +506,7 @@ public class BusinessExplorer {
             java.util.function.UnaryOperator<QueryResult> mask,
             boolean chat,
             boolean clarified) {
-        var execution = execute(scope, request);
+        var execution = execute(scope, request, chat);
         var plan = execution.plan();
         var result = mask.apply(execution.result());
         String session = request.session();

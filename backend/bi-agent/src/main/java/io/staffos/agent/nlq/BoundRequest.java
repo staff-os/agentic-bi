@@ -12,7 +12,7 @@ import io.staffos.query.protocol.TimeSpec;
 import java.util.List;
 import java.util.Optional;
 
-/** 离线对照使用的唯一解释，不代表通过了权限、成员或执行校验。 */
+/** 供离线对照和在线原句核对使用的唯一解释，不代表通过了权限、成员或执行校验。 */
 public final class BoundRequest {
     private final ParsedRequest request;
 

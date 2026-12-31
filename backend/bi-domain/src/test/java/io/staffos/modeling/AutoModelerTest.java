@@ -267,6 +267,115 @@ class AutoModelerTest {
     }
 
     @Test
+    void largeRelationNeedsExplicitReviewAndPublishingRechecksLiveRows() {
+        var r = create("fct_traffic_di");
+        var a = plan(r);
+        var draft =
+                apply(
+                        r,
+                        a,
+                        "join:" + relation(a, "dim_region").id(),
+                        "metric:" + a.metrics().getFirst().key());
+        var saved = fx.service.save("acme", "sam", r.key(), draft, r.version());
+        db.execute("INSERT INTO fct_traffic_di SELECT * FROM fct_traffic_di");
+        db.execute("INSERT INTO fct_traffic_di SELECT * FROM fct_traffic_di");
+        var admin = ModelingFixture.ADMIN;
+        long version = saved.version();
+        long rows = db.queryForObject("SELECT COUNT(*) FROM fct_traffic_di", Long.class);
+        assertThat(rows).isGreaterThan(10000);
+        assertThat(fx.service.validate("acme", r.key(), null).publishable()).isFalse();
+        assertThatThrownBy(() -> fx.service.publish("acme", "sam", r.key(), version))
+                .isInstanceOf(BiException.class);
+        assertThatThrownBy(() -> fx.service.validate(ModelingFixture.SAM, r.key(), version, true))
+                .isInstanceOf(BiException.class);
+        assertThatThrownBy(() -> fx.service.publish(ModelingFixture.SAM, r.key(), version, true))
+                .isInstanceOf(BiException.class);
+        assertThatThrownBy(() -> fx.service.recheckRelations(admin, r.key(), version + 1, false))
+                .isInstanceOf(BiException.class);
+        var review = fx.service.validate(admin, r.key(), version, true);
+        assertThat(review.publishable()).as(review.issues().toString()).isTrue();
+        var audit = review.relationAudits().getFirst();
+        assertThat(audit.status()).isEqualTo("PASSED");
+        assertThat(audit.beforeRows()).isEqualTo(rows);
+        assertThat(audit.afterRows()).isEqualTo(rows);
+        assertThat(audit.beforeIdentities()).isNull();
+        assertThat(audit.totals())
+                .singleElement()
+                .satisfies(t -> {
+                    assertThat(new java.math.BigDecimal(t.before()))
+                            .isEqualByComparingTo(
+                                    db.queryForObject(
+                                            "SELECT SUM(page_view) FROM fct_traffic_di",
+                                            java.math.BigDecimal.class));
+                    assertThat(t.after()).isEqualTo(t.before());
+                });
+        db.execute("INSERT INTO fct_traffic_di(region_code, page_view) VALUES('bad',10)");
+        var failed = fx.service.recheckRelations(admin, r.key(), version, false).getFirst();
+        assertThat(failed.status()).isEqualTo("FAILED");
+        assertThat(failed.unmatchedRows()).isOne();
+        assertThat(failed.toString()).doesNotContain("bad");
+        assertThatThrownBy(() -> fx.service.publish(admin, r.key(), version, true))
+                .isInstanceOf(BiException.class);
+        db.execute("DELETE FROM fct_traffic_di WHERE region_code='bad'");
+        var published = fx.service.publish(admin, r.key(), version, true);
+        assertThat(published.validation().relationAudits()).containsExactly(audit);
+        long current = published.record().version();
+        assertThat(fx.service.recheckRelations(admin, r.key(), current, true))
+                .containsExactly(audit);
+        db.execute("UPDATE fct_traffic_di SET region_code=null");
+        var missing = fx.service.recheckRelations(admin, r.key(), current, true).getFirst();
+        assertThat(missing.status()).isEqualTo("FAILED");
+        assertThat(missing.nullRows()).isEqualTo(rows);
+        db.execute("DELETE FROM fct_traffic_di");
+        assertThat(fx.service.recheckRelations(admin, r.key(), current, true).getFirst().status())
+                .isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void automaticReviewRequiresCurrentCompositeKeysAndAdminClearance() {
+        db.execute(
+                "CREATE TABLE dim_stores(org INT, code INT, label VARCHAR(30), PRIMARY"
+                        + " KEY(org,code))");
+        db.execute(
+                "CREATE TABLE fct_collections(org INT, line INT, shop INT, amount DECIMAL(12,2), dt"
+                        + " DATE, PRIMARY KEY(org,line), CONSTRAINT fk_store FOREIGN KEY(org,shop)"
+                        + " REFERENCES dim_stores(org,code))");
+        db.execute("INSERT INTO dim_stores VALUES(1,1,'one'),(2,1,'two')");
+        db.execute(
+                "INSERT INTO fct_collections"
+                        + " VALUES(1,1,1,120,CURRENT_DATE),(2,1,1,120,CURRENT_DATE)");
+        var r = create("fct_collections");
+        var a = plan(r);
+        var draft = apply(r, a, "join:" + relation(a, "dim_stores").id());
+        var saved = fx.service.save("acme", "sam", r.key(), draft, r.version());
+        var admin = ModelingFixture.ADMIN;
+        var restricted =
+                new io.staffos.common.Scope(
+                        "acme", "w", "low", admin.roles(), admin.attributes(), 1);
+        assertThatThrownBy(() ->
+                        fx.service.recheckRelations(restricted, r.key(), saved.version(), false))
+                .isInstanceOf(BiException.class);
+        var other =
+                new io.staffos.common.Scope(
+                        "other", "w", "other", admin.roles(), admin.attributes(), 3);
+        assertThatThrownBy(
+                        () -> fx.service.recheckRelations(other, r.key(), saved.version(), false))
+                .isInstanceOf(BiException.class);
+        var audit = fx.service.recheckRelations(admin, r.key(), saved.version(), false).getFirst();
+        assertThat(audit.status()).isEqualTo("PASSED");
+        assertThat(audit.beforeIdentities()).isEqualTo(2L);
+        assertThat(audit.afterIdentities()).isEqualTo(2L);
+        assertThat(audit.totals()).isEmpty();
+        db.execute("ALTER TABLE fct_collections DROP CONSTRAINT fk_store");
+        assertThat(
+                        fx.service
+                                .recheckRelations(admin, r.key(), saved.version(), false)
+                                .getFirst()
+                                .status())
+                .isEqualTo("UNKNOWN");
+    }
+
+    @Test
     void emptyBaseAndTimeoutAreNeverProof() {
         db.execute("DELETE FROM fct_traffic_di");
         var r = create("fct_traffic_di");

@@ -538,7 +538,22 @@ public final class AutoModeler {
         if (!finder().matches(join)) {
             return new JoinCheck(false, false, List.of(), 0, 0, "表结构或关联依据已变化，请移除后重新分析");
         }
-        return RelationFinder.probe(
-                sources, tenant, source.key(), base.name(), join.table(), join.keys());
+        return sources.inspectJoin(
+                tenant,
+                source.key(),
+                base.name(),
+                join.table(),
+                join.keys().stream().map(DatasetSpec.KeyPair::baseColumn).toList(),
+                join.keys().stream().map(DatasetSpec.KeyPair::lookupColumn).toList(),
+                true);
+    }
+
+    /** 先核对目录、实时键及配对关系，确认后才允许发起受权的全量聚合。 */
+    RelationAudit audit(JoinSpec join, Scope scope, boolean published) {
+        if (!finder().matches(join)) {
+            return RelationAudit.unknown(join.alias(), "表结构或关联依据已变化，请移除后重新分析");
+        }
+        return RelationReview.inspect(
+                sources, scope, source, draft, base, keys, model, published, join);
     }
 }

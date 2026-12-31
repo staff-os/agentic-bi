@@ -73,15 +73,33 @@ public final class TableProfiler {
     public static JoinCheck inspect(
             Connection c, String base, String lookup, List<String> left, List<String> right)
             throws SQLException {
-        return checkJoinFrom(
-                c,
-                Names.of(c).quoted(base),
-                lookup,
-                left,
-                right,
-                10000,
-                Duration.ofSeconds(3),
-                true);
+        return inspect(c, base, lookup, left, right, false);
+    }
+
+    /** 确认采用后多看一行，区分刚好达到上限与仍有未经核对的记录。 */
+    public static JoinCheck inspect(
+            Connection c,
+            String base,
+            String lookup,
+            List<String> left,
+            List<String> right,
+            boolean requireComplete)
+            throws SQLException {
+        int limit = 10_000;
+        var checked =
+                checkJoinFrom(
+                        c,
+                        Names.of(c).quoted(base),
+                        lookup,
+                        left,
+                        right,
+                        requireComplete ? limit + 1 : limit,
+                        Duration.ofSeconds(3),
+                        true);
+        if (requireComplete && checked.sampledRows() > limit) {
+            return new JoinCheck(false, false, List.of(), 0, 0, "超出有限验键范围，请由管理员确认全量复核后发布");
+        }
+        return checked;
     }
 
     private static JoinCheck checkJoinFrom(

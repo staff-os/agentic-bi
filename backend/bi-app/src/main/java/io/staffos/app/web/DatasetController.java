@@ -26,6 +26,7 @@ import io.staffos.modeling.ModelingService.CreateRequest;
 import io.staffos.modeling.ModelingService.JoinSuggestion;
 import io.staffos.modeling.ModelingService.Summary;
 import io.staffos.modeling.ModelingService.View;
+import io.staffos.modeling.RelationAudit;
 import io.staffos.modeling.SqlDatasets.SqlCheckResult;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.SemanticModel;
@@ -158,18 +159,25 @@ public class DatasetController {
      * @param joinChecks per join alias
      * @param changes differences from the published version
      * @param questions questions to try
+     * @param relationAudits 管理员授权的全量关联核验，普通检查为空
      */
     public record ValidationView(
             boolean publishable,
             List<Issue> issues,
             Map<String, JoinCheckView> joinChecks,
             List<String> changes,
-            List<String> questions) {
+            List<String> questions,
+            List<RelationAudit> relationAudits) {
         static ValidationView of(ModelingService.Validation v) {
             Map<String, JoinCheckView> checks = new LinkedHashMap<>();
             v.joinChecks().forEach((k, c) -> checks.put(k, JoinCheckView.of(c)));
             return new ValidationView(
-                    v.publishable(), v.issues(), checks, v.changes(), v.questions());
+                    v.publishable(),
+                    v.issues(),
+                    checks,
+                    v.changes(),
+                    v.questions(),
+                    v.relationAudits());
         }
     }
 
@@ -424,16 +432,39 @@ public class DatasetController {
 
     @PostMapping("/{key}/validate")
     public ValidationView validateDataset(
-            @PathVariable String key, @RequestBody(required = false) @Nullable DatasetSpec draft) {
+            @PathVariable String key,
+            @RequestBody(required = false) @Nullable DatasetSpec draft,
+            @RequestParam(defaultValue = "false") boolean full,
+            @RequestParam(required = false) @Nullable Long version) {
         Scope scope = steward();
+        if (full) {
+            if (draft != null || version == null) {
+                throw new BiException(ErrorCode.INVALID_REQUEST, "全量核验仅适用于指定版本的已保存草稿");
+            }
+            return ValidationView.of(service.validate(scope, key, version, true));
+        }
         return ValidationView.of(service.validate(scope.tenant(), key, draft));
+    }
+
+    /** 仅在管理员主动发起时核对已发布版本。历史检查不作为当前数据的凭证。 */
+    @PostMapping("/{key}/relation-audit")
+    @Audited("dataset.relation-audit")
+    public List<RelationAudit> auditPublishedRelations(
+            @PathVariable String key, @RequestParam long version) {
+        return service.recheckRelations(steward(), key, version, true);
     }
 
     @PostMapping("/{key}/publish")
     @Audited("dataset.publish")
-    public PublishView publishDataset(@PathVariable String key, @RequestParam long version) {
+    public PublishView publishDataset(
+            @PathVariable String key,
+            @RequestParam long version,
+            @RequestParam(defaultValue = "false") boolean full) {
         Scope scope = steward();
-        ModelingService.Published p = service.publish(scope.tenant(), scope.userId(), key, version);
+        ModelingService.Published p =
+                full
+                        ? service.publish(scope, key, version, true)
+                        : service.publish(scope.tenant(), scope.userId(), key, version);
         return new PublishView(
                 service.get(scope.tenant(), key),
                 p.modelVersion(),

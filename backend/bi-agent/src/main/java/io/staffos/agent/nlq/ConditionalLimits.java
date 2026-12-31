@@ -62,6 +62,14 @@ final class ConditionalLimits {
     private final Metric measure;
     private final List<Extra.RowLimit> rows = new ArrayList<>();
     private final List<Threshold> totals = new ArrayList<>();
+    private final List<Quantity> quantities = new ArrayList<>();
+
+    /** 仅对显式提供了单位并已成功换算的数值记录其归属层和标准值。 */
+    record Quantity(boolean row, io.staffos.query.protocol.FilterNode bound) {}
+
+    List<Quantity> quantities() {
+        return List.copyOf(quantities);
+    }
 
     ConditionalLimits(LanguageCatalog catalog, ConditionalText.Output output) {
         this.catalog = catalog;
@@ -181,6 +189,9 @@ final class ConditionalLimits {
             return false;
         }
         totals.add(new Threshold(measure.key(), op, value));
+        if (!unit.isBlank()) {
+            quantities.add(new Quantity(false, totals.getLast().node(null)));
+        }
         return true;
     }
 
@@ -249,6 +260,9 @@ final class ConditionalLimits {
             return false;
         }
         rows.add(new Extra.RowLimit(f.key(), name, "记录", op, value, selected.unit()));
+        if (!unit.isBlank()) {
+            quantities.add(new Quantity(true, rows.getLast().node()));
+        }
         return true;
     }
 
