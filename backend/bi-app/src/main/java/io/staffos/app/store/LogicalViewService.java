@@ -9,6 +9,7 @@ import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.SemanticModel.Owned;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.semantic.service.SemanticSearch;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -70,6 +71,106 @@ public class LogicalViewService {
                         .orElseThrow(
                                 () -> new BiException(ErrorCode.NOT_FOUND, "逻辑视图不存在或无权访问：" + key));
         return isSteward(scope) ? view : redactSql(view);
+    }
+
+    /** 原子批量导入逻辑视图：先全量校验，再在同一事务中落库并一次性刷新语义快照，避免部分生效。 */
+    @Transactional
+    public int applyBatch(Scope scope, List<LogicalViewRequest> requests) {
+        if (requests.isEmpty()) {
+            return 0;
+        }
+        SemanticModel tenantModel = semantics.current(scope);
+        SemanticModel rawModel = semantics.current();
+        List<LogicalView> toSave = new ArrayList<>();
+        List<Boolean> isUpdate = new ArrayList<>();
+        for (LogicalViewRequest req : requests) {
+            validate(req, tenantModel);
+            var existingOpt = tenantModel.logicalView(req.key());
+            if (existingOpt.isPresent()) {
+                LogicalView existing = existingOpt.get();
+                toSave.add(
+                        new LogicalView(
+                                req.key(),
+                                req.name().strip(),
+                                req.description(),
+                                req.domain(),
+                                req.dataSource(),
+                                req.sql().strip(),
+                                req.columns(),
+                                existing.owner().isBlank() ? scope.userId() : existing.owner(),
+                                existing.revision() + 1));
+                isUpdate.add(true);
+            } else {
+                if (rawModel.logicalView(req.key()).isPresent()) {
+                    throw new BiException(ErrorCode.CONFLICT, "逻辑视图标识已存在或已被占用：" + req.key());
+                }
+                toSave.add(
+                        new LogicalView(
+                                req.key(),
+                                req.name().strip(),
+                                req.description(),
+                                req.domain(),
+                                req.dataSource(),
+                                req.sql().strip(),
+                                req.columns(),
+                                scope.userId(),
+                                1L));
+                isUpdate.add(false);
+            }
+        }
+        for (int i = 0; i < toSave.size(); i++) {
+            LogicalView view = toSave.get(i);
+            if (isUpdate.get(i)) {
+                int rows =
+                        jdbc.sql(
+                                        """
+                                        UPDATE logical_view
+                                        SET name = ?, description = ?, domain = ?, data_source = ?,
+                                            sql_content = ?, columns_json = ?, lock_version = ?, updated_at = CURRENT_TIMESTAMP
+                                        WHERE tenant = ? AND view_key = ?
+                                        """)
+                                .params(
+                                        view.name(),
+                                        view.description(),
+                                        view.domain(),
+                                        view.dataSource(),
+                                        view.sql(),
+                                        json.writeValueAsString(view.columns()),
+                                        view.revision(),
+                                        scope.tenant(),
+                                        view.key())
+                                .update();
+                if (rows == 0) {
+                    throw new BiException(ErrorCode.CONFLICT, "无权更新逻辑视图：" + view.key());
+                }
+            } else {
+                jdbc.sql(
+                                """
+                                INSERT INTO logical_view
+                                (tenant, view_key, name, description, domain, data_source, sql_content, columns_json, owner, lock_version)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                """)
+                        .params(
+                                scope.tenant(),
+                                view.key(),
+                                view.name(),
+                                view.description(),
+                                view.domain(),
+                                view.dataSource(),
+                                view.sql(),
+                                json.writeValueAsString(view.columns()),
+                                view.owner(),
+                                view.revision())
+                        .update();
+            }
+        }
+        semantics.update(b -> {
+            for (LogicalView view : toSave) {
+                b.putLogicalView(view).own(Owned.LOGICAL_VIEW, view.key(), scope.tenant());
+            }
+            return b;
+        });
+        return toSave.size();
     }
 
     @Transactional

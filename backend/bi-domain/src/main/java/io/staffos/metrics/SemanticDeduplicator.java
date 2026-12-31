@@ -240,14 +240,24 @@ public final class SemanticDeduplicator {
         return filters.stream()
                 .map(f -> {
                     String op = f.op().toLowerCase(Locale.ROOT);
-                    var stream = f.values().stream().map(String::valueOf);
+                    var stream =
+                            f.values().stream()
+                                    .map(v -> {
+                                        String s = String.valueOf(v);
+                                        return s.length() + ":" + s;
+                                    });
                     if ("in".equals(op) || "not_in".equals(op)) {
                         stream = stream.sorted();
                     }
-                    return f.field().toLowerCase(Locale.ROOT)
+                    String field = f.field().toLowerCase(Locale.ROOT);
+                    return field.length()
+                            + ":"
+                            + field
+                            + "|"
+                            + op.length()
                             + ":"
                             + op
-                            + ":"
+                            + "|"
                             + stream.collect(Collectors.joining(","));
                 })
                 .sorted()

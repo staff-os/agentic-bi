@@ -239,26 +239,22 @@ public class SemanticWorkbenchService {
                                     .map(i -> i.key() + ": " + i.message())
                                     .collect(Collectors.joining("；")));
         }
-        int appliedViews = 0;
-        for (var v : parsed.logicalViews()) {
-            String sql = v.sql();
-            var req =
-                    new LogicalViewRequest(
-                            v.key(),
-                            v.name(),
-                            v.description(),
-                            v.domain(),
-                            v.dataSource(),
-                            sql == null ? "" : sql,
-                            v.columns(),
-                            null);
-            if (current.logicalView(v.key()).isPresent()) {
-                logicalViews.update(scope, v.key(), req);
-            } else {
-                logicalViews.create(scope, req);
-            }
-            appliedViews++;
-        }
+        List<LogicalViewRequest> viewReqs =
+                parsed.logicalViews().stream()
+                        .map(v -> {
+                            String sql = v.sql();
+                            return new LogicalViewRequest(
+                                    v.key(),
+                                    v.name(),
+                                    v.description(),
+                                    v.domain(),
+                                    v.dataSource(),
+                                    sql == null ? "" : sql,
+                                    v.columns(),
+                                    null);
+                        })
+                        .toList();
+        int appliedViews = logicalViews.applyBatch(scope, viewReqs);
         List<SemanticYamlCodec.DiffEntry> pending =
                 res.diffs().stream().filter(d -> !"logicalView".equals(d.kind())).toList();
         List<String> notices = new ArrayList<>();
