@@ -1176,6 +1176,92 @@ class SemanticIntentParsingTest {
                                 "去掉刚才那个门槛，只看后一个", model, alice, new Turn(prevHaving, null));
         assertThat(droppedHaving.source()).isEqualTo("model");
         assertThat(droppedHaving.frame().thresholds()).isEmpty();
+
+        // 结构化追问省略 order_by/limit 时保留前轮排名条件；显式看全部或去掉排名时取消
+        var prevRanked =
+                new QuestionFrame(
+                        List.of("gmv", "order_cnt"),
+                        List.of("channel"),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        null,
+                        null,
+                        2,
+                        false,
+                        null,
+                        List.of(),
+                        io.staffos.agent.nlq.Extra.NONE);
+        var keepRankLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "dimensions": ["channel"],
+                                    "time": {"explicit": false, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var keptRank =
+                (ParseOutcome.Understood)
+                        keepRankLlm.parse("看前者，其他条件不变", model, alice, new Turn(prevRanked, null));
+        assertThat(keptRank.source()).isEqualTo("model");
+        assertThat(keptRank.frame().metrics()).containsExactly("gmv");
+        assertThat(keptRank.frame().top()).isEqualTo(2);
+        assertThat(keptRank.frame().ascending()).isFalse();
+
+        var droppedRank =
+                (ParseOutcome.Understood)
+                        keepRankLlm.parse("看前者，去掉刚才那个约束", model, alice, new Turn(prevRanked, null));
+        assertThat(droppedRank.source()).isEqualTo("model");
+        assertThat(droppedRank.frame().top()).isNull();
+
+        // 节假日同比问数在结构化路径中必须保留识别出的去年同节日区间（而非简单日历减一年）
+        var holidayFixture = new AgentFixture(null, AgentFixture.holidays(2025, 2026));
+        var holidayRules = new RuleBasedQuestionParser(holidayFixture.queries);
+        var holidayLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "time": {
+                                      "explicit": true,
+                                      "start": "2026-10-01",
+                                      "end": "2026-10-07",
+                                      "compare": "yoy"
+                                    }
+                                  }
+                                }
+                                """,
+                        holidayFixture.queries,
+                        holidayRules);
+        var holidayOut =
+                (ParseOutcome.Understood)
+                        holidayLlm.parse(
+                                "国庆期间GMV同比是多少",
+                                holidayFixture.semantics.current(),
+                                DemoModel.steward("sam"));
+        assertThat(holidayOut.source()).isEqualTo("model");
+        assertThat(holidayOut.query().time().range().lastYear())
+                .isEqualTo(
+                        new io.staffos.query.protocol.TimeSpec.Span(
+                                java.time.LocalDate.of(2025, 10, 1),
+                                java.time.LocalDate.of(2025, 10, 8)));
     }
 
     private void assertRejectedByVerifier(

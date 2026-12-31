@@ -528,6 +528,68 @@ final class IntentFilterBinder {
             @Nullable String by,
             @Nullable String sorted) {}
 
+    record OrderContext(
+            List<String> metricKeys,
+            List<String> dimKeys,
+            @Nullable String grain,
+            @Nullable String compare,
+            @Nullable String calc,
+            List<Threshold> thresholds) {}
+
+    static OrderPlan inheritOrder(
+            String question,
+            OrderPlan order,
+            SemanticIntent.QuerySpec spec,
+            Turn turn,
+            boolean followUp,
+            OrderContext ctx) {
+        QuestionFrame prev = turn.previous();
+        if (!followUp
+                || prev == null
+                || !spec.orderBy().isEmpty()
+                || spec.limit() != null
+                || hasDropCue(question)
+                || question.contains("全部")) {
+            return order;
+        }
+        if (ctx.dimKeys().isEmpty() && ctx.grain() == null) {
+            return order;
+        }
+        if (prev.top() != null && canInheritTop(prev, ctx)) {
+            return new OrderPlan(prev.top(), prev.ascending(), prev.by(), null);
+        }
+        String prevSorted = prev.extra().sorted();
+        if (prevSorted != null && canInheritUnlimitedSort(ctx)) {
+            return new OrderPlan(null, false, null, prevSorted);
+        }
+        return order;
+    }
+
+    private static boolean canInheritTop(QuestionFrame prev, OrderContext ctx) {
+        boolean metricFits =
+                QuestionFrame.RATIO.equals(ctx.calc())
+                        ? QuestionFrame.RATIO.equals(prev.calc())
+                        : !ctx.metricKeys().isEmpty()
+                                && (prev.metrics().isEmpty()
+                                        || prev.metrics()
+                                                .getFirst()
+                                                .equals(ctx.metricKeys().getFirst())
+                                        || ctx.metricKeys().size() == 1);
+        boolean byFits =
+                prev.by() == null
+                        || (ctx.compare() != null
+                                && (!QuestionFrame.AMOUNT.equals(prev.by())
+                                        || !QuestionFrame.RATIO.equals(ctx.calc())));
+        return metricFits && byFits;
+    }
+
+    private static boolean canInheritUnlimitedSort(OrderContext ctx) {
+        return ctx.metricKeys().size() == 1
+                && ctx.calc() == null
+                && ctx.thresholds().stream().noneMatch(t -> t.derived() != null)
+                && (ctx.grain() != null ? ctx.dimKeys().isEmpty() : !ctx.dimKeys().isEmpty());
+    }
+
     static OrderPlan verifyOrder(
             List<SemanticIntent.OrderIntent> orderBy,
             @Nullable Integer limit,

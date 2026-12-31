@@ -83,6 +83,16 @@ final class SemanticIntentVerifier {
         DerivedPlan derivedPlan =
                 verifyDerived(
                         spec.derived(), metricKeys, dimKeys, time, spec.orderBy(), spec.limit());
+        derivedPlan =
+                inheritDerived(
+                        question,
+                        derivedPlan,
+                        spec.derived(),
+                        turn,
+                        intent.followUp(),
+                        metricKeys,
+                        dimKeys,
+                        time);
         String calc = derivedPlan.calc();
         List<Threshold> thresholds = verifyHaving(spec.having(), boundMetrics, dimKeys, time, calc);
         thresholds =
@@ -107,6 +117,20 @@ final class SemanticIntentVerifier {
                         time.compare(),
                         calc,
                         thresholds);
+        order =
+                IntentFilterBinder.inheritOrder(
+                        question,
+                        order,
+                        spec,
+                        turn,
+                        intent.followUp(),
+                        new IntentFilterBinder.OrderContext(
+                                metricKeys,
+                                dimKeys,
+                                time.grain(),
+                                time.compare(),
+                                calc,
+                                thresholds));
         QuestionFrame frame =
                 assembleFrame(
                         metricKeys, dimKeys, boundFilters, thresholds, time, calc, streak, order);
@@ -178,6 +202,17 @@ final class SemanticIntentVerifier {
             Scope scope,
             Turn turn,
             QueryService queries) {
+        Dates frameDates = frame.dates();
+        Dates.Holiday frameHoliday = frameDates == null ? null : frameDates.holiday();
+        if ("yoy".equals(frame.compare())
+                && frameHoliday != null
+                && frameHoliday.lastYear() == null) {
+            ParseOutcome.Clarify missingHoliday =
+                    HolidayPhrases.check(question, frame, queries, model, scope);
+            if (missingHoliday != null) {
+                return missingHoliday;
+            }
+        }
         SemanticQuery query = frame.toQuery();
         if (FilterConflict.impossible(query.filters())
                 || FilterConflict.impossible(query.having())) {
@@ -494,6 +529,44 @@ final class SemanticIntentVerifier {
             } else {
                 throw new VerificationException("当前不支持的派生计算表达式: " + d.expr());
             }
+        }
+        return new DerivedPlan(calc, streak);
+    }
+
+    private static DerivedPlan inheritDerived(
+            String question,
+            DerivedPlan current,
+            List<SemanticIntent.DerivedIntent> rawDerived,
+            Turn turn,
+            boolean followUp,
+            List<String> metricKeys,
+            List<String> dimKeys,
+            ResolvedTimeIntent time) {
+        QuestionFrame prev = turn.previous();
+        if (!followUp
+                || prev == null
+                || !rawDerived.isEmpty()
+                || IntentFilterBinder.hasDropCue(question)) {
+            return current;
+        }
+        String calc = current.calc();
+        String prevCalc = prev.calc();
+        if (calc == null && prevCalc != null) {
+            boolean calcFits =
+                    switch (prevCalc) {
+                        case QuestionFrame.RATIO -> metricKeys.size() == 2;
+                        case QuestionFrame.SHARE -> !dimKeys.isEmpty() || time.grain() != null;
+                        case QuestionFrame.DAILY -> true;
+                        default -> false;
+                    };
+            if (calcFits) {
+                calc = prevCalc;
+            }
+        }
+        Extra.Streak streak = current.streak();
+        Extra.Streak prevStreak = prev.extra().streak();
+        if (streak == null && prevStreak != null && metricKeys.size() == 1 && !dimKeys.isEmpty()) {
+            streak = prevStreak;
         }
         return new DerivedPlan(calc, streak);
     }

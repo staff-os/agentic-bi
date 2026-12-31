@@ -291,10 +291,20 @@ final class IntentTimeVerifier {
                 time.start() != null || time.end() != null
                         ? parseAbsoluteRange(time.start(), time.end())
                         : parseRelativeRange(time.range(), time.n());
-        if (followUp && prev != null && !mentionedTime && !matchesPrevious(resolved, prev)) {
-            throw new VerificationException("追问未提及时间变更，必须沿用上一轮的时间范围");
+        if (followUp && prev != null && !mentionedTime) {
+            if (!matchesPrevious(resolved, prev)) {
+                throw new VerificationException("追问未提及时间变更，必须沿用上一轮的时间范围");
+            }
+            Dates prevDates = prev.dates();
+            if (prevDates != null && prevDates.holiday() != null && resolved.dates() != null) {
+                resolved = new TimeRangeValues(prevDates, null, null);
+            }
         }
         verifyMatchesAskedRange(askedRange, resolved, day);
+        Dates askedDates = askedRange == null ? null : askedRange.dates();
+        if (askedDates != null && askedDates.holiday() != null) {
+            resolved = new TimeRangeValues(askedDates, null, null);
+        }
         return resolved;
     }
 
@@ -316,9 +326,16 @@ final class IntentTimeVerifier {
     }
 
     private static boolean matchesPrevious(TimeRangeValues resolved, QuestionFrame prev) {
-        return Objects.equals(resolved.dates(), prev.dates())
+        return sameDates(resolved.dates(), prev.dates())
                 && Objects.equals(resolved.relative(), prev.range())
                 && Objects.equals(resolved.n(), prev.n());
+    }
+
+    private static boolean sameDates(@Nullable Dates a, @Nullable Dates b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.start().equals(b.start()) && a.end().equals(b.end());
     }
 
     private static void verifyMatchesAskedRange(
