@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { closeSync, constants, accessSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -69,42 +70,93 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
-function withLocalLock(name, fn) {
-  const common = resolve(git('rev-parse', '--git-common-dir'))
-  const lock = join(common, name)
-  const deadline = Date.now() + 30_000
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code === 'EPERM'
+  }
+}
+
+function lockStale(lock) {
+  let content = ''
+  try {
+    content = readFileSync(lock, 'utf8').trim()
+  } catch {
+    return false
+  }
+  const [rawPid] = content.split(':')
+  const pid = Number(rawPid)
+  if (Number.isInteger(pid) && pid > 0) return !isProcessAlive(pid)
+  // 仅当锁文件内容不完整（持锁者在写入 PID 前崩溃）且超过 5 秒才视为残锁。
+  try {
+    return Date.now() - statSync(lock).mtimeMs > 5_000
+  } catch {
+    return false
+  }
+}
+
+function reclaimStaleLock(lock) {
+  if (!lockStale(lock)) return false
+  const guard = lock + '.reclaim'
+  let fd
+  try {
+    fd = openSync(guard, 'wx')
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error
+    try {
+      if (Date.now() - statSync(guard).mtimeMs > 5_000) rmSync(guard, { force: true })
+    } catch {
+      // 已被其他等待者清理。
+    }
+    return false
+  }
+  try {
+    closeSync(fd)
+    if (!lockStale(lock)) return false
+    rmSync(lock, { force: true })
+    return true
+  } finally {
+    rmSync(guard, { force: true })
+  }
+}
+
+export function withLocalLock(dir, name, fn, { timeoutMs = 30_000, pollMs = 100 } = {}) {
+  const lock = join(dir, name)
+  const token = `${process.pid}:${Date.now()}:${randomUUID()}`
+  const deadline = Date.now() + timeoutMs
   while (true) {
     try {
       const fd = openSync(lock, 'wx')
       try {
-        writeFileSync(fd, `${process.pid}\n${Date.now()}\n`)
+        writeFileSync(fd, token + '\n')
       } finally {
         closeSync(fd)
       }
       break
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > 60_000) {
-          rmSync(lock, { force: true })
-          continue
-        }
-      } catch {
-        continue
-      }
+      if (reclaimStaleLock(lock)) continue
       if (Date.now() >= deadline) throw new Error('等待本地 Git 同步锁超时，请稍后重试')
-      sleep(100)
+      sleep(pollMs)
     }
   }
   try {
     return fn()
   } finally {
-    rmSync(lock, { force: true })
+    try {
+      if (readFileSync(lock, 'utf8').trim() === token) rmSync(lock, { force: true })
+    } catch {
+      // 锁已被清理时无需再删。
+    }
   }
 }
 
 function fetchMain() {
-  withLocalLock('bi-pre-pr-fetch.lock', () => {
+  const common = resolve(git('rev-parse', '--git-common-dir'))
+  withLocalLock(common, 'bi-pre-pr-fetch.lock', () => {
     git('fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main')
   })
   return git('rev-parse', 'refs/remotes/origin/main')

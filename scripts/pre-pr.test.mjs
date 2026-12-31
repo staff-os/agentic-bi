@@ -2,12 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, fork, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { evaluateDrift, guards, matches, remoteCommand, shouldCheck } from './pre-pr.mjs'
+import { evaluateDrift, guards, matches, remoteCommand, shouldCheck, withLocalLock } from './pre-pr.mjs'
 import { allocatePorts, pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), zero = '0'.repeat(40)
@@ -260,6 +260,34 @@ test('主线漂移判定：无冲突且不重叠允许沿用，冲突、同文�
   ]) {
     assert.equal(evaluateDrift([gateFile], ['backend/bi-app/src/main/java/Example.java'], false).ok, false, gateFile)
   }
+})
+
+test('本地同步锁检查持锁进程存活：存活老锁不抢占，已退出进程的残锁可回收', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bi-local-lock-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const lock = join(dir, 'fetch.lock')
+  // 持锁进程存活即使 mtime 很旧也绝不能被误删或抢占。
+  writeFileSync(lock, `${process.pid}:1:live-owner\n`)
+  const past = new Date(Date.now() - 300_000)
+  utimesSync(lock, past, past)
+  assert.throws(
+    () => withLocalLock(dir, 'fetch.lock', () => {}, { timeoutMs: 80, pollMs: 20 }),
+    /同步锁超时/,
+  )
+  assert.equal(readFileSync(lock, 'utf8').trim(), `${process.pid}:1:live-owner`)
+
+  // 获取一个确定已退出的子进程 PID，验证死锁可被安全回收且结束后释放自己的锁。
+  const exited = spawnSync(process.execPath, ['-e', 'process.exit(0)'])
+  assert.equal(exited.status, 0)
+  assert.ok(exited.pid)
+  writeFileSync(lock, `${exited.pid}:1:dead-owner\n`)
+  let ran = false
+  withLocalLock(dir, 'fetch.lock', () => {
+    ran = true
+    assert.ok(readFileSync(lock, 'utf8').startsWith(`${process.pid}:`))
+  }, { timeoutMs: 500, pollMs: 20 })
+  assert.equal(ran, true)
+  assert.equal(existsSync(lock), false)
 })
 
 test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦截及版本失效', { skip: process.platform === 'win32' }, t => {
