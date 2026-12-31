@@ -31,8 +31,11 @@ class OperationTest {
                     "sa",
                     "");
     private final JdbcClient db = JdbcClient.create(source);
-    private final Diagnostics service =
-            new Diagnostics(db, JsonMapper.builder().build(), meters, 30, 10000, 7);
+    private Diagnostics service = diagnostics(30000);
+
+    private Diagnostics diagnostics(long askMs) {
+        return new Diagnostics(db, JsonMapper.builder().build(), meters, askMs, 10000, 7);
+    }
 
     @AfterEach
     void close() {
@@ -62,6 +65,9 @@ class OperationTest {
 
     @Test
     void missingTerminalIsCountedOnceAndLateCompletionRetainsDelay() throws Exception {
+        // 仅本用例需要真实超时，其余用例沿用长时限，避免机器繁忙时误判为 TIMEOUT。
+        service.close();
+        service = diagnostics(30);
         schema();
         var op = new Operation(user, "ASK", service);
         op.response(202, "s1");
