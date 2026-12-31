@@ -1505,6 +1505,114 @@ class SemanticIntentParsingTest {
                 .extracting(io.staffos.agent.nlq.Extra.RowLimit::field)
                 .containsExactly("pay_amount");
         assertThat(keptDimsAndFilters.frame().thresholds()).isEmpty();
+
+        // 追问为已有下限的单条记录字段追加上限时，必须保留原有下限形成互补区间
+        var addUpperBoundLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"],
+                                    "row_filters": [
+                                      {"field": "pay_amount", "op": "lt", "value": 1000, "unit": "元"}
+                                    ],
+                                    "time": {"explicit": false, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var complementaryBounds =
+                (ParseOutcome.Understood)
+                        addUpperBoundLlm.parse(
+                                "看后一个，再加上单笔不超过1000元",
+                                model,
+                                alice,
+                                new Turn(prevGroupedWithFilters, null));
+        assertThat(complementaryBounds.source()).isEqualTo("model");
+        assertThat(complementaryBounds.frame().extra().rows())
+                .extracting(io.staffos.agent.nlq.Extra.RowLimit::op)
+                .containsExactlyInAnyOrder("lt", "gt");
+
+        // 行级筛选引用其他数据集的同名底表字段指标时，不得跨数据集误绑定到目标数据集
+        var tradeDs = model.dataset("ds_trade").orElseThrow();
+        var gmvCaliber =
+                model.caliber(model.metric("gmv").orElseThrow().defaultCaliber()).orElseThrow();
+        var foreignDs =
+                new Dataset(
+                        "ds_refund_dup",
+                        "售后表",
+                        tradeDs.domain(),
+                        tradeDs.type(),
+                        tradeDs.grain(),
+                        tradeDs.dataSource(),
+                        tradeDs.baseTable(),
+                        tradeDs.baseAlias(),
+                        tradeDs.joins(),
+                        tradeDs.timeField(),
+                        tradeDs.freshnessSla(),
+                        tradeDs.fields(),
+                        tradeDs.baseSql(),
+                        null);
+        var foreignMetric =
+                new Metric(
+                        "foreign_refund_amt",
+                        "外部退款额",
+                        List.of(),
+                        "外部表退款额",
+                        tradeDs.domain(),
+                        MetricType.ATOMIC,
+                        "元",
+                        "currency",
+                        Polarity.HIGHER_BETTER,
+                        "foreign_refund_amt@v1",
+                        "alice",
+                        List.of(),
+                        null);
+        var foreignCaliber =
+                new MetricCaliber(
+                        "foreign_refund_amt@v1",
+                        "foreign_refund_amt",
+                        1,
+                        "ds_refund_dup",
+                        gmvCaliber.aggregation(),
+                        null,
+                        null,
+                        List.of(),
+                        "",
+                        Additivity.ADDITIVE,
+                        "全渠道",
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        "admin",
+                        null,
+                        null);
+        var modelWithForeign =
+                model.toBuilder()
+                        .putDataset(foreignDs)
+                        .putMetric(foreignMetric)
+                        .putCaliber(foreignCaliber)
+                        .build();
+        assertRejectedByVerifier(
+                modelWithForeign,
+                "外部退款额大于100的GMV",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "row_filters": [{"field": "foreign_refund_amt", "op": "gt", "value": 100}]
+                  }
+                }
+                """,
+                "未找到授权字段: foreign_refund_amt");
     }
 
     private void assertRejectedByVerifier(

@@ -180,15 +180,36 @@ final class IntentFilterBinder {
             return;
         }
         Dataset primary = target.datasets().getFirst();
-        Set<String> overridden =
-                rowLimits.stream().map(Extra.RowLimit::field).collect(Collectors.toSet());
+        List<Extra.RowLimit> incoming = List.copyOf(rowLimits);
         for (Extra.RowLimit r : prev.extra().rows()) {
-            if (!overridden.contains(r.field())
+            boolean overridden =
+                    incoming.stream()
+                            .anyMatch(n ->
+                                    n.field().equals(r.field()) && overridesBound(r.op(), n.op()));
+            if (!overridden
                     && !isRowLimitDropped(question, r)
-                    && primary.field(r.field()).isPresent()) {
+                    && primary.field(r.field()).isPresent()
+                    && !rowLimits.contains(r)) {
                 rowLimits.add(r);
             }
         }
+    }
+
+    static boolean overridesBound(String priorOp, String nextOp) {
+        if (priorOp.equals(nextOp)) {
+            return true;
+        }
+        boolean priorLower = "gt".equals(priorOp) || "gte".equals(priorOp);
+        boolean nextLower = "gt".equals(nextOp) || "gte".equals(nextOp);
+        if (priorLower && nextLower) {
+            return true;
+        }
+        boolean priorUpper = "lt".equals(priorOp) || "lte".equals(priorOp);
+        boolean nextUpper = "lt".equals(nextOp) || "lte".equals(nextOp);
+        if (priorUpper && nextUpper) {
+            return true;
+        }
+        return "eq".equals(nextOp) || "is_null".equals(nextOp);
     }
 
     private static void inheritMemberMap(
@@ -511,7 +532,7 @@ final class IntentFilterBinder {
         MetricCaliber c = IntentCatalogContext.defaultCaliber(model, metric);
         var agg = c == null ? null : c.aggregation();
         String aggField = agg == null ? null : agg.field();
-        if (aggField == null) {
+        if (aggField == null || !ds.key().equals(c.dataset())) {
             return null;
         }
         return ds.field(aggField).filter(f -> f.sensitivity() <= scope.clearance()).orElse(null);

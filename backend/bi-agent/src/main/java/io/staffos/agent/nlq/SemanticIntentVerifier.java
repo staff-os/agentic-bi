@@ -725,7 +725,9 @@ final class SemanticIntentVerifier {
                     thresholds.stream()
                             .anyMatch(t ->
                                     t.metric().equals(prior.metric())
-                                            && Objects.equals(t.kind(), prior.kind()));
+                                            && Objects.equals(t.kind(), prior.kind())
+                                            && IntentFilterBinder.overridesBound(
+                                                    prior.op(), t.op()));
             if (applicable && !overridden && !merged.contains(prior)) {
                 merged.add(prior);
             }
