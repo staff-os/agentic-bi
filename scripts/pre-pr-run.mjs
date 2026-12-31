@@ -1,6 +1,7 @@
 // 仅在隔离测试机的全新 Git 副本执行。标准输出只交付结构化结果。
 import { spawn, execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync } from 'node:fs'
+import { availableParallelism, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { randomInt } from 'node:crypto'
@@ -99,16 +100,56 @@ export function verifySelection(expected, actual) {
     expected.some(name => !unique.has(name))) throw new Error('浏览器分片重复或缺少场景')
 }
 
+// 依赖失败也等其他已启动的任务退出，避免提前清理仍在使用的临时副本。
+async function together(jobs) {
+  const results = await Promise.allSettled(jobs)
+  const errors = new Set(results.filter(r => r.status === 'rejected').map(r => r.reason.message))
+  if (errors.size) throw new Error([...errors].join('，'))
+}
+
+// 前端构建和 check 的 tsc 会写同一个增量文件，需依次执行。后端打包完成后只读复用 JAR。
+export async function pipeline({ backend, build, check, prepare, browsers }) {
+  const jar = Promise.withResolvers()
+  const verified = backend(jar.resolve)
+  const packaged = Promise.race([jar.promise, verified.then(() => { throw new Error('后端未确认打包完成') })])
+  const web = build()
+  const ready = together([packaged, web, prepare()])
+  await together([verified, web.then(check), ready.then(browsers)])
+}
+
+// 固定八片，空闲进程直接领取下一片，不再等待同批最慢的一片。
+export async function runShards(count, runShard) {
+  if (!Number.isInteger(count) || count < 1 || count > 8) throw new Error('分片并发数须在 1 到 8 之间')
+  let next = 0
+  const errors = []
+  async function worker() {
+    while (next < 8) {
+      const i = next++
+      try {
+        await runShard(i)
+      } catch (error) {
+        errors.push(error.message)
+      }
+    }
+  }
+  await together(Array.from({ length: count }, worker))
+  if (errors.length) throw new Error(errors.join('，'))
+}
+
 async function run(base, head, mode) {
   const start = Date.now()
   const report = { base, head, mode, passed: false, steps: [], skipped: [] }
-  function step(label, cmd, args, cwd = '.', env = {}) {
-    const record = { label, status: 'running' }
+  const memory = Math.min(process.constrainedMemory?.() || totalmem(), totalmem())
+  const large = availableParallelism() >= 32 && memory >= 64 * 1024 ** 3
+  function step(label, cmd, args, cwd = '.', env = {}, onMessage) {
+    const record = { label, status: 'running', startMs: Date.now() - start }
     report.steps.push(record)
     const time = Date.now()
     console.error('[预检] ' + label)
     return new Promise((accept, reject) => {
-      const child = spawn(cmd, args, { cwd, stdio: ['ignore', 2, 2], env: { ...process.env, ...env } })
+      const stdio = onMessage ? ['ignore', 2, 2, 'ipc'] : ['ignore', 2, 2]
+      const child = spawn(cmd, args, { cwd, stdio, env: { ...process.env, ...env } })
+      if (onMessage) child.on('message', onMessage)
       child.once('error', error => { record.status = 'failed'; reject(error) })
       child.once('close', code => {
         record.ms = Date.now() - time
@@ -117,11 +158,6 @@ async function run(base, head, mode) {
         else reject(new Error(label + ' 失败，退出码 ' + code))
       })
     })
-  }
-  async function together(jobs) {
-    const results = await Promise.allSettled(jobs)
-    const errors = results.filter(r => r.status === 'rejected')
-    if (errors.length) throw new Error(errors.map(r => r.reason.message).join('，'))
   }
   const node = (label, ...args) => step(label, process.execPath, args)
   const npm = (dir, target) => step(dir + ' ' + target, 'npm', target === 'ci' ? ['ci'] : ['run', target], dir)
@@ -150,12 +186,22 @@ async function run(base, head, mode) {
     }
     await node('当前回放', cli, 'replay', bank, '.', '../current')
   }
-  async function backend() {
+  async function backend(packaged) {
     await step('Maven 预取', 'bash', ['scripts/prepare-maven.sh'])
     if (report.plan.backend) {
       await step('Docker 可用性', 'docker', ['version', '--format', '{{.Server.Version}}'])
       try {
-        await node('后端完整验证', 'backend/verify.mjs', '--clean', '--ci')
+        const args = ['backend/verify.mjs', '--clean', '--ci']
+        if (large) args.push('--pre-pr')
+        report.backendPhases = []
+        await step('后端完整验证', process.execPath, args, '.', {}, message => {
+          if (message?.type === 'phase') report.backendPhases.push(message)
+          if (message?.type === 'packaged') {
+            report.packagedMs = Date.now() - start
+            console.error('[预检] 后端产物就绪')
+            packaged()
+          }
+        })
       } finally {
         report.classes = backendEvidence()
       }
@@ -163,15 +209,18 @@ async function run(base, head, mode) {
       await step('SQL 和 API 快照', 'git', ['diff', '--exit-code', 'HEAD', '--', 'backend/*/src/test/resources/golden', 'docs/api'])
     } else {
       await step('浏览器后端构建', './mvnw', ['-B', '-ntp', 'package', '-pl', 'bi-app', '-am', '-Dmaven.test.skip=true', '-Dquality.skip=true'], 'backend')
+      packaged()
     }
   }
-  async function frontend() {
+  async function build() {
     await npm('frontend', 'ci')
+    await npm('frontend', 'build')
+  }
+  async function check() {
     // 共享测试机的可见 CPU 数远大于 CI 单机，限制并行进程，保留原超时和所有断言。
     if (report.plan.web) await step('frontend check', 'npm', ['run', 'check'], 'frontend', {
       VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS || '4',
     })
-    await npm('frontend', 'build')
   }
   async function browserPrep() {
     for (const target of ['ci', 'lint', 'type-check', 'check:scenarios']) await npm('e2e', target)
@@ -181,6 +230,11 @@ async function run(base, head, mode) {
       '--format', 'message:../../expected.ndjson'], 'e2e')
   }
   async function browsers() {
+    // 启动器缺少产物时会尝试补建，预检中必须拒绝这种情况，避免重复写入 target。
+    for (const path of ['backend/bi-app/target/bi-app.jar', 'frontend/dist/index.html']) {
+      const file = statSync(path)
+      if (!file.isFile() || !file.size) throw new Error('缺少本轮构建产物 ' + path)
+    }
     const expected = scenarios(readFileSync('../expected.ndjson', 'utf8'))
     report.expected = expected.length
     report.scenarios = []
@@ -199,8 +253,9 @@ async function run(base, head, mode) {
       })
       report.scenarios.push(...scenarios(readFileSync(join(cwd, 'cucumber-report/report.ndjson'), 'utf8')))
     }
-    // 单台测试机分两批执行，仍使用 CI 的八份分片。
-    for (const start of [0, 4]) await together([0, 1, 2, 3].map(offset => runShard(start + offset)))
+    // 与后端并行时给真实数据库留出启动资源，默认最多四片同时运行。
+    report.browserWorkers = Number(process.env.BI_PRE_PR_BROWSER_WORKERS ?? 4)
+    await runShards(report.browserWorkers, runShard)
     verifySelection(expected, report.scenarios)
   }
   try {
@@ -213,9 +268,8 @@ async function run(base, head, mode) {
     await guards()
     const jobs = []
     if (report.plan.agent) jobs.push(agent())
-    if (report.plan.browser) jobs.push(backend(), frontend(), browserPrep())
+    if (report.plan.browser) jobs.push(pipeline({ backend, build, check, prepare: browserPrep, browsers }))
     await together(jobs)
-    if (report.plan.browser) await browsers()
     if (git('status', '--porcelain') || git('rev-parse', 'HEAD') !== head) throw new Error('预检期间源码发生变化')
     report.passed = true
   } catch (error) {

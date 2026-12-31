@@ -203,13 +203,27 @@ When('I inspect the undated file in the mobile field drawer', async function (th
   if (before) await page.setViewportSize(before)
 })
 
+async function inspectSheet(page: Page, action: () => Promise<unknown>, expected: string) {
+  // 分开核对工作簿识别和对话框渲染，先监听请求，避免快速响应丢失。
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path + '/inspect' && r.request().method() === 'POST',
+    ),
+    action(),
+  ])
+  expect(response.ok()).toBe(true)
+  const info = (await response.json()) as { sheet: string; sheets: { name: string }[] }
+  expect(info.sheet).toBe(expected)
+  expect(info.sheets.map((sheet) => sheet.name)).toEqual(['说明', '明细'])
+}
+
 async function selectSheet(page: Page) {
-  await choose(page, 'device-traffic.xlsx')
+  await inspectSheet(page, () => choose(page, 'device-traffic.xlsx'), '')
   const dialog = confirm(page)
   const sheet = dialog.getByLabel('工作表', { exact: true })
   await expect(sheet).toHaveValue('')
   await expect(dialog.getByRole('button', { name: '使用此文件' })).toBeDisabled()
-  await sheet.selectOption('明细')
+  await inspectSheet(page, () => sheet.selectOption('明细'), '明细')
   await expect(dialog.getByLabel('入流量的汇总方式')).toBeVisible()
   return dialog
 }

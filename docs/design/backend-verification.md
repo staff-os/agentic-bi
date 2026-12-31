@@ -7,6 +7,7 @@
 | `node backend/verify.mjs` | 本地完整检查，复用已有编译产物 |
 | `node backend/verify.mjs --clean` | 清理各模块的构建产物，再完整检查 |
 | `node backend/verify.mjs --clean --ci` | 同时启用 Maven 的 `ci` 配置，需要 Docker |
+| `node backend/verify.mjs --clean --ci --pre-pr` | 资源充足的独立预检副本，分组测试并追加本轮覆盖率 |
 
 同一工作区的构建共用 `target`，运行时请勿同时启动其他 Maven 构建。内存紧张时可以在 `backend/` 使用 `./mvnw -B -ntp -T1 verify -Dbi.eval.workers=1`。Windows 将 `./mvnw` 换成 `.\mvnw.cmd`。
 
@@ -22,7 +23,15 @@
 | 模块测试 | `-pl !bi-app` | 同上，各模块独立生成覆盖率报告并执行阈值检查 |
 | 静态检查 | 整个反应堆 | `checkstyle:check@checkstyle spotbugs:check@spotbugs` |
 
-JaCoCo 本轮数据覆盖旧的执行文件。测试分组、覆盖率门槛、检查规则和排除项由 POM 定义。每路日志带任务名称和耗时。总耗时主要取决于构建时间和最慢的一路。
+默认模式下 JaCoCo 本轮数据覆盖旧的执行文件。测试分组、覆盖率门槛、检查规则和排除项由 POM 定义。每路日志带任务名称和耗时。总耗时主要取决于构建时间和最慢的一路。
+
+## 预检并行模式
+
+仅 `--clean --ci --pre-pr` 使用多进程分组。先执行相同的打包和安装，成功后通知预检编排器可以只读使用 JAR。随后整仓静态检查、应用测试、业务模块测试和其余模块测试并行。业务组包含 bi-agent 和 bi-domain，其他新增模块由基础组兜底。业务测试可使用本轮已经安装的依赖，不必等引擎的数据库测试结束。
+
+应用组最多使用 3 个 Surefire 进程，基础组每个模块最多 2 个，业务组沿用单进程。每个模块仍只运行一次 Surefire，保留默认发现、Docker 分组和全部测试。多进程组在 clean 后向同一模块的 JaCoCo 执行文件追加探针结果。所有进程结束后，仍按模块执行原 report 和 check 并核对本轮报告。禁止复用上轮执行文件或降低覆盖率阈值。
+
+DirectSourcesTest 为独立的 SQL Server 测试容器设置 `MSSQL_MEMORY_LIMIT_MB=4096`，避免在大内存宿主机上按数百 GiB 初始化缓冲池。测试仍使用原镜像、真实 JDBC 连接和原启动超时，按次新建并销毁。该设置不影响部署和外部数据源。
 
 ## GitHub Actions
 

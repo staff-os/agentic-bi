@@ -26,6 +26,8 @@
 
 ## 3. 构建与验证门禁
 
+修改[预检并发](docs/design/pre-pr.md#并发和耗时)时，在同一测试机对照完整检查的逐项结果。前后端本轮构建成功才可启动浏览器，打包成功不能代替测试成功，晚返回的失败必须阻断交付。后端多进程只允许在 clean 的 CI 副本中追加本轮探针数据，复核各模块的 Surefire、Docker、JaCoCo、SpotBugs 和浏览器分片并集。
+
 **推送与建 PR 自动预检**。按[预检手册](docs/design/pre-pr.md)在当前工作树首次运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。仅向授权测试机发送已审阅的本项目提交。提交候选后执行 `node scripts/pre-pr.mjs --auto`，普通推送由 pre-push 核验版本，缺有效报告自动执行。获准建 PR 时统一用 `node scripts/pre-pr.mjs --create "标题" 仓库外正文文件`。修复、变基或主线更新后重新预检。不得跳过钩子、直接创建 PR 或拿快速检查、旧报告放行。保留下面各专项要求，未覆盖的另跑。
 
 可空访问器先取局部变量再判空使用，按业务约定区分必填值与空集合。后端必须覆盖 SpotBugs、契约、SQL 快照和 Docker 测试。接口变化先审阅差异，不得自动接受快照。对话改动核对无模型兜底、访客权限、限定范围、上下文指代、纯列表和主题推荐。修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、版本变化和分片并集。
