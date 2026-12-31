@@ -263,14 +263,19 @@ final class RecordWords {
         return null;
     }
 
-    /** 去掉不改变含义的词：指标所在表的记录名称，以及与指标单位一致的「多少分钟」。 */
+    /** 去掉不改变含义的词：指标所在表的记录名称和名称开头的词，以及与指标单位一致的「多少分钟」。 */
     static String neutral(
-            String unread, List<String> metrics, List<RecordTable> tables, SemanticModel model) {
+            String question,
+            String unread,
+            List<String> metrics,
+            List<RecordTable> tables,
+            SemanticModel model) {
         StringBuilder rest = new StringBuilder(unread);
         for (RecordTable t : tables) {
             if (t.holds(metrics, model)) {
                 for (Leftover.Word w : Leftover.words(unread)) {
-                    if (t.nouns().contains(w.text())) {
+                    if (t.nouns().contains(w.text())
+                            || SourceSubject.names(t.dataset(), question, w.at(), w.text())) {
                         Conditions.blank(rest, w.at(), w.at() + w.text().length());
                     }
                 }

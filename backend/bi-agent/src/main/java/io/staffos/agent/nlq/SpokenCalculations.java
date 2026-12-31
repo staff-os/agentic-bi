@@ -28,6 +28,7 @@ record SpokenCalculations(
         List<Dimension> dimensions,
         @Nullable Metric count) {
     private static final Vocabulary LEXICON = Vocabulary.of("spoken");
+    private static final Vocabulary REQUESTS = Vocabulary.of("requirements");
 
     record Selection(Dimension dimension, String value) {}
 
@@ -509,6 +510,9 @@ record SpokenCalculations(
             return null;
         }
         String right = parts[1].replaceFirst("的?(?:百分比|比例|多少|比重|几成)$", "").replaceFirst("的$", "");
+        if (expression.contains("占") && REQUESTS.is("ratio.all", right)) {
+            return partOfAll(parts[0]);
+        }
         var denominator = measure(right);
         if (denominator == null && expression.contains("占")) {
             right = right.replaceFirst("^(?:(?:当月|该月)?(?:全部|所有)|总共|总)(?:的)?", "");
@@ -543,6 +547,18 @@ record SpokenCalculations(
         }
         var select = qualified(prefix);
         return select == null ? null : subset(denominator, select);
+    }
+
+    /** 「转账的回收单占全部的比例」没有重复度量，分母就是去掉条件后的同一个度量。 */
+    private @Nullable Plan partOfAll(String above) {
+        Metric base = null;
+        String prefix = "";
+        for (int at = 1; at < above.length() && base == null; at++) {
+            base = measure(above.substring(at));
+            prefix = above.substring(0, at).replaceFirst("的$", "");
+        }
+        var select = base == null || !plainSum(base) && base != count ? null : qualified(prefix);
+        return select == null ? null : subset(base, select);
     }
 
     /** 全部某维度的某个量，省略的度量前缀必须可以从分子唯一还原。 */
@@ -604,8 +620,7 @@ record SpokenCalculations(
                                                 && m.name()
                                                         .replaceFirst("(?:重量|数量|件数|里程|册数)$", "总量")
                                                         .equals(name)
-                                        || m == count
-                                                && m.name().replaceFirst("数$", "").equals(name))
+                                        || m == count && RecordLanguage.recordName(m, name))
                         .toList();
         return matches.size() == 1 ? matches.getFirst() : null;
     }
@@ -761,6 +776,9 @@ record SpokenCalculations(
                 if (term.endsWith(suffix) && term.length() > suffix.length()) {
                     options.add(term.substring(0, term.length() - suffix.length()));
                 }
+            }
+            if (!state) {
+                options.addAll(RecordLanguage.carried(options));
             }
             var wanted = options.stream().map(dim::normalize).distinct().toList();
             var matches = queries.values(dim.key(), ds, model, scope, wanted);
