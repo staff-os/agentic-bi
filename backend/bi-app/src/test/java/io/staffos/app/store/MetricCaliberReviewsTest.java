@@ -48,7 +48,8 @@ class MetricCaliberReviewsTest {
                         c.approver(),
                         c.expression(),
                         c.replaces(),
-                        window, null);
+                        window,
+                        null);
         var semantics =
                 new InMemorySemanticRepository(model.toBuilder().putCaliber(windowed).build());
         MetricService metrics = mock();

@@ -196,6 +196,7 @@ class RowCostTest {
                 c.approver(),
                 c.expression(),
                 c.replaces(),
-                new NonAdditiveSpec("dt", NonAdditiveSpec.WindowChoice.MAX, List.of("channel")), null);
+                new NonAdditiveSpec("dt", NonAdditiveSpec.WindowChoice.MAX, List.of("channel")),
+                null);
     }
 }

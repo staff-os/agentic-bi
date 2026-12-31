@@ -30,6 +30,20 @@ export interface Definition {
   /** 从哪个业务日期起适用，只用于提示口径变化；留空时取批准生效当天。 */
   effectiveFrom?: string | null
   nonAdditive?: NonAdditive | null
+  conversion?: Conversion | null
+}
+
+/** 漏斗转化定义，与聚合、比率和表达式互斥。只能通过接口或语义包配置。 */
+export interface Conversion {
+  baseMetric: string
+  conversionMetric: string
+  mode: 'DIMENSION' | 'ENTITY'
+  joinDimension?: string | null
+  entityRelationId?: string | null
+  calc: 'RATE' | 'COUNT'
+  windowType: 'WINDOW' | 'OFFSET'
+  windowValue: number
+  windowUnit: string
 }
 
 /** 半累加窗口：各分组取最新或最早快照后再聚合。只能通过接口或语义包配置。 */
@@ -469,7 +483,7 @@ export interface FilterRow {
 
 /** The caliber editor's form. */
 export interface CaliberForm {
-  mode: 'plain' | 'ratio' | 'expression'
+  mode: 'plain' | 'ratio' | 'expression' | 'conversion'
   fn: AggFunction
   field: string
   numFn: AggFunction
@@ -484,6 +498,8 @@ export interface CaliberForm {
   effectiveFrom: string
   /** 表单不提供修改，保存时原样带回。 */
   nonAdditive?: NonAdditive
+  /** 表单不提供修改，保存时原样带回。 */
+  conversion?: Conversion
   reason: string
 }
 
@@ -495,7 +511,7 @@ export function toForm(d: Definition, reason = ''): CaliberForm {
   const num = d.numerator
   const den = d.denominator
   return {
-    mode: d.expression ? 'expression' : num ? 'ratio' : 'plain',
+    mode: d.expression ? 'expression' : d.conversion ? 'conversion' : num ? 'ratio' : 'plain',
     fn: agg?.fn ?? 'SUM',
     field: agg?.field ?? '',
     numFn: num?.fn ?? 'SUM',
@@ -508,6 +524,7 @@ export function toForm(d: Definition, reason = ''): CaliberForm {
     expression: d.expression ?? '',
     effectiveFrom: d.effectiveFrom ?? '',
     ...(d.nonAdditive && { nonAdditive: d.nonAdditive }),
+    ...(d.conversion && { conversion: d.conversion }),
     reason,
   }
 }
@@ -548,6 +565,7 @@ export function fromForm(f: CaliberForm, fields: EditorField[]): Definition {
     expression: null,
     effectiveFrom: f.effectiveFrom || null,
     ...(f.nonAdditive && { nonAdditive: f.nonAdditive }),
+    ...(f.conversion && { conversion: f.conversion }),
   }
 }
 
@@ -556,6 +574,7 @@ export function formProblem(f: CaliberForm): string | null {
   if (!f.reason.trim()) return '请填写变更原因'
   if (f.reason.trim().length > 500) return '变更原因最多 500 字'
   if (f.mode === 'expression') return f.expression.trim() ? null : '请填写表达式'
+  if (f.mode === 'conversion') return null
   if (f.mode === 'plain' && !f.field) return '请选择聚合字段'
   if (f.mode === 'ratio' && (!f.numField || !f.denField)) return '请选择分子和分母字段'
   if (!f.timeField) return '请选择时间字段'

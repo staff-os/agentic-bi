@@ -417,7 +417,8 @@ class AttributionGraphTest {
                         c.approver(),
                         c.expression(),
                         c.replaces(),
-                        window, null);
+                        window,
+                        null);
         var parts =
                 MetricParts.of(
                                 model.toBuilder()

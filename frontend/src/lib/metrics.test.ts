@@ -280,6 +280,37 @@ describe('caliber form', () => {
     expect(fromForm(toForm(plain), FIELDS)).not.toHaveProperty('nonAdditive')
   })
 
+  it('转化指标没有自己的聚合，改生效日期时原样保留转化定义', () => {
+    const conversion = {
+      baseMetric: 'visits',
+      conversionMetric: 'orders',
+      mode: 'DIMENSION' as const,
+      joinDimension: 'user',
+      calc: 'RATE' as const,
+      windowType: 'WINDOW' as const,
+      windowValue: 7,
+      windowUnit: 'day',
+    }
+    const f = toForm(
+      { filters: [], timeField: 'dt', additivity: 'NON_ADDITIVE', conversion },
+      '原因',
+    )
+    expect(f.mode).toBe('conversion')
+    expect(formProblem(f)).toBeNull()
+    expect(fromForm({ ...f, effectiveFrom: '2026-12-01' }, FIELDS)).toEqual({
+      aggregation: null,
+      numerator: null,
+      denominator: null,
+      filters: [],
+      timeField: 'dt',
+      additivity: 'NON_ADDITIVE',
+      expression: null,
+      effectiveFrom: '2026-12-01',
+      conversion,
+    })
+    expect(fromForm(toForm(plain), FIELDS)).not.toHaveProperty('conversion')
+  })
+
   it('handles ratios and expressions', () => {
     const ratio: Definition = {
       numerator: { fn: 'SUM', field: 'pay_user_cnt' },

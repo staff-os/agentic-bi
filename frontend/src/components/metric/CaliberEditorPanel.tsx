@@ -132,6 +132,11 @@ export function CaliberEditorPanel({
               ))}
             </div>
           </div>
+        ) : form.conversion ? (
+          <p className="note">
+            漏斗转化指标：从 {form.conversion.baseMetric} 到 {form.conversion.conversionMetric}
+            。这里不能修改转化定义，保存后继续沿用。
+          </p>
         ) : (
           <>
             <div className="bi-choice-group mb-3" role="radiogroup" aria-label="计算方式">

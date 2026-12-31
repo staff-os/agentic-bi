@@ -40,7 +40,17 @@ class RecordCopiesTest {
                     "ada",
                     "a / b",
                     "stock@v0",
-                    new NonAdditiveSpec("dt", WindowChoice.MAX, List.of("kind")), null);
+                    new NonAdditiveSpec("dt", WindowChoice.MAX, List.of("kind")),
+                    new ConversionSpec(
+                            "visits",
+                            "orders",
+                            ConversionSpec.MatchMode.DIMENSION,
+                            "user",
+                            "visit_order",
+                            ConversionSpec.CalcMode.RATE,
+                            ConversionSpec.WindowType.WINDOW,
+                            7,
+                            "day"));
     private static final Dataset DATASET =
             new Dataset(
                     "ds",
@@ -122,7 +132,8 @@ class RecordCopiesTest {
                         CALIBER.approver(),
                         CALIBER.expression(),
                         CALIBER.replaces(),
-                        new NonAdditiveSpec("dt", WindowChoice.MIN, List.of("kind")), null);
+                        new NonAdditiveSpec("dt", WindowChoice.MIN, List.of("kind")),
+                        CALIBER.conversion());
         assertThat(other.contentSignature()).isNotEqualTo(CALIBER.contentSignature());
     }
 

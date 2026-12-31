@@ -127,7 +127,8 @@ class ProjectedMeasureTest {
                                                     new NonAdditiveSpec(
                                                             "dt",
                                                             NonAdditiveSpec.WindowChoice.MAX,
-                                                            List.of("channel")), null))
+                                                            List.of("channel")),
+                                                    null))
                                     .build();
                         });
         assertThatThrownBy(() -> windowed.service.execute(Q.of(query), DemoModel.admin("root")))
