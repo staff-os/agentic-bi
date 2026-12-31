@@ -185,7 +185,7 @@ export function main([command = '--auto', ...args]) {
   throw new Error('参数错误，请使用 --help')
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)) {
   try { main(process.argv.slice(2)) }
   catch (error) { console.error('[预检中止] ' + error.message); process.exitCode = 1 }
 }

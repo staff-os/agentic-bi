@@ -56,11 +56,28 @@ export function requireTests(classes) {
   }
 }
 
-// 场景以文件和行号标识，不能以随机生成的消息编号跨分片去重。
+// 场景大纲的每一行示例都是独立用例，不能统一记在大纲的声明行。
+function indexLocations(children, locations) {
+  for (const { rule, scenario } of children) {
+    if (rule) indexLocations(rule.children, locations)
+    if (!scenario) continue
+    locations.set(scenario.id, scenario.location.line)
+    for (const example of scenario.examples ?? []) {
+      for (const row of example.tableBody) locations.set(row.id, row.location.line)
+    }
+  }
+}
+
+// 仅在本份报告内解析消息编号，跨分片比较源文件和行号。
 export function scenarios(contents) {
-  const cases = new Map(), pickles = new Map(), started = []
+  const documents = new Map(), cases = new Map(), pickles = new Map(), started = []
   for (const line of contents.split(/\r?\n/).filter(Boolean)) {
-    const { pickle, testCase, testCaseStarted } = JSON.parse(line)
+    const { gherkinDocument: doc, pickle, testCase, testCaseStarted } = JSON.parse(line)
+    if (doc?.feature) {
+      const locations = new Map()
+      indexLocations(doc.feature.children, locations)
+      documents.set(doc.uri, locations)
+    }
     if (pickle) pickles.set(pickle.id, pickle)
     if (testCase) cases.set(testCase.id, testCase.pickleId)
     if (testCaseStarted) started.push(testCaseStarted.testCaseId)
@@ -68,8 +85,10 @@ export function scenarios(contents) {
   if (!started.length) throw new Error('浏览器场景为空')
   return started.map(id => {
     const item = pickles.get(cases.get(id))
-    const line = item?.location?.line
-    if (!line || !item.uri) throw new Error('无法定位已执行场景')
+    // 普通场景只有场景节点，场景大纲的最后一个节点指向本次示例行。
+    const source = documents.get(item?.uri)?.get(item?.astNodeIds?.at(-1))
+    const line = source ?? item?.location?.line
+    if (!item?.uri || !Number.isInteger(line) || line <= 0) throw new Error('无法定位已执行场景')
     return item.uri + ':' + line
   })
 }
@@ -209,6 +228,6 @@ async function run(base, head, mode) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)) {
   await run(...process.argv.slice(2))
 }

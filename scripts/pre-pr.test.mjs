@@ -53,11 +53,22 @@ test('不能凭空跑的 Docker 测试或缺失的报告通过', () => {
 })
 
 test('对比分片和默认场景清单，包含场景大纲的具体行号', () => {
-  const records = [
-    { pickle: { id: 'p', uri: 'demo.feature', location: { line: 12 } } },
-    { testCase: { id: 'case', pickleId: 'p' } }, { testCaseStarted: { testCaseId: 'case' } },
-  ]
-  assert.deepEqual(scenarios(records.map(item => JSON.stringify(item)).join('\n')), ['demo.feature:12'])
+  const uri = 'demo.feature'
+  const ast = { gherkinDocument: { uri, feature: { children: [
+    { scenario: { id: 'solo', location: { line: 3 }, examples: [] } },
+    { rule: { children: [{ scenario: { id: 'outline', location: { line: 7 }, examples: [
+      { tableBody: [{ id: 'first', location: { line: 12 } }, { id: 'second', location: { line: 13 } }] },
+    ] } }] } },
+  ] } } }
+  const records = [['solo'], ['outline', 'first'], ['outline', 'second']].flatMap((astNodeIds, i) => [
+    { pickle: { id: 'p' + i, uri, astNodeIds } },
+    { testCase: { id: 'case' + i, pickleId: 'p' + i } }, { testCaseStarted: { testCaseId: 'case' + i } },
+  ])
+  const read = rows => scenarios(rows.map(item => JSON.stringify(item)).join('\n'))
+  assert.deepEqual(read([ast, ...records]), ['demo.feature:3', 'demo.feature:12', 'demo.feature:13'])
+  assert.throws(() => read(records), /无法定位/)
+  const direct = { pickle: { id: 'p0', uri, location: { line: 3 } } }
+  assert.deepEqual(read([direct, ...records.slice(1, 3)]), ['demo.feature:3'])
   assert.throws(() => scenarios(''))
   verifySelection(['a', 'b'], ['b', 'a'])
   for (const actual of [[], ['a'], ['a', 'a'], ['a', 'c']]) assert.throws(() => verifySelection(['a', 'b'], actual))
