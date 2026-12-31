@@ -269,8 +269,8 @@ W6 各项按需插入
 每个工作包完成时应满足：
 
 1. 先提交新增题目或失败用例，再提交实现。
-2. 后端执行 `./mvnw verify`，前端执行 `npm run check` 和 `npm run build`，并运行 `AGENTS.md` 中对应的浏览器场景。
-3. 接口变化更新 `docs/api/openapi.json`，行为变化更新对应设计文档、README 和 `AGENTS.md` 的回归清单。
+2. 后端执行 `./mvnw verify`，前端执行 `npm run check` 和 `npm run build`，并运行 [`docs/regression/`](../regression/) 对应领域文档中的浏览器场景。
+3. 接口变化更新 `docs/api/openapi.json`，行为变化更新对应设计文档、README 和 [`docs/regression/`](../regression/) 的回归清单，不写入根目录 `AGENTS.md`。
 4. 会改变已有数字或权限的改动写入发布说明，并提供开关或回退方式。
 
 ## 6. 需要产品负责人决定

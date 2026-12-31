@@ -332,7 +332,7 @@ interface PlanVerifier {
 
 ### 8.4 实施时的回归入口
 
-按[仓库检查要求](../../AGENTS.md)对实际变更叠加门禁。下面为已有测试入口，未来新增的 `NluOffsetTest`、`IntentArbitrationTest`、`SlotBindingTest`、`PlanVerifierTest`、`NluFallbackTest` 与 `@multilingual-nlu` 需随实现一起提交。
+按[仓库检查要求](../../AGENTS.md)和[问数回归规则](../regression/nlq.md)对实际变更叠加门禁。下面为已有测试入口，未来新增的 `NluOffsetTest`、`IntentArbitrationTest`、`SlotBindingTest`、`PlanVerifierTest`、`NluFallbackTest` 与 `@multilingual-nlu` 需随实现一起提交。
 
 | 改动 | 核心回归 |
 | --- | --- |

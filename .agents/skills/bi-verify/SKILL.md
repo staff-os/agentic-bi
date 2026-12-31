@@ -5,7 +5,7 @@ description: 智析 BI 功能验收、截图报障、缺陷复现、修复前后
 
 # 智析 BI 验收
 
-需要判断是否修复、查同类及跟进处理时，使用 [bi-triage](../bi-triage/SKILL.md)。从仓库根目录执行。先读适用的 AGENTS.md 和 e2e/AGENTS.md。按用户授权确定调查、修复或验收范围。源码和报告按版本分开，构建和打包放到测试环境的独立目录。
+需要判断是否修复、查同类及跟进处理时，使用 [bi-triage](../bi-triage/SKILL.md)。从仓库根目录执行。先读适用的 AGENTS.md 和 e2e/AGENTS.md，再读路由表命中的 docs/regression 领域文档。按用户授权确定调查、修复或验收范围。源码和报告按版本分开，构建和打包放到测试环境的独立目录。
 
 1. 用 `node e2e/verify/map.mjs "用户描述"` 找入口和反例。未命中先读[功能地图](references/map.md)并核对源码，不猜路径。复现前记录预期、身份、数据范围、问题版本、基线和实际部署版本。若主线已修，显式报告版本差异。
 2. 根据[执行手册](../../../docs/design/bi-verify.md)选择路径。历史重复澄清用 choice，门户角色用 roles，真实 StaffOS 另用 portal。其他路径读取地图列出的场景，在隔离环境用仓库的 run-cucumber.ts 运行，核对逐步结果。不要让含写操作的演示用例指向共享站点。

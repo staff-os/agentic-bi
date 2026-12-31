@@ -34,5 +34,5 @@
 
 ## 两条优先排查路径
 
-- choice 先用“问题”文本框和“发送”按钮，限定最新一轮的“需要澄清”和“查询结果”。复核 @clarification-edit、ChoiceReplayTest、MultiChoiceReplayTest 与 AGENTS.md 的澄清门禁。页面出现表格只能证明展示，取数时机看后端测试或查询记录。
+- choice 先用“问题”文本框和“发送”按钮，限定最新一轮的“需要澄清”和“查询结果”。复核 @clarification-edit、ChoiceReplayTest、MultiChoiceReplayTest 与[对话回归规则](../../../../docs/regression/dialogue.md)的澄清门禁。页面出现表格只能证明展示，取数时机看后端测试或查询记录。
 - roles 在 /api/bi/api/v1 前缀下先确认 /auth/me，检查企业导航，再看 /diagnostics/overview。@portal-diagnostics 使用模拟网关。前端排查 App.tsx 的角色恢复，后端排查 OperationDeskController。真实门户缺少角色时按身份列为未测。

@@ -135,4 +135,4 @@
 
 **首轮验收演练**建议由一人注入故障，另一人仅凭诊断编号排查。依次模拟模型慢、数据库慢、答案落库后推送断开、客户端渲染失败、观测端离线。记录首次发现时间、定位用时、误判、是否重复执行以及恢复证据。用隔离 H2、回环模型与本地接收器完成基础演练，再在隔离多实例 PostgreSQL 环境验证真实并发与跨节点恢复。禁止使用生产问题与真实收件人演练。
 
-实施时按 [AGENTS.md](../../AGENTS.md) 执行相应模块回归。首批至少覆盖 `QuestionGateTest`、`AgentApiTest`、`SessionStreamTest`、`OperationsTest`、`ModelApiTest`、`SharedResultsTest`、`SharedResultsApiTest`、`TenantIsolationTest`、`@question-conflict`、`@dialogue` 和 `@models`，新增采集权限、标签上限、删除撤权和回执去重测试。先在测试环境只记录，再向小范围租户开放只读入口。回退时可独立关闭新界面、回执和导出，保留权限收紧与原有审计。
+实施时按[运行诊断回归规则](../regression/platform.md)执行相应模块回归。首批至少覆盖 `QuestionGateTest`、`AgentApiTest`、`SessionStreamTest`、`OperationsTest`、`ModelApiTest`、`SharedResultsTest`、`SharedResultsApiTest`、`TenantIsolationTest`、`@question-conflict`、`@dialogue` 和 `@models`，新增采集权限、标签上限、删除撤权和回执去重测试。先在测试环境只记录，再向小范围租户开放只读入口。回退时可独立关闭新界面、回执和导出，保留权限收紧与原有审计。
