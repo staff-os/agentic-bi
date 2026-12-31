@@ -101,6 +101,9 @@ final class SemanticIntentVerifier {
             return buildClarification(question, intent, model, scope);
         }
         SemanticIntent.QuerySpec spec = requireSpec(intent);
+        if (spec.detail()) {
+            throw new VerificationException("当前结构化语义查询不支持 detail=true 逐条明细模式");
+        }
         List<Metric> boundMetrics = resolveMetrics(spec.metrics(), model, scope);
         List<String> metricKeys = boundMetrics.stream().map(Metric::key).toList();
         TargetDatasets target = resolveDatasets(spec.dataset(), boundMetrics, model, scope);
@@ -120,9 +123,12 @@ final class SemanticIntentVerifier {
                         question, boundFilters, turn, intent.followUp(), target, model, scope);
         ResolvedTimeIntent time =
                 verifyTime(question, spec.time(), turn, intent.followUp(), scope, queries);
-        String calc = verifyCalc(spec.derived(), metricKeys);
+        DerivedPlan derivedPlan =
+                verifyDerived(
+                        spec.derived(), metricKeys, dimKeys, time, spec.orderBy(), spec.limit());
+        String calc = derivedPlan.calc();
         List<Threshold> thresholds = verifyHaving(spec.having(), boundMetrics, dimKeys, time, calc);
-        Extra.Streak streak = verifyStreak(spec.derived(), metricKeys);
+        Extra.Streak streak = derivedPlan.streak();
         IntentFilterBinder.OrderPlan order =
                 IntentFilterBinder.verifyOrder(
                         spec.orderBy(),
@@ -624,26 +630,93 @@ final class SemanticIntentVerifier {
         return GRAIN_CUE.matcher(question).find();
     }
 
-    private static @Nullable String verifyCalc(
-            List<SemanticIntent.DerivedIntent> derived, List<String> metricKeys) {
+    private record DerivedPlan(@Nullable String calc, Extra.@Nullable Streak streak) {}
+
+    private static DerivedPlan verifyDerived(
+            List<SemanticIntent.DerivedIntent> derived,
+            List<String> metricKeys,
+            List<String> dimKeys,
+            ResolvedTimeIntent time,
+            List<SemanticIntent.OrderIntent> orderBy,
+            @Nullable Integer limit) {
+        String calc = null;
+        Extra.Streak streak = null;
         for (var d : derived) {
             String expr = d.expr().replaceAll("\\s+", "");
             if (expr.startsWith("ratio(") && expr.endsWith(")")) {
                 verifyRatioOperands(expr, metricKeys);
-                return QuestionFrame.RATIO;
-            }
-            if (expr.startsWith("share(") && expr.endsWith(")")) {
+                calc = assignSingleCalc(calc, QuestionFrame.RATIO, expr);
+            } else if (expr.startsWith("share(") && expr.endsWith(")")) {
                 verifySingleDerivedOperand(
                         "share", expr.substring(6, expr.length() - 1), metricKeys);
-                return QuestionFrame.SHARE;
-            }
-            if (expr.startsWith("daily(") && expr.endsWith(")")) {
+                calc = assignSingleCalc(calc, QuestionFrame.SHARE, expr);
+            } else if (expr.startsWith("daily(") && expr.endsWith(")")) {
                 verifySingleDerivedOperand(
                         "daily", expr.substring(6, expr.length() - 1), metricKeys);
-                return QuestionFrame.DAILY;
+                calc = assignSingleCalc(calc, QuestionFrame.DAILY, expr);
+            } else if ((expr.startsWith("falls(") || expr.startsWith("rises("))
+                    && expr.endsWith(")")) {
+                if (streak != null) {
+                    throw new VerificationException("暂不支持同时声明多个连续变化条件: " + expr);
+                }
+                streak = parseStreak(expr, metricKeys, dimKeys);
+            } else if (expr.startsWith("delta(") && expr.endsWith(")")) {
+                verifyDeltaDerived(d, expr, metricKeys, time, orderBy, limit);
+            } else {
+                throw new VerificationException("当前不支持的派生计算表达式: " + d.expr());
             }
         }
-        return null;
+        return new DerivedPlan(calc, streak);
+    }
+
+    private static String assignSingleCalc(@Nullable String current, String next, String expr) {
+        if (current != null) {
+            throw new VerificationException("单次查询仅支持一个派生计算方式，不能同时使用: " + expr);
+        }
+        return next;
+    }
+
+    private static Extra.Streak parseStreak(
+            String expr, List<String> metricKeys, List<String> dimKeys) {
+        boolean falls = expr.startsWith("falls(");
+        String body = expr.substring(6, expr.length() - 1);
+        String[] parts = body.split(",");
+        if (parts.length != 2
+                || metricKeys.size() != 1
+                || !metricKeys.getFirst().equals(parts[0])
+                || dimKeys.isEmpty()) {
+            throw new VerificationException("连续变化条件仅支持单指标分组查询且指标须在 metrics 中声明: " + expr);
+        }
+        try {
+            int periods = Integer.parseInt(parts[1]);
+            if (periods < 2 || periods > 36) {
+                throw new VerificationException("连续变化期数需在 2 到 36 之间: " + expr);
+            }
+            return new Extra.Streak(periods, falls, "month");
+        } catch (NumberFormatException ex) {
+            throw new VerificationException("连续变化期数必须是整数: " + expr);
+        }
+    }
+
+    private static void verifyDeltaDerived(
+            SemanticIntent.DerivedIntent d,
+            String expr,
+            List<String> metricKeys,
+            ResolvedTimeIntent time,
+            List<SemanticIntent.OrderIntent> orderBy,
+            @Nullable Integer limit) {
+        String operand = expr.substring(6, expr.length() - 1);
+        String first = metricKeys.isEmpty() ? "" : metricKeys.getFirst();
+        boolean supported =
+                time.compare() != null
+                        && limit != null
+                        && first.equals(operand)
+                        && (first + "_delta").equals(d.name())
+                        && orderBy.size() == 1
+                        && d.name().equals(orderBy.getFirst().field());
+        if (!supported) {
+            throw new VerificationException("delta 派生计算仅支持在带 compare 与 limit 排名时按增量列排序: " + expr);
+        }
     }
 
     private static void verifyRatioOperands(String expr, List<String> metricKeys) {
@@ -667,25 +740,9 @@ final class SemanticIntentVerifier {
 
     private static void verifySingleDerivedOperand(
             String fn, String operand, List<String> metricKeys) {
-        if (!operand.isEmpty() && !metricKeys.contains(operand)) {
+        if (operand.isEmpty() || !metricKeys.contains(operand)) {
             throw new VerificationException(fn + " 计算操作数未在 metrics 中声明: " + operand);
         }
-    }
-
-    private static Extra.@Nullable Streak verifyStreak(
-            List<SemanticIntent.DerivedIntent> derived, List<String> metricKeys) {
-        for (var d : derived) {
-            String expr = d.expr().replaceAll("\\s+", "");
-            if ((expr.startsWith("falls(") || expr.startsWith("rises(")) && expr.endsWith(")")) {
-                boolean falls = expr.startsWith("falls(");
-                String body = expr.substring(6, expr.length() - 1);
-                String[] parts = body.split(",");
-                if (parts.length == 2 && metricKeys.contains(parts[0])) {
-                    return new Extra.Streak(Integer.parseInt(parts[1]), falls, "month");
-                }
-            }
-        }
-        return null;
     }
 
     private static List<Threshold> verifyHaving(

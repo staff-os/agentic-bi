@@ -539,7 +539,13 @@ final class IntentFilterBinder {
             throw new VerificationException("limit 必须在 1 到 500 之间");
         }
         if (orderBy.isEmpty()) {
+            if (limit != null) {
+                throw new VerificationException("指定 limit 排名条数时必须同时提供 order_by 排序字段");
+            }
             return new OrderPlan(null, false, null, null);
+        }
+        if (orderBy.size() > 1) {
+            throw new VerificationException("当前仅支持单个排序字段 order_by，不支持多字段复合排序");
         }
         SemanticIntent.OrderIntent primary = orderBy.getFirst();
         if (limit == null && grain != null && "period".equals(primary.field()) && !primary.desc()) {

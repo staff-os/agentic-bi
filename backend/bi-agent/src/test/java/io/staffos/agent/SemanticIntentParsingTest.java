@@ -494,6 +494,56 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "无上限排序");
+        assertRejectedByVerifier(
+                model,
+                "按渠道看本月GMV环比增量",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "dimensions": ["channel"],
+                    "time": {"explicit": true, "range": "this_month", "compare": "mom"},
+                    "derived": [{"name": "gmv_delta", "expr": "delta(gmv)"}]
+                  }
+                }
+                """,
+                "delta 派生计算");
+        assertRejectedByVerifier(
+                model,
+                "列出各渠道明细记录",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "dimensions": ["channel"],
+                    "detail": true
+                  }
+                }
+                """,
+                "detail=true");
+        assertRejectedByVerifier(
+                model,
+                "按GMV降序且渠道升序取前两名",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "dimensions": ["channel"],
+                    "order_by": [
+                      {"field": "gmv", "desc": true},
+                      {"field": "channel", "desc": false}
+                    ],
+                    "limit": 2
+                  }
+                }
+                """,
+                "单个排序字段");
     }
 
     @Test
