@@ -156,7 +156,7 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules (with Flyway
 
 [`deploy/docker-compose.yml`](deploy/docker-compose.yml) pins PostgreSQL to `pgvector/pgvector:1.0.0-pg16`. Copy `deploy/.env.example` to `deploy/.env` and replace all secret placeholders before deployment. See [intelligence.md](docs/design/intelligence.md#pgvector-和-neo4j) before enabling vector search.
 
-[GitHub Actions](.github/workflows/publish-images.yml) publishes Linux amd64 images to `ghcr.io/staff-os/agentic-bi-api` and `ghcr.io/staff-os/agentic-bi-web` on pushes to `main`, `v*` tags, or manual runs. Set `BI_IMAGE_TAG` in `deploy/.env` to the same published version for both services:
+[GitHub Actions](.github/workflows/publish-images.yml) publishes Linux amd64 images to `ghcr.io/staff-os/agentic-bi-api` and `ghcr.io/staff-os/agentic-bi-web` after CI passes on `main`, and for `v*` tags or manual runs whose commit has already passed CI on `main`. Set `BI_IMAGE_TAG` in `deploy/.env` to the same published version for both services:
 
 ```bash
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml pull bi-api bi-web

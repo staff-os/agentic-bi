@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { closeSync, constants, accessSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, constants, accessSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -24,20 +24,82 @@ function checkHost(host) {
   return host
 }
 
+// 共享入口带有固定标记，可以重复安装，其他来源的钩子一律保留。
+const isShared = file => existsSync(file) && readFileSync(file, 'utf8').includes('bi-shared-pre-push')
+const foreignHooks = dir => existsSync(dir) && readdirSync(dir).some(name => !name.endsWith('.sample') &&
+  !(name === 'pre-push' && isShared(join(dir, name))))
+const commonDir = () => git('rev-parse', '--path-format=absolute', '--git-common-dir')
+
+function readFrom(file, key) {
+  if (!existsSync(file)) return ''
+  const result = spawnSync('git', ['config', '--file', file, '--get', key], { encoding: 'utf8' })
+  if (result.status > 1 || result.error) throw new Error('无法读取配置 ' + file)
+  return result.stdout.trim()
+}
+
+/** 列出每个工作树的目录和它自己的配置文件，目录已删除的登记不影响推送。 */
+function worktrees(common) {
+  const linked = join(common, 'worktrees')
+  const list = [{ root: git('worktree', 'list', '--porcelain').split('\n')[0].slice('worktree '.length), file: join(common, 'config.worktree') }]
+  for (const id of existsSync(linked) ? readdirSync(linked) : []) {
+    const pointer = join(linked, id, 'gitdir')
+    if (existsSync(pointer)) list.push({ root: join(readFileSync(pointer, 'utf8').trim(), '..'), file: join(linked, id, 'config.worktree') })
+  }
+  return list.filter(tree => existsSync(tree.root)).map(tree => ({
+    ...tree,
+    hooksPath: readFrom(tree.file, 'core.hooksPath'),
+    own: existsSync(join(tree.root, '.githooks')) &&
+      readdirSync(join(tree.root, '.githooks')).some(name => !['pre-push', 'shared-pre-push'].includes(name)),
+  }))
+}
+
+function installShared(host) {
+  checkHost(host)
+  const common = commonDir()
+  const hooks = join(common, 'hooks')
+  const shared = join(common, 'config')
+  const scopes = spawnSync('git', ['config', '--show-scope', '--get-all', 'core.hooksPath'], { encoding: 'utf8' }).stdout
+  const outside = scopes.split(/\r?\n/).filter(Boolean).some(line => !/^(?:local|worktree)\s/.test(line))
+  const legacy = readFrom(shared, 'core.hooksPath')
+  const trees = worktrees(common)
+  // core.hooksPath 会让 Git 忽略共享入口。用户级设置和其他路径不归本工具管理，不能改。
+  if (outside || legacy && legacy !== '.githooks' || foreignHooks(hooks) ||
+    legacy && trees.some(tree => tree.own && !tree.hooksPath)) {
+    throw new Error('已存在其他 Git 钩子，请在原 pre-push 中串联本入口，避免覆盖')
+  }
+  const target = join(hooks, 'pre-push')
+  mkdirSync(hooks, { recursive: true })
+  writeFileSync(target, readFileSync('.githooks/shared-pre-push'))
+  chmodSync(target, 0o755)
+  // 仓库级配置对现有和以后新建的工作树都有效，工作树自己的测试机设置仍优先。
+  git('config', '--file', shared, 'bi.preprHost', host)
+  // 旧的 --install 写入过 .githooks，切到旧分支后会静默放行，统一改由共享入口转交。
+  if (legacy) git('config', '--file', shared, '--unset-all', 'core.hooksPath')
+  const skipped = trees.filter(tree => tree.hooksPath && (tree.own || tree.hooksPath !== '.githooks'))
+  for (const tree of trees) {
+    if (tree.hooksPath && !skipped.includes(tree)) git('config', '--file', tree.file, '--unset-all', 'core.hooksPath')
+  }
+  if (!skipped.length) return console.log('已为所有工作树启用分支推送预检，测试机 ' + host)
+  console.log('已启用分支推送预检，测试机 ' + host)
+  for (const tree of skipped) console.error('[预检] 未覆盖，该工作树使用自己的钩子，请手动串联 pre-push：' + tree.root)
+}
+
 function install(host) {
   checkHost(host)
   accessSync('.githooks/pre-push', constants.X_OK)
   const existing = config('core.hooksPath')
   const hooks = git('rev-parse', '--git-path', 'hooks')
-  if (existing ? existing !== '.githooks' : existsSync(hooks) && readdirSync(hooks).some(name => !name.endsWith('.sample'))) {
+  if (existing ? existing !== '.githooks' : foreignHooks(hooks)) {
     throw new Error('已存在其他 Git 钩子，请在原 pre-push 中串联本入口，避免覆盖')
   }
+  // 共享入口已生效时只需指定测试机，再写 core.hooksPath 反而会让它失效。
+  const shared = !existing && isShared(join(commonDir(), 'hooks', 'pre-push'))
   const linked = git('rev-parse', '--git-dir') !== git('rev-parse', '--git-common-dir')
   const isolated = config('extensions.worktreeConfig') === 'true'
   if (linked && !isolated) throw new Error('请先为共享仓库启用 extensions.worktreeConfig')
   const scope = isolated ? '--worktree' : '--local'
   git('config', scope, 'bi.preprHost', host)
-  git('config', scope, 'core.hooksPath', '.githooks')
+  if (!shared) git('config', scope, 'core.hooksPath', '.githooks')
   console.log('已启用分支推送预检，测试机 ' + host)
 }
 
@@ -53,7 +115,7 @@ export function shouldCheck(input, head) {
   return branch
 }
 
-export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|\.gitleaks\.toml$|config\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene)|backend\/(?:verify\.mjs$|mvnw(?:\.cmd)?$|\.mvn\/|(?:[^/]+\/)?pom\.xml$)|frontend\/(?:package(?:-lock)?\.json$|eslint\.config\.|tsconfig[^/]*\.json$|vite\.config\.|vitest\.config\.|\.prettierrc)|e2e\/(?:scripts\/|support\/|agent-eval\/|package(?:-lock)?\.json$|cucumber\.config\.|test-env\.|eslint\.config\.|tsconfig[^/]*\.json$|\.prettierrc))/
+export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|\.gitleaks\.toml$|config\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene|publish-gate|sync-skills)|backend\/(?:verify\.mjs$|mvnw(?:\.cmd)?$|\.mvn\/|(?:[^/]+\/)?pom\.xml$)|frontend\/(?:package(?:-lock)?\.json$|eslint\.config\.|tsconfig[^/]*\.json$|vite\.config\.|vitest\.config\.|\.prettierrc)|e2e\/(?:scripts\/|support\/|agent-eval\/|package(?:-lock)?\.json$|cucumber\.config\.|test-env\.|eslint\.config\.|tsconfig[^/]*\.json$|\.prettierrc))/
 
 export function evaluateDrift(mainPaths, branchPaths, hasConflict) {
   if (hasConflict) return { ok: false, reason: '与最新 origin/main 存在合并冲突' }
@@ -214,7 +276,7 @@ function localState(expectedHead) {
   return { head, main, host: checkHost(config('bi.preprHost')) }
 }
 
-export const guards = ['文本', '协作指南', '增量违规', '交付脚本', '下载重试测试', 'YAML', '拼写', '密钥扫描', 'Actions']
+export const guards = ['文本', '协作指南', '技能副本', '增量违规', '交付脚本', '下载重试测试', 'YAML', '拼写', '密钥扫描', 'Actions']
 
 export function matches(report, snapshot) {
   if (report?.passed !== true || !['auto', 'full'].includes(report.mode) ||
@@ -379,7 +441,8 @@ function create(title, file) {
 }
 
 export function main([command = '--auto', ...args]) {
-  if (command === '--help') return console.log('用法：node scripts/pre-pr.mjs [--install SSH别名 | --quick | --auto | --full | --create "标题" 正文文件]')
+  if (command === '--help') return console.log('用法：node scripts/pre-pr.mjs [--install-shared SSH别名 | --install SSH别名 | --quick | --auto | --full | --create "标题" 正文文件]')
+  if (command === '--install-shared' && args.length <= 1) return installShared(args[0] || config('bi.preprHost'))
   if (command === '--install' && args.length <= 1) return install(args[0] || config('bi.preprHost'))
   if (command === '--pre-push' && args.length === 1) {
     const head = git('rev-parse', 'HEAD')
@@ -389,8 +452,9 @@ export function main([command = '--auto', ...args]) {
   }
   if (command === '--create' && args.length === 2) return create(...args)
   if (command === '--quick' && !args.length) {
-    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/no-new-violations.mjs', 'origin/main'],
-      ['--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs']]) {
+    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/sync-skills.mjs', '--check'], ['scripts/no-new-violations.mjs', 'origin/main'],
+      ['--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs',
+        'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs']]) {
       execFileSync(process.execPath, task, { stdio: 'inherit' })
     }
     return console.log('快速检查完成，不能作为 PR 放行凭证')
