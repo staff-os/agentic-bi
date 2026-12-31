@@ -4,10 +4,12 @@ import io.staffos.agent.AgentService.Ask;
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.agent.nlq.ConditionalQueries;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionCheck;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
+import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentPilot;
@@ -522,6 +524,19 @@ record Dialogue(
                             scope,
                             turn,
                             queries);
+            // 新解析说不清时，规则仍可能完整读懂。门槛一个不少才交给原有路径，否则保留追问。
+            if (reading instanceof ParseOutcome.Clarify
+                    && ConditionalQueries.required(text)
+                    && new RuleBasedQuestionParser(queries)
+                                    .parse(
+                                            text,
+                                            DatasetLimits.limitTo(model, how.datasets()),
+                                            scope,
+                                            turn)
+                            instanceof ParseOutcome.Understood known
+                    && ConditionalQueries.keepsLimits(text, known)) {
+                return null;
+            }
             if (reading != null) {
                 events.routedVersion(model.version());
                 events.append(sid, EventType.INTENT, Map.of("intent", Intent.QUERY.name()));

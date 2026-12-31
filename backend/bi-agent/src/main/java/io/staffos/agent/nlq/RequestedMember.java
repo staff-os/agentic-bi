@@ -80,7 +80,7 @@ final class RequestedMember {
             rest = rest.substring(hit.length());
         }
         if (rest.isEmpty()
-                || measured(rest, query, model)
+                || acts(rest, query, model)
                 || rest.length() > 10
                 || rest.matches(LEXICON.expand(".*(?:{{value.period}}|[0-9]天).*"))) {
             return null;
@@ -92,7 +92,11 @@ final class RequestedMember {
         return full;
     }
 
-    private static boolean measured(String prefix, SemanticQuery query, SemanticModel model) {
+    /** 「走专线」「多少元」「安装」说的是动作或计量，不属于名称。 */
+    private static boolean acts(String prefix, SemanticQuery query, SemanticModel model) {
+        if (LEXICON.is("value.carrier", prefix)) {
+            return true;
+        }
         for (var ref : query.metrics()) {
             var m = model.metric(ref.metric()).orElse(null);
             if (m == null) {

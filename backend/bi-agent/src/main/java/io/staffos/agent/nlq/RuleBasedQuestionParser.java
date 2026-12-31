@@ -647,6 +647,12 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             Scope scope) {
         String plain = without(question, hits, SemanticSearch.Kind.METRIC);
         Ratio ratio = Ratio.find(question, plain, hits, context, day);
+        UnitDivision unit =
+                ratio == null ? UnitDivision.find(question, plain, hits, model, scope) : null;
+        if (unit != null) {
+            hits = unit.hits();
+            ratio = unit.ratio();
+        }
         if (ratio != null) {
             // 已发布的同公式指标口径经过确认，优先于临时计算。
             List<Hit> published = ratio.published(question, hits, model, scope);

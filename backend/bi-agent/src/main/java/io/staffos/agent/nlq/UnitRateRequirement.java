@@ -64,6 +64,10 @@ final class UnitRateRequirement {
 
     /** 单位词表只做别名归一，不能用同量纲的不同倍率代替原单位。 */
     static String canonical(String unit) {
+        // 电量按「度」登记，单说「每度」可能是温度或角度，因此不放进单位词表。
+        if (RATES.is("unit.electricity", unit)) {
+            return "kwh";
+        }
         String basis = RATES.meaning("basis", unit);
         if (!basis.isEmpty()) {
             return basis;
