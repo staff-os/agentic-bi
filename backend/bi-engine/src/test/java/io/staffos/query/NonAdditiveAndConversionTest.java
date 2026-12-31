@@ -91,6 +91,27 @@ class NonAdditiveAndConversionTest {
                 .contains("DENSE_RANK() OVER (PARTITION BY ")
                 .contains("ORDER BY i.dt DESC) AS bi_na_rn")
                 .contains("WHERE bi_na_win.bi_na_rn = 1");
+
+        // Latest-snapshot mode without explicit time range must let NonAdditiveSql rank partitions
+        // instead of applying global SnapshotDay.restrict.
+        SemanticQuery latestQ =
+                new QueryParser()
+                        .parse(
+                                """
+                                {
+                                  "version": "semq/v1",
+                                  "metrics": [{"metric": "stock_qty"}]
+                                }
+                                """);
+        CompiledQuery latestCompiled =
+                f.compiler.compile(
+                        latestQ,
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        new SemanticCompiler.Limits(1000, 10000, false));
+        assertThat(latestCompiled.sql())
+                .contains("DENSE_RANK() OVER (PARTITION BY ")
+                .doesNotContain("= (SELECT MAX(");
     }
 
     @Test

@@ -46,6 +46,7 @@ export function AtomicDialog({
   const [dimension, setDimension] = useState('')
   const [preview, setPreview] = useState<Replay | null>(null)
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null)
+  const [dupError, setDupError] = useState<string | null>(null)
   const [dupBusy, setDupBusy] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -108,6 +109,7 @@ export function AtomicDialog({
 
   const checkDuplicates = async () => {
     setDupBusy(true)
+    setDupError(null)
     try {
       const payload = toNewAtomic(form, fields)
       const matches = await api.metrics.checkDuplicates({
@@ -136,8 +138,9 @@ export function AtomicDialog({
         timeField: payload.definition.timeField,
       })
       setDuplicates(matches)
-    } catch {
-      setDuplicates([])
+    } catch (e) {
+      setDuplicates(null)
+      setDupError(e instanceof Error && e.message ? e.message : '防重检测失败，请稍后重试')
     } finally {
       setDupBusy(false)
     }
@@ -573,6 +576,24 @@ export function AtomicDialog({
               <span>{busy === 'preview' ? '试算中…' : '试算'}</span>
             </Button>
           </div>
+
+          {dupError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-2 rounded-xl border border-danger/30 bg-danger/5 p-3 text-xs text-danger"
+            >
+              <span>防重检测未能完成：{dupError}</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                isDisabled={dupBusy || busy !== null}
+                onPress={() => void checkDuplicates()}
+              >
+                重试
+              </Button>
+            </div>
+          )}
 
           {duplicates !== null && (
             <div

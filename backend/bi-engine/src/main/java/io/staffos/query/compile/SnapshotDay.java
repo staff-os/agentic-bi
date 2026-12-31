@@ -50,6 +50,9 @@ final class SnapshotDay {
             Sql where,
             Set<String> aliases,
             String selected) {
+        if (NonAdditiveSql.find(branch) != null) {
+            return;
+        }
         var ds = branch.dataset();
         var dialect = ctx.dialect();
         var day = TimeColumn.day(time, time.expr(), dialect);
