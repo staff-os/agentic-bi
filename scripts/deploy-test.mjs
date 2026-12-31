@@ -5,7 +5,8 @@
  *   node scripts/deploy-test.mjs deploy [提交，默认 origin/main]
  *   node scripts/deploy-test.mjs rollback | status
  *
- * 测试机取 Git 配置 bi.testHost，没有时用 bi.preprHost。部署目录可用 BI_TEST_DIR 指定。
+ * 测试机取 Git 配置 bi.testHost，没有时用 bi.preprHost。部署目录可用 BI_TEST_DIR 指定，
+ * 首次部署的端口可用 BI_TEST_PORT 指定，默认 8092。
  */
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -22,14 +23,15 @@ const INDEX = 'application/vnd.oci.image.index.v1+json'
 const MANIFEST = 'application/vnd.oci.image.manifest.v1+json'
 const run = promisify(execFile)
 
-export function target(host, dir) {
+export function target(host, dir, port = '8092') {
+  if (!/^[1-9][0-9]{3,4}$/.test(port) || Number(port) > 65535) throw new Error('端口须在 1000 到 65535 之间')
   if (!/^[A-Za-z0-9][A-Za-z0-9._@-]*$/.test(host ?? '')) throw new Error('请先设置测试机：git config bi.testHost SSH别名')
   if (!/^\/[A-Za-z0-9._/-]+$/.test(dir) || dir.split('/').includes('..') || dir.split('/').filter(Boolean).length < 2) {
     throw new Error('部署目录必须是至少两级的绝对路径')
   }
   // 目录名是 Compose 项目名的前一部分，须符合 Compose 的命名规则。
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(dir.split('/').filter(Boolean).pop())) throw new Error('部署目录名只能用小写字母、数字、下划线和连字符')
-  return { host, dir }
+  return { host, dir, port }
 }
 
 /** 从多平台索引中选出 linux/amd64，跳过构建证明。 */
@@ -94,7 +96,7 @@ function send(host, cwd, names, command) {
   } finally { rmSync(temp, { recursive: true, force: true }) }
 }
 
-async function deploy({ host, dir }, ref) {
+async function deploy({ host, dir, port }, ref) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
   git('fetch', '-q', '--no-tags', 'origin', 'main')
   const sha = git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}')
@@ -120,7 +122,7 @@ async function deploy({ host, dir }, ref) {
       writeFileSync(join(temp, to), saved.status === 0 ? saved.stdout : readFileSync(join(root, from)))
     }
     const release = dir + '/releases/' + sha
-    const listen = isIPv4(host) ? 'BI_TEST_LISTEN=' + host + ' ' : ''
+    const listen = 'BI_TEST_PORT=' + port + (isIPv4(host) ? ' BI_TEST_LISTEN=' + host : '') + ' '
     const code = send(host, temp, ['docker-compose.yml', 'release.sh', 'smoke.py', 'nginx.conf'],
       'set -e; umask 077; mkdir -p ' + release + '; tar -xf - -C ' + release + '; chmod 644 ' + release + '/nginx.conf; ' +
       listen + 'bash ' + release + '/release.sh deploy ' + sha)
@@ -134,7 +136,7 @@ async function main([command, ref = 'origin/main', ...rest]) {
     throw new Error('用法：node scripts/deploy-test.mjs deploy [提交] | rollback | status')
   }
   const config = key => spawnSync('git', ['config', '--get', key], { encoding: 'utf8' }).stdout.trim()
-  const place = target(config('bi.testHost') || config('bi.preprHost'), process.env.BI_TEST_DIR || '/opt/staffos-test/bi-accept')
+  const place = target(config('bi.testHost') || config('bi.preprHost'), process.env.BI_TEST_DIR || '/opt/staffos-test/bi-accept', process.env.BI_TEST_PORT || undefined)
   if (command === 'deploy') return deploy(place, ref)
   const code = ssh(place.host, 'set -e; cd ' + place.dir + '; [ -s current ] || { echo "还没有部署过" >&2; exit 1; }; bash "releases/$(cat current)/release.sh" ' + command)
   if (code !== 0) throw new Error(command + ' 失败，退出码 ' + code)

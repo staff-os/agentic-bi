@@ -15,7 +15,8 @@ const temp = t => {
 }
 
 test('主机和目录会拼进远端命令，只接受安全的写法', () => {
-  assert.deepEqual(target('10.0.0.1', '/opt/a/b'), { host: '10.0.0.1', dir: '/opt/a/b' })
+  assert.deepEqual(target('10.0.0.1', '/opt/a/b'), { host: '10.0.0.1', dir: '/opt/a/b', port: '8092' })
+  for (const port of ['80', '70000', '8093;id', '']) assert.throws(() => target('h', '/opt/a', port), undefined, port)
   for (const [host, dir] of [['', '/opt/a'], ['-oProxyCommand=x', '/opt/a'], ['h;id', '/opt/a'], ['h', 'opt/a'], ['h', '/'], ['h', '/opt'],
     ['h', '/opt/../etc'], ['h', '/opt/a b'], ['h', '/opt/$(id)'], ['h', '/opt/Accept'], ['h', '/opt/a.b']]) assert.throws(() => target(host, dir), undefined, host + ' ' + dir)
 })
@@ -133,6 +134,22 @@ test('清理旧版本时保留当前、上一个和刚上传的版本', linux, t
   assert.equal(env.run(B, ['deploy', B]).status, 0)
   assert.deepEqual([old, waiting, A, B].map(sha => existsSync(dir(sha))), [false, true, true, true])
   assert.match(env.calls(), new RegExp('image rm .*' + old))
+})
+
+test('每套环境使用自己的镜像标签，清理时不影响同机其他环境', linux, t => {
+  const compose = readFileSync('deploy/test/docker-compose.yml', 'utf8')
+  for (const part of ['api', 'web']) assert.ok(compose.includes('agentic-bi-' + part + ':${BI_TEST_PROJECT:?BI_TEST_PROJECT must be set}-${BI_TEST_SHA:?BI_TEST_SHA must be set}'))
+  const env = release(t, 'bi-accept'), old = 'c'.repeat(40)
+  mkdirSync(join(env.root, 'releases', old))
+  env.run(A, ['deploy', A])
+  const project = env.state('env').match(/BI_TEST_PROJECT=(\S+)/)[1]
+  const name = 'ghcr.io/staff-os/agentic-bi-api:'
+  assert.ok(env.calls().includes('image tag ' + name + 'sha-' + A + ' ' + name + project + '-' + A))
+  utimesSync(join(env.root, 'releases', old), new Date(0), new Date(0))
+  env.run(B, ['deploy', B])
+  // 先删自己的标签。镜像仍被其他容器使用时，docker 会拒绝删除剩下的最后一个标签。
+  const own = env.calls().indexOf('image rm ' + name + project + '-' + old), shared = env.calls().indexOf('image rm ' + name + 'sha-' + old)
+  assert.ok(own >= 0 && own < shared)
 })
 
 test('回滚只在表结构变化时恢复数据库，且不能连续回滚', linux, t => {

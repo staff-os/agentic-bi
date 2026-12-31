@@ -17,7 +17,8 @@ services:
       retries: 30
 
   bi-api:
-    image: ghcr.io/staff-os/agentic-bi-api:sha-${BI_TEST_SHA:?BI_TEST_SHA must be set}
+    image: ghcr.io/staff-os/agentic-bi-api:${BI_TEST_PROJECT:?BI_TEST_PROJECT must be set}-${BI_TEST_SHA:?BI_TEST_SHA must be set}
+    pull_policy: never
     restart: unless-stopped
     mem_limit: 2g
     depends_on:
@@ -44,7 +45,8 @@ services:
       retries: 40
 
   bi-web:
-    image: ghcr.io/staff-os/agentic-bi-web:sha-${BI_TEST_SHA}
+    image: ghcr.io/staff-os/agentic-bi-web:${BI_TEST_PROJECT:?BI_TEST_PROJECT must be set}-${BI_TEST_SHA:?BI_TEST_SHA must be set}
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       bi-api:

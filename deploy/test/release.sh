@@ -12,10 +12,16 @@ flock -w 900 9 || { echo "另一次部署仍在进行" >&2; exit 1; }
 read_state() { cat "$root/$1" 2>/dev/null || true; }
 say() { echo "[测试环境] $*"; }
 
+project() {
+  local name
+  name=$(sed -n 's/^BI_TEST_PROJECT=//p' "$root/env")
+  [ -n "$name" ] || { echo "$root/env 缺少 BI_TEST_PROJECT" >&2; return 1; }
+  echo "$name"
+}
+
 dc() {
   local sha=$1 project
-  project=$(sed -n 's/^BI_TEST_PROJECT=//p' "$root/env")
-  [ -n "$project" ] || { echo "$root/env 缺少 BI_TEST_PROJECT" >&2; return 1; }
+  project=$(project) || return 1
   shift
   BI_TEST_SHA=$sha docker compose -p "$project" --env-file "$root/env" -f "$root/releases/$sha/docker-compose.yml" "$@"
 }
@@ -69,12 +75,17 @@ start() {
 }
 
 deploy() {
-  local sha=$1 current dump image
+  local sha=$1 current dump image project
   [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "需要完整提交号" >&2; exit 1; }
   for image in api web; do
     docker image inspect "ghcr.io/staff-os/agentic-bi-$image:sha-$sha" > /dev/null || { echo "测试机缺少 $image 镜像" >&2; exit 1; }
   done
   init_env
+  project=$(project)
+  # 每套环境用自己的标签引用镜像，其他环境清理旧版本时不会影响这里的运行和回滚。
+  for image in api web; do
+    docker image tag "ghcr.io/staff-os/agentic-bi-$image:sha-$sha" "ghcr.io/staff-os/agentic-bi-$image:$project-$sha"
+  done
   current=$(read_state current)
   dump=""
   if [ -n "$current" ]; then
@@ -144,11 +155,16 @@ rollback() {
 # 只清理本工具传入的镜像、版本目录和备份，保留当前与上一个版本。
 # 一小时内上传的可能属于正在排队的另一次部署，不能删。
 prune() {
-  local sha image keep
+  local sha image keep project
+  project=$(project)
   keep=" $(read_state current) $(read_state previous) "
   while read -r sha; do
     [[ $keep == *" $sha "* ]] && continue
-    for image in api web; do docker image rm "ghcr.io/staff-os/agentic-bi-$image:sha-$sha" > /dev/null 2>&1 || true; done
+    # 先删自己的标签，再删传入时的标签。后者仍被其他容器使用时 docker 会拒绝。
+    for image in api web; do
+      docker image rm "ghcr.io/staff-os/agentic-bi-$image:$project-$sha" > /dev/null 2>&1 || true
+      docker image rm "ghcr.io/staff-os/agentic-bi-$image:sha-$sha" > /dev/null 2>&1 || true
+    done
     rm -rf -- "$root/releases/$sha"
   done < <(find "$root/releases" -mindepth 1 -maxdepth 1 -type d -mmin +60 -printf '%f\n' | grep -E '^[0-9a-f]{40}$')
   find "$root/backups" -name '*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -rn | tail -n +8 | cut -d' ' -f2- |

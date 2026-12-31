@@ -62,7 +62,7 @@ node scripts/deploy-test.mjs status             # 当前版本、可回滚的版
 node scripts/deploy-test.mjs rollback           # 回到上一个版本
 ```
 
-测试机取 Git 配置 `bi.testHost`，没有时用预检的 `bi.preprHost`。环境使用独立的 Compose 项目、数据库卷和 8092 端口，默认目录 `/opt/staffos-test/bi-accept`，可用环境变量 `BI_TEST_DIR` 改为其他绝对路径。首次部署时按完整路径生成 Compose 项目名，记录在 `env` 的 `BI_TEST_PROJECT`，不同目录互不影响，之后不要修改。同时运行时需在各自的 `env` 中改用不同端口。测试机需要 Docker Compose、Python 3、OpenSSL 和 flock。
+测试机取 Git 配置 `bi.testHost`，没有时用预检的 `bi.preprHost`。环境使用独立的 Compose 项目、数据库卷和 8092 端口，默认目录 `/opt/staffos-test/bi-accept`，可用环境变量 `BI_TEST_DIR` 改为其他绝对路径。首次部署时按完整路径生成 Compose 项目名，记录在 `env` 的 `BI_TEST_PROJECT`，不同目录互不影响，之后不要修改。同时运行多套时，首次部署用 `BI_TEST_PORT` 指定不同端口。测试机需要 Docker Compose、Python 3、OpenSSL 和 flock。
 
 - 只部署 origin/main 上已发布 `sha-` 镜像的提交。镜像由执行命令的电脑下载，逐层校验摘要后经 SSH 载入，测试机不需要访问 GitHub。
 - 启动后核对首页和脚本、未登录被拒绝、管理员登录与身份、一次演示数据问数。只启用内置演示数据，不连接模型、邮件和外部系统。
@@ -70,7 +70,7 @@ node scripts/deploy-test.mjs rollback           # 回到上一个版本
 - 手动回滚先备份当前数据。两个版本的数据库迁移数不同时恢复升级前的备份，升级后写入的数据只保留在回滚前的备份里。迁移数相同时保留现有数据。上一个版本没有通过验收时，恢复回滚前的版本和数据。只能回滚一次，之后需重新部署。
 - 密钥和管理员密码首次部署时在测试机生成，保存在部署目录的 `env`，权限为仅所有者可读，不会输出。登录账号为 `admin`，密码见其中的 `BI_TEST_PASSWORD`。
 - 监听地址首次部署时写入 `env`。测试机按 IP 配置时监听该 IP，使用 SSH 别名时只监听本机，需要从其他电脑访问时修改 `BI_TEST_LISTEN` 后重新部署。
-- 自动清理本工具一小时前传入的旧镜像和版本，保留当前和上一个版本，以及最近 7 份备份。
+- 自动清理本工具一小时前传入的旧镜像和版本，保留当前和上一个版本，以及最近 7 份备份。每套环境用自己的镜像标签，清理时不影响同机其他环境的运行和回滚。
 
 这套环境用于验收已发布的镜像，不用于生产，也不经过 StaffOS 网关。
 
