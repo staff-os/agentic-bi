@@ -95,7 +95,7 @@ public class LogicalViewService {
                                 req.description(),
                                 req.domain(),
                                 req.dataSource(),
-                                req.sql().strip(),
+                                normalizeSql(req.sql()),
                                 req.columns(),
                                 existing.owner().isBlank() ? scope.userId() : existing.owner(),
                                 existing.revision() + 1));
@@ -111,7 +111,7 @@ public class LogicalViewService {
                                 req.description(),
                                 req.domain(),
                                 req.dataSource(),
-                                req.sql().strip(),
+                                normalizeSql(req.sql()),
                                 req.columns(),
                                 scope.userId(),
                                 1L));
@@ -127,7 +127,7 @@ public class LogicalViewService {
                                         UPDATE logical_view
                                         SET name = ?, description = ?, domain = ?, data_source = ?,
                                             sql_content = ?, columns_json = ?, lock_version = ?, updated_at = CURRENT_TIMESTAMP
-                                        WHERE tenant = ? AND view_key = ?
+                                        WHERE tenant = ? AND view_key = ? AND lock_version = ?
                                         """)
                                 .params(
                                         view.name(),
@@ -138,10 +138,11 @@ public class LogicalViewService {
                                         json.writeValueAsString(view.columns()),
                                         view.revision(),
                                         scope.tenant(),
-                                        view.key())
+                                        view.key(),
+                                        view.revision() - 1)
                                 .update();
                 if (rows == 0) {
-                    throw new BiException(ErrorCode.CONFLICT, "无权更新逻辑视图：" + view.key());
+                    throw new BiException(ErrorCode.CONFLICT, "逻辑视图已被其他人修改或无权更新：" + view.key());
                 }
             } else {
                 jdbc.sql(
@@ -187,7 +188,7 @@ public class LogicalViewService {
                         req.description(),
                         req.domain(),
                         req.dataSource(),
-                        req.sql().strip(),
+                        normalizeSql(req.sql()),
                         req.columns(),
                         scope.userId(),
                         1L);
@@ -243,7 +244,7 @@ public class LogicalViewService {
                         req.description(),
                         req.domain(),
                         req.dataSource(),
-                        req.sql().strip(),
+                        normalizeSql(req.sql()),
                         req.columns(),
                         existing.owner().isBlank() ? scope.userId() : existing.owner(),
                         nextRev);
@@ -322,6 +323,14 @@ public class LogicalViewService {
 
     private static boolean isSteward(Scope scope) {
         return scope.roles().contains("admin") || scope.roles().contains("data_steward");
+    }
+
+    private static String normalizeSql(String sql) {
+        String s = sql.strip();
+        while (s.endsWith(";")) {
+            s = s.substring(0, s.length() - 1).strip();
+        }
+        return s;
     }
 
     private static LogicalView redactSql(LogicalView v) {
