@@ -9,6 +9,31 @@ export function javaExecutable(home?: string): string {
   return java && existsSync(java) ? java : 'java'
 }
 
+async function probePort(port: number, host: string, optional = false): Promise<void> {
+  const probe = createServer()
+  let listening = false
+  probe.listen(port, host)
+  try {
+    await once(probe, 'listening')
+    listening = true
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EADDRINUSE') {
+      throw new Error(`E2E 端口 ${port} 已占用，请更换 E2E_PORT 或显式设置 E2E_REUSE_SERVER=1`)
+    }
+    if (optional && (code === 'EADDRNOTAVAIL' || code === 'EAFNOSUPPORT')) {
+      return
+    }
+    throw error
+  } finally {
+    if (listening) {
+      await new Promise<void>((resolve, reject) =>
+        probe.close((err) => (err ? reject(err) : resolve())),
+      )
+    }
+  }
+}
+
 export async function availableAddress(baseURL: string, port: number): Promise<string> {
   const url = new URL(baseURL)
   if (
@@ -22,17 +47,9 @@ export async function availableAddress(baseURL: string, port: number): Promise<s
     )
   }
   const host = url.hostname === '[::1]' ? '::1' : '127.0.0.1'
-  const probe = createServer()
-  probe.listen(port, host)
-  try {
-    await once(probe, 'listening')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
-      throw new Error(`E2E 端口 ${port} 已占用，请更换 E2E_PORT 或显式设置 E2E_REUSE_SERVER=1`)
-    }
-    throw error
-  } finally {
-    probe.close()
+  await probePort(port, host)
+  if (url.hostname === 'localhost') {
+    await probePort(port, '::1', true)
   }
   return host
 }

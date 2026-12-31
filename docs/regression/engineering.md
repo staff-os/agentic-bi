@@ -22,7 +22,7 @@
 
 ## 预检、钩子与 Maven 预取
 
-修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、版本变化和分片并集。
+修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、测试机 `flock` 串行排队、动态端口分配与释放、`origin/main` 漂移判定（无冲突放行、同文件/冲突/门禁变更阻断）和分片并集。
 
 ## 镜像发布与部署
 
