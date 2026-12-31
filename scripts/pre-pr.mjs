@@ -452,10 +452,10 @@ export function main([command = '--auto', ...args]) {
   }
   if (command === '--create' && args.length === 2) return create(...args)
   if (command === '--quick' && !args.length) {
-    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/sync-skills.mjs', '--check'], ['scripts/no-new-violations.mjs', 'origin/main'], ['scripts/pr-size.mjs', 'origin/main'],
+    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/sync-skills.mjs', '--check'], ['scripts/no-new-violations.mjs', 'origin/main'],
       ['--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs',
         'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs', 'scripts/pr-size.test.mjs', 'scripts/java-check.test.mjs'],
-      ['scripts/java-check.mjs', 'origin/main']]) {
+      ['scripts/java-check.mjs', 'origin/main'], ['scripts/pr-size.mjs', 'origin/main', '--pending']]) {
       execFileSync(process.execPath, task, { stdio: 'inherit' })
     }
     return console.log('快速检查完成，不能作为 PR 放行凭证')

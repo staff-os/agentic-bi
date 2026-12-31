@@ -21,26 +21,52 @@ test('原因必须写在独立一行，不能留空或敷衍', () => {
   assert.equal(reason('正文提到 Large-Change: 但不是独立一行的说明'), '')
 })
 
-test('超限时失败并列出文件，说明原因后放行', t => {
+function repository(t) {
   const dir = mkdtempSync(join(tmpdir(), 'bi-pr-size-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const env = { ...process.env, GIT_CONFIG_GLOBAL: join(dir, '.git/none'), GIT_CONFIG_NOSYSTEM: '1' }
   for (const key of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX)$/.test(key)) delete env[key]
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir, env, encoding: 'utf8' })
-  const run = () => spawnSync(process.execPath, [resolve('scripts/pr-size.mjs'), 'main'], { cwd: dir, env, encoding: 'utf8' })
   git('init', '-q', '-b', 'main')
   git('commit', '-q', '--allow-empty', '-m', 'base')
   git('switch', '-q', '-c', 'work')
-  writeFileSync(join(dir, 'a.ts'), 'x\n'.repeat(LIMIT))
+  return {
+    git,
+    write: (name, lines) => writeFileSync(join(dir, name), 'x\n'.repeat(lines)),
+    run: (...args) => spawnSync(process.execPath, [resolve('scripts/pr-size.mjs'), 'main', ...args], { cwd: dir, env, encoding: 'utf8' }),
+  }
+}
+
+test('超限时失败并列出文件，说明原因后放行', t => {
+  const { git, write, run } = repository(t)
+  write('a.ts', LIMIT)
   git('add', '.')
   git('commit', '-q', '-m', 'a')
   assert.equal(run().status, 0)
-  writeFileSync(join(dir, 'b.ts'), 'x\n')
+  write('b.ts', 1)
   git('add', '.')
   git('commit', '-q', '-m', 'b')
   const failed = run()
   assert.equal(failed.status, 1)
   assert.match(failed.stderr, /1000 a\.ts[\s\S]*1001 行/)
   git('commit', '-q', '--allow-empty', '-m', 'c\n\nLarge-Change: 两个文件必须同时生效才能运行')
+  assert.equal(run().status, 0)
+})
+
+test('提交前也统计暂存、未暂存和未跟踪的改动，正式检查只看提交', t => {
+  const { git, write, run } = repository(t)
+  write('staged.ts', LIMIT - 10)
+  git('add', '.')
+  assert.equal(run('--pending').status, 0)
+  write('staged.ts', LIMIT - 5)
+  write('untracked.ts', 5)
+  write('untracked.test.ts', 500)
+  git('init', '-q', 'nested')
+  git('-C', 'nested', 'commit', '-q', '--allow-empty', '-m', 'nested')
+  assert.equal(run('--pending').status, 0)
+  write('untracked.ts', 6)
+  const failed = run('--pending')
+  assert.equal(failed.status, 1)
+  assert.match(failed.stderr, /1001 行/)
   assert.equal(run().status, 0)
 })
