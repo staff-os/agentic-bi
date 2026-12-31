@@ -131,6 +131,7 @@ public final class ConversionCompiler {
             if (relationSpec.keyPairs().size() != 1) {
                 throw new BiException(ErrorCode.INVALID_QUERY, "ENTITY 模式转化指标暂不支持多字段复合键关系");
             }
+            verifyRelationEndpoints(model, relationSpec, baseDs, convDs);
             var pair = relationSpec.keyPairs().getFirst();
             baseJoinField = requireField(baseDs, pair.from());
             convJoinField = requireField(convDs, pair.to());
@@ -335,6 +336,26 @@ public final class ConversionCompiler {
             throw new BiException(ErrorCode.INVALID_QUERY, "转化指标只能引用原子指标：" + m.key());
         }
         return c;
+    }
+
+    private static void verifyRelationEndpoints(
+            SemanticModel model,
+            OntologyAsset.OntologyRelation relationSpec,
+            Dataset baseDs,
+            Dataset convDs) {
+        OntologyAsset fromAsset =
+                model.ontologyAsset(relationSpec.source().id())
+                        .filter(a -> a.revision() == relationSpec.source().revision())
+                        .orElseThrow(() ->
+                                new BiException(ErrorCode.INVALID_QUERY, "本体关系的源对象不存在或版本已过期"));
+        OntologyAsset toAsset =
+                model.ontologyAsset(relationSpec.target().id())
+                        .filter(a -> a.revision() == relationSpec.target().revision())
+                        .orElseThrow(() ->
+                                new BiException(ErrorCode.INVALID_QUERY, "本体关系的目标对象不存在或版本已过期"));
+        if (!baseDs.key().equals(fromAsset.dataset()) || !convDs.key().equals(toAsset.dataset())) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "本体关系绑定的数据集与转化基准/目标指标数据集不一致");
+        }
     }
 
     private static DatasetField requireField(Dataset ds, String key) {

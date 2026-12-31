@@ -65,9 +65,12 @@ final class Replayer {
             String after,
             @Nullable String dimension,
             Scope scope) {
-        Map<String, Double> weeksAfter = weekly(model, metric, after, scope);
+        boolean wholePeriod =
+                isConversion(model, metric, after)
+                        || (before != null && isConversion(model, metric, before));
+        Map<String, Double> weeksAfter = weekly(model, metric, after, wholePeriod, scope);
         Map<String, Double> weeksBefore =
-                before == null ? Map.of() : weekly(model, metric, before, scope);
+                before == null ? Map.of() : weekly(model, metric, before, wholePeriod, scope);
         List<Replay.Compared> weeks = rows(weeksBefore, weeksAfter);
         List<Replay.Compared> split = List.of();
         Replay.Coverage coverage = null;
@@ -94,16 +97,20 @@ final class Replayer {
 
     /** The metric's weekly values under its current caliber. */
     List<Replay.Compared> trend(SemanticModel model, String metric, Scope scope) {
-        return rows(Map.of(), weekly(model, metric, null, scope));
+        boolean wholePeriod = isConversion(model, metric, null);
+        return rows(Map.of(), weekly(model, metric, null, wholePeriod, scope));
     }
 
     private Map<String, Double> weekly(
-            SemanticModel model, String metric, @Nullable String caliber, Scope scope) {
-        boolean conversion = isConversion(model, metric, caliber);
+            SemanticModel model,
+            String metric,
+            @Nullable String caliber,
+            boolean wholePeriod,
+            Scope scope) {
         TimeSpec time =
                 new TimeSpec(
                         null,
-                        conversion ? null : "week",
+                        wholePeriod ? null : "week",
                         TimeRange.relative("last_n_weeks", WEEKS),
                         List.of(),
                         null,
