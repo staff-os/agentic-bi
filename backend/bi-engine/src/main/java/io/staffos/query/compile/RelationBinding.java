@@ -61,9 +61,10 @@ public record RelationBinding(
                 || target.customSql()
                 || target.family() != null
                 || !target.joins().isEmpty()
+                || !target.baseFilters().isEmpty()
                 || fact.baseAlias().equals(ALIAS)
                 || fact.joins().stream().anyMatch(j -> j.alias().equals(ALIAS))) {
-            throw refused("UNSUPPORTED_BINDING", "目标须为单一主表，且两端都使用已核验的物理绑定");
+            throw refused("UNSUPPORTED_BINDING", "目标须为无默认过滤的单一主表，且两端都使用已核验的物理绑定");
         }
         table(target);
         checkHistory(from, to, fact, target, r, permissions, scope);

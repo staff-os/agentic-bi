@@ -266,10 +266,13 @@ public final class SpecValidator {
                     JoinSpec parent = byJoinAlias.get(parentAlias);
                     if (parent == null) {
                         out.add(Issue.error(target, "上级关联表别名 " + parentAlias + " 不存在"));
-                    } else if (parent.parentAlias() != null) {
-                        out.add(Issue.error(target, "受控雪花维表关联最多支持 2 级，不支持更深层级关联"));
                     } else {
-                        leftAlias = parent.alias();
+                        String grandParent = parent.parentAlias();
+                        if (grandParent != null && !grandParent.equals(spec.base().alias())) {
+                            out.add(Issue.error(target, "受控雪花维表关联最多支持 2 级，不支持更深层级关联"));
+                        } else {
+                            leftAlias = parent.alias();
+                        }
                     }
                 }
             }
