@@ -101,6 +101,19 @@ class BaseFilterCompilerTest {
                     assertThat(tr.role()).isEqualTo("DATASET_FILTER");
                     assertThat(tr.fieldKey()).isEqualTo("area");
                 });
+        var model = f.semantics.current(ROOT);
+        var probed =
+                f.compiler
+                        .values(
+                                model,
+                                model.dataset("ds_trade").orElseThrow(),
+                                "area",
+                                ROOT,
+                                List.of(),
+                                20)
+                        .orElseThrow();
+        assertThat(probed.sql()).contains("FROM (SELECT * FROM dim_region WHERE area = ?) r");
+        assertThat(probed.params()).contains("华东");
     }
 
     @Test

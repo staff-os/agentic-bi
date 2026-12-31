@@ -309,7 +309,7 @@ public final class SemanticCompiler {
         Sql from =
                 ds.joins().stream()
                         .filter(j -> j.binding() == null && rows.isEmpty() && j.alias().equals(own))
-                        .map(j -> new Sql().add(j.table() + " " + j.alias()))
+                        .map(j -> BaseTables.joinSource(ds, j, dialect).add(" " + j.alias()))
                         .findFirst()
                         .orElseGet(() ->
                                 BaseTables.from(
