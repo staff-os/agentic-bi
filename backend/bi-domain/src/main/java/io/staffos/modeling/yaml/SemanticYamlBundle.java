@@ -1,6 +1,7 @@
 package io.staffos.modeling.yaml;
 
 import io.staffos.semantic.model.Aggregation;
+import io.staffos.semantic.model.ConversionSpec;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.LogicalView.ViewColumn;
 import io.staffos.semantic.model.NonAdditiveSpec;
@@ -98,6 +99,7 @@ public record SemanticYamlBundle(
             @Nullable String additivity,
             @Nullable String expression,
             @Nullable NonAdditiveSpec nonAdditive,
+            @Nullable ConversionSpec conversion,
             @Nullable String unit,
             @Nullable String format,
             @Nullable String description,

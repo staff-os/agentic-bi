@@ -65,9 +65,12 @@ final class Replayer {
             String after,
             @Nullable String dimension,
             Scope scope) {
-        Map<String, Double> weeksAfter = weekly(model, metric, after, scope);
+        boolean wholePeriod =
+                isConversion(model, metric, after)
+                        || (before != null && isConversion(model, metric, before));
+        Map<String, Double> weeksAfter = weekly(model, metric, after, wholePeriod, scope);
         Map<String, Double> weeksBefore =
-                before == null ? Map.of() : weekly(model, metric, before, scope);
+                before == null ? Map.of() : weekly(model, metric, before, wholePeriod, scope);
         List<Replay.Compared> weeks = rows(weeksBefore, weeksAfter);
         List<Replay.Compared> split = List.of();
         Replay.Coverage coverage = null;
@@ -94,15 +97,20 @@ final class Replayer {
 
     /** The metric's weekly values under its current caliber. */
     List<Replay.Compared> trend(SemanticModel model, String metric, Scope scope) {
-        return rows(Map.of(), weekly(model, metric, null, scope));
+        boolean wholePeriod = isConversion(model, metric, null);
+        return rows(Map.of(), weekly(model, metric, null, wholePeriod, scope));
     }
 
     private Map<String, Double> weekly(
-            SemanticModel model, String metric, @Nullable String caliber, Scope scope) {
+            SemanticModel model,
+            String metric,
+            @Nullable String caliber,
+            boolean wholePeriod,
+            Scope scope) {
         TimeSpec time =
                 new TimeSpec(
                         null,
-                        "week",
+                        wholePeriod ? null : "week",
                         TimeRange.relative("last_n_weeks", WEEKS),
                         List.of(),
                         null,
@@ -110,6 +118,18 @@ final class Replayer {
         List<MetricRef> metrics = List.of(new MetricRef(metric, caliber, null));
         QueryResult r = queries.execute(query(metrics, List.of(), time), model, scope);
         return values(r);
+    }
+
+    private static boolean isConversion(
+            SemanticModel model, String metric, @Nullable String caliber) {
+        if (caliber != null) {
+            return model.caliber(caliber).map(MetricCaliber::isConversion).orElse(false);
+        }
+        return model.metric(metric)
+                .map(Metric::defaultCaliber)
+                .flatMap(model::caliber)
+                .map(MetricCaliber::isConversion)
+                .orElse(false);
     }
 
     /**
@@ -182,7 +202,8 @@ final class Replayer {
                 c.approver(),
                 c.expression(),
                 c.replaces(),
-                c.nonAdditive());
+                c.nonAdditive(),
+                c.conversion());
     }
 
     /** 每行一个取值。名称相同的行是不同的取值，不能合并。 */
@@ -237,7 +258,9 @@ final class Replayer {
         String value = column(r, "metric");
         Map<String, Double> out = new LinkedHashMap<>();
         for (Map<String, Object> row : r.rows()) {
-            out.put(String.valueOf(row.get("period")), number(row.get(value)));
+            Object period = row.get("period");
+            String key = period == null ? "近" + WEEKS + "周" : String.valueOf(period);
+            out.put(key, number(row.get(value)));
         }
         return out;
     }

@@ -153,7 +153,16 @@ final class MetricBinding {
         if (resolved.source() == CaliberResolver.Source.PERSONAL) {
             warnings.add(metric.key() + " 使用了个人口径 " + resolved.caliber().id());
         }
-        Dataset ds = model.dataset(resolved.caliber().dataset()).orElseThrow();
+        String dsKey = resolved.caliber().dataset();
+        var convSpec = resolved.caliber().conversion();
+        if (convSpec != null) {
+            Metric baseMetric = model.metric(convSpec.baseMetric()).orElseThrow();
+            String baseCalId = baseMetric.defaultCaliber();
+            if (baseCalId != null) {
+                dsKey = model.caliber(baseCalId).orElseThrow().dataset();
+            }
+        }
+        Dataset ds = model.dataset(dsKey).orElseThrow();
         BoundMetric b =
                 new BoundMetric(
                         metric.key(), label, metric, resolved.caliber(), resolved.source(), ds);

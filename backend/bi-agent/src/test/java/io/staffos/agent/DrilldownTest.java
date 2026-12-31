@@ -191,6 +191,7 @@ class DrilldownTest {
                             c.approver(),
                             null,
                             c.replaces(),
+                            null,
                             null));
         });
         AnalysisReport report = explain(f, Map.of());

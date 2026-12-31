@@ -244,6 +244,7 @@ class HistoricalPostgresTest {
                                         existing.approver(),
                                         null,
                                         null,
+                                        null,
                                         null))
                         .putOntologyAsset(HEAD, "t1")
                         .putOntologyAsset(BACK, "t1")

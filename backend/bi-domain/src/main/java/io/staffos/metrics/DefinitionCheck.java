@@ -171,13 +171,49 @@ final class DefinitionCheck {
                 throw invalid(String.valueOf(e.getMessage()));
             }
             for (String in : inputs) {
-                if (m.metric(in).filter(x -> x.type() == MetricType.ATOMIC).isEmpty()) {
+                var dep = m.metric(in).filter(x -> x.type() == MetricType.ATOMIC);
+                if (dep.isEmpty()) {
                     throw invalid("表达式里的 " + in + " 不是原子指标");
+                }
+                String defCal = dep.get().defaultCaliber();
+                if (defCal != null && m.caliber(defCal).map(c -> c.isConversion()).orElse(false)) {
+                    throw invalid("复合指标暂不支持引用转化指标 " + in);
                 }
             }
             return;
         }
+        var conv = d.conversion();
+        if (conv != null) {
+            conversion(m, metric, d, conv);
+            return;
+        }
         Dataset ds = m.dataset(dataset).orElseThrow(() -> invalid("指标的来源数据集 " + dataset + " 不存在"));
         atomic(d, ds);
+    }
+
+    private static void conversion(
+            SemanticModel m,
+            Metric metric,
+            Definition d,
+            io.staffos.semantic.model.ConversionSpec conv) {
+        if (d.expression() != null
+                || d.aggregation() != null
+                || d.numerator() != null
+                || d.denominator() != null) {
+            throw invalid("转化指标不能同时设置表达式、聚合或比率");
+        }
+        if (!d.filters().isEmpty()) {
+            throw invalid("转化指标暂不支持在转化口径上附加过滤条件，请在基准或目标原子指标上配置");
+        }
+        if (metric.key().equals(conv.baseMetric())
+                || metric.key().equals(conv.conversionMetric())) {
+            throw invalid("转化指标不能引用自身作为基准或目标指标");
+        }
+        if (m.metric(conv.baseMetric()).isEmpty()) {
+            throw invalid("转化基准指标 " + conv.baseMetric() + " 不存在");
+        }
+        if (m.metric(conv.conversionMetric()).isEmpty()) {
+            throw invalid("转化目标指标 " + conv.conversionMetric() + " 不存在");
+        }
     }
 }

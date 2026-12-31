@@ -110,6 +110,7 @@ final class ProjectedMeasure {
                         null,
                         null,
                         null,
+                        null,
                         null);
         return new BoundMetric(Projection.COLUMN, shape.label(), metric, caliber, source, ds);
     }

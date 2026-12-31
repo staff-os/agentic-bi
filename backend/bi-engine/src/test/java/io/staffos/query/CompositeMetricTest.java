@@ -62,6 +62,7 @@ class CompositeMetricTest {
                                 "ada",
                                 "gmv / order_cnt",
                                 null,
+                                null,
                                 null))
                 .build();
     }

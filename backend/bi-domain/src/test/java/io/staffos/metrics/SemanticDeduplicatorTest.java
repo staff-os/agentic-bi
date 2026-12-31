@@ -136,6 +136,7 @@ class SemanticDeduplicatorTest {
                                         "sam",
                                         null,
                                         null,
+                                        null,
                                         null))
                         .build();
         var omittedTime =
@@ -237,6 +238,7 @@ class SemanticDeduplicatorTest {
                                 null,
                                 CaliberStatus.ACTIVE,
                                 "sam",
+                                null,
                                 null,
                                 null,
                                 null))

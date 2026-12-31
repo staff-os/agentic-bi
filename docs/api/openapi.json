@@ -2167,6 +2167,42 @@
         },
         "type" : "object"
       },
+      "ConversionSpec" : {
+        "properties" : {
+          "baseMetric" : {
+            "type" : "string"
+          },
+          "calc" : {
+            "enum" : [ "RATE", "COUNT" ],
+            "type" : "string"
+          },
+          "conversionMetric" : {
+            "type" : "string"
+          },
+          "entityRelationId" : {
+            "type" : "string"
+          },
+          "joinDimension" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "DIMENSION", "ENTITY" ],
+            "type" : "string"
+          },
+          "windowType" : {
+            "enum" : [ "WINDOW", "OFFSET" ],
+            "type" : "string"
+          },
+          "windowUnit" : {
+            "type" : "string"
+          },
+          "windowValue" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "CopyRequest" : {
         "properties" : {
           "expectedHead" : {
@@ -3089,6 +3125,9 @@
           },
           "aggregation" : {
             "$ref" : "#/components/schemas/Aggregation"
+          },
+          "conversion" : {
+            "$ref" : "#/components/schemas/ConversionSpec"
           },
           "denominator" : {
             "$ref" : "#/components/schemas/Aggregation"
@@ -6574,6 +6613,9 @@
           "composite" : {
             "type" : "boolean"
           },
+          "conversion" : {
+            "$ref" : "#/components/schemas/ConversionSpec"
+          },
           "dataset" : {
             "type" : "string"
           },
@@ -6727,6 +6769,9 @@
           },
           "aggregation" : {
             "$ref" : "#/components/schemas/Aggregation"
+          },
+          "conversion" : {
+            "$ref" : "#/components/schemas/ConversionSpec"
           },
           "dataset" : {
             "type" : "string"

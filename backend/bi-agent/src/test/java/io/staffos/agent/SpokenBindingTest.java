@@ -103,6 +103,7 @@ class SpokenBindingTest {
                         null,
                         null,
                         null,
+                        null,
                         null));
     }
 

@@ -2,6 +2,7 @@ package io.staffos.metrics;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.staffos.semantic.model.Aggregation;
+import io.staffos.semantic.model.ConversionSpec;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.FieldFilter;
@@ -13,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * How a caliber computes: what a draft edits. Exactly one of {@code aggregation}, {@code
- * numerator}+{@code denominator} or {@code expression} is set.
+ * numerator}+{@code denominator}, {@code expression}, or {@code conversion} is set.
  *
  * @param aggregation the aggregate of a plain metric
  * @param numerator numerator of a ratio
@@ -24,6 +25,7 @@ import org.jspecify.annotations.Nullable;
  * @param expression arithmetic over atomic metric keys, for a composite metric
  * @param effectiveFrom 口径生效日期，即从哪个业务日期起适用新口径，只用于提示口径变化。留空时取批准生效当天；与平台何时切换当前口径（计划生效时间）无关
  * @param nonAdditive 半累加窗口定义（可选）
+ * @param conversion 漏斗转化定义（可选）
  */
 public record Definition(
         @Nullable Aggregation aggregation,
@@ -34,7 +36,8 @@ public record Definition(
         Additivity additivity,
         @Nullable String expression,
         @Nullable LocalDate effectiveFrom,
-        @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable NonAdditiveSpec nonAdditive) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable NonAdditiveSpec nonAdditive,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable ConversionSpec conversion) {
 
     /** 没有指定生效日期和扩展窗口的定义。 */
     public Definition(
@@ -53,6 +56,7 @@ public record Definition(
                 timeField,
                 additivity,
                 expression,
+                null,
                 null,
                 null);
     }
@@ -76,6 +80,7 @@ public record Definition(
                 additivity,
                 expression,
                 effectiveFrom,
+                null,
                 null);
     }
 
@@ -96,7 +101,8 @@ public record Definition(
                 c.additivity(),
                 c.expression(),
                 c.effectiveFrom(),
-                c.nonAdditive());
+                c.nonAdditive(),
+                c.conversion());
     }
 
     /** 同一计算方式，换一个生效日期。 */
@@ -110,7 +116,8 @@ public record Definition(
                 additivity,
                 expression,
                 date,
-                nonAdditive);
+                nonAdditive,
+                conversion);
     }
 
     /** A composite metric's definition. */
@@ -150,6 +157,7 @@ public record Definition(
                 approver,
                 expression,
                 null,
-                nonAdditive);
+                nonAdditive,
+                conversion);
     }
 }

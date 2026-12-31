@@ -5,20 +5,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.staffos.common.Scope;
 import io.staffos.query.acl.DatasetPolicies;
 import io.staffos.query.compile.CompiledQuery;
+import io.staffos.query.compile.ConversionCompiler;
+import io.staffos.query.compile.Dialect;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.time.ResolvedTime.Period;
+import io.staffos.semantic.model.ConversionSpec;
+import io.staffos.semantic.model.ConversionSpec.CalcMode;
+import io.staffos.semantic.model.ConversionSpec.MatchMode;
+import io.staffos.semantic.model.ConversionSpec.WindowType;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.NonAdditiveSpec;
 import io.staffos.semantic.model.NonAdditiveSpec.WindowChoice;
+import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 验证精细化半累加窗口（NonAdditiveSpec）的确定性编译。 */
-class NonAdditiveTest {
+/** 验证精细化半累加窗口（NonAdditiveSpec）与漏斗转化指标（ConversionSpec）的确定性编译。 */
+class NonAdditiveAndConversionTest {
     private static final Scope ROOT = DemoModel.admin("root");
 
     @Test
@@ -58,7 +66,8 @@ class NonAdditiveTest {
                                             orig.expression(),
                                             orig.replaces(),
                                             new NonAdditiveSpec(
-                                                    "dt", WindowChoice.MAX, List.of(groupField)));
+                                                    "dt", WindowChoice.MAX, List.of(groupField)),
+                                            null);
                             return model.toBuilder().putCaliber(upgraded).build();
                         });
 
@@ -142,7 +151,8 @@ class NonAdditiveTest {
                                             orig.expression(),
                                             orig.replaces(),
                                             new NonAdditiveSpec(
-                                                    "dt", WindowChoice.MAX, List.of(groupField)));
+                                                    "dt", WindowChoice.MAX, List.of(groupField)),
+                                            null);
                             var baseStock = model.metric("stock_qty").orElseThrow();
                             var openingMetric =
                                     new io.staffos.semantic.model.Metric(
@@ -179,7 +189,8 @@ class NonAdditiveTest {
                                             null,
                                             null,
                                             new NonAdditiveSpec(
-                                                    "dt", WindowChoice.MIN, List.of(groupField)));
+                                                    "dt", WindowChoice.MIN, List.of(groupField)),
+                                            null);
                             return model.toBuilder()
                                     .putCaliber(closing)
                                     .putMetric(openingMetric)
@@ -207,5 +218,191 @@ class NonAdditiveTest {
                 .contains("ORDER BY i.dt DESC) AS bi_na_rn")
                 .contains("ORDER BY i.dt ASC) AS bi_na_rn")
                 .contains("UNION ALL");
+    }
+
+    @Test
+    void compilesConversionMetricThroughNormalSemQPipeline() {
+        QueryFixture f =
+                new QueryFixture(
+                        DatasetPolicies.NONE,
+                        model -> {
+                            var baseOrd = model.metric("order_cnt").orElseThrow();
+                            var convMetric =
+                                    new io.staffos.semantic.model.Metric(
+                                            "order_to_refund_rate",
+                                            "下单退款转化率",
+                                            List.of(),
+                                            "7日转化率",
+                                            baseOrd.domain(),
+                                            baseOrd.type(),
+                                            "%",
+                                            "0.0%",
+                                            baseOrd.polarity(),
+                                            "order_to_refund_rate@v1",
+                                            "admin",
+                                            List.of(),
+                                            false);
+                            MetricCaliber convCaliber =
+                                    new MetricCaliber(
+                                            "order_to_refund_rate@v1",
+                                            "order_to_refund_rate",
+                                            1,
+                                            "ds_trade",
+                                            null,
+                                            null,
+                                            null,
+                                            List.of(),
+                                            "dt",
+                                            Additivity.NON_ADDITIVE,
+                                            "7日转化率",
+                                            null,
+                                            null,
+                                            CaliberStatus.ACTIVE,
+                                            "admin",
+                                            null,
+                                            null,
+                                            null,
+                                            new ConversionSpec(
+                                                    "order_cnt",
+                                                    "refund_amount",
+                                                    MatchMode.DIMENSION,
+                                                    "channel",
+                                                    null,
+                                                    CalcMode.RATE,
+                                                    WindowType.WINDOW,
+                                                    7,
+                                                    "day"));
+                            return model.toBuilder()
+                                    .putMetric(convMetric)
+                                    .putCaliber(convCaliber)
+                                    .build();
+                        });
+
+        SemanticQuery q =
+                new QueryParser()
+                        .parse(
+                                """
+                                {
+                                  "version": "semq/v1",
+                                  "metrics": [{"metric": "order_to_refund_rate"}],
+                                  "time": {"range": {"relative": "last_week"}}
+                                }
+                                """);
+        CompiledQuery compiled =
+                f.compiler.compile(
+                        q,
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        new SemanticCompiler.Limits(1000, 10000, false));
+        assertThat(compiled.sql())
+                .contains("WITH bi_base AS (")
+                .contains("bi_conv AS (")
+                .contains("COUNT(DISTINCT c.bi_conv_key)");
+        assertThat(compiled.qualityTargets()).hasSize(1);
+        var periods = compiled.qualityTargets().getFirst().periods();
+        assertThat(periods).hasSize(2);
+        assertThat(periods.get(1).end()).isEqualTo(periods.get(0).end().plusDays(7));
+    }
+
+    @Test
+    void compilesConversionMetricWithWindowAndRateCalculation() {
+        QueryFixture f = new QueryFixture();
+        MetricCaliber convCaliber =
+                new MetricCaliber(
+                        "order_to_refund_rate@v1",
+                        "order_to_refund_rate",
+                        1,
+                        "ds_trade",
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        "dt",
+                        Additivity.NON_ADDITIVE,
+                        "7日转化率",
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        "admin",
+                        null,
+                        null,
+                        null,
+                        new ConversionSpec(
+                                "order_cnt",
+                                "refund_amount",
+                                MatchMode.DIMENSION,
+                                "channel",
+                                null,
+                                CalcMode.RATE,
+                                WindowType.WINDOW,
+                                7,
+                                "day"));
+
+        var compiled =
+                ConversionCompiler.compile(
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        convCaliber,
+                        new Period(LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13)),
+                        f.permissions,
+                        Dialect.H2);
+        assertThat(compiled.sql())
+                .contains("WITH bi_base AS (")
+                .contains("bi_conv AS (")
+                .contains("IS NOT NULL")
+                .contains("COUNT(DISTINCT c.bi_conv_key)")
+                .contains("NULLIF(CAST(COUNT(DISTINCT b.bi_conv_key)")
+                .contains("DATEADD(DAY, 7, b.bi_conv_ts)");
+        assertThat(compiled.baseDataset()).isEqualTo("ds_trade");
+        assertThat(compiled.conversionDataset()).isEqualTo("ds_trade");
+
+        MetricCaliber monthConv =
+                new MetricCaliber(
+                        convCaliber.id(),
+                        convCaliber.metric(),
+                        1,
+                        "ds_trade",
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        "dt",
+                        Additivity.NON_ADDITIVE,
+                        "月度转化率",
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        "admin",
+                        null,
+                        null,
+                        null,
+                        new ConversionSpec(
+                                "order_cnt",
+                                "refund_amount",
+                                MatchMode.DIMENSION,
+                                "channel",
+                                null,
+                                CalcMode.RATE,
+                                WindowType.WINDOW,
+                                1,
+                                "month"));
+        var pg =
+                ConversionCompiler.compile(
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        monthConv,
+                        new Period(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)),
+                        f.permissions,
+                        Dialect.POSTGRES);
+        assertThat(pg.sql()).contains("INTERVAL '1 month'");
+        var oracle =
+                ConversionCompiler.compile(
+                        f.semantics.current(ROOT),
+                        ROOT,
+                        monthConv,
+                        new Period(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)),
+                        f.permissions,
+                        Dialect.ORACLE);
+        assertThat(oracle.sql()).contains("ADD_MONTHS(b.bi_conv_ts, 1)");
     }
 }

@@ -95,6 +95,7 @@ class SemanticQueryContextPackerTest {
                             "sam",
                             null,
                             null,
+                            null,
                             null));
         }
         SemanticModel large = builder.build();

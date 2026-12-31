@@ -81,6 +81,7 @@ class BusinessMeasuresTest {
                         null,
                         null,
                         null,
+                        null,
                         null));
     }
 
@@ -408,6 +409,7 @@ class BusinessMeasuresTest {
                         CaliberStatus.ACTIVE,
                         "qa",
                         "(" + numerator + " / " + denominator + ")",
+                        null,
                         null,
                         null);
         return MODEL.toBuilder().putMetric(metric).putCaliber(caliber).build();
