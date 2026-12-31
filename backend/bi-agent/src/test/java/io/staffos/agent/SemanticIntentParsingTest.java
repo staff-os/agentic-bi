@@ -611,6 +611,174 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "排序字段 gmv_mom");
+        assertRejectedByVerifier(
+                model,
+                "本月GMV是多少",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "time": {"explicit": true, "range": "last_month"}
+                  }
+                }
+                """,
+                "原问题指定的时间段冲突");
+        // 派生比率门槛按百分比归一为小数（10% -> 0.1）
+        var ratioHavingLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt", "gmv"],
+                                    "dimensions": ["channel"],
+                                    "derived": [{"name": "metric_ratio", "expr": "ratio(order_cnt,gmv)"}],
+                                    "having": [{"field": "metric_ratio", "op": "gt", "value": 10, "unit": "%"}]
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var ratioHaving =
+                (ParseOutcome.Understood) ratioHavingLlm.parse("各渠道订单数与GMV比率大于10%", model, alice);
+        assertThat(ratioHaving.source()).isEqualTo("model");
+        assertThat(ratioHaving.frame().thresholds().getFirst().value())
+                .isEqualByComparingTo(new BigDecimal("0.1"));
+        // 部分追问 time 对象仅提供 range 时分别保留前轮 compare、grain 与 days
+        var prevCompare =
+                new QuestionFrame(
+                        List.of("gmv"),
+                        List.of("channel"),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        "mom",
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        io.staffos.agent.nlq.Extra.NONE);
+        var partialTimeLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"],
+                                    "time": {"explicit": true, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var keptCompare =
+                (ParseOutcome.Understood)
+                        partialTimeLlm.parse(
+                                "改看订单数合计，分组不变", model, alice, new Turn(prevCompare, null));
+        assertThat(keptCompare.source()).isEqualTo("model");
+        assertThat(keptCompare.frame().compare()).isEqualTo("mom");
+
+        var prevGrain =
+                new QuestionFrame(
+                        List.of("gmv"),
+                        List.of(),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        "day",
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        io.staffos.agent.nlq.Extra.NONE);
+        var partialGrainLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "time": {"explicit": true, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var keptGrain =
+                (ParseOutcome.Understood)
+                        partialGrainLlm.parse(
+                                "改看订单数合计，分组不变", model, alice, new Turn(prevGrain, null));
+        assertThat(keptGrain.source()).isEqualTo("model");
+        assertThat(keptGrain.frame().grain()).isEqualTo("day");
+
+        var prevDays =
+                new QuestionFrame(
+                        List.of("gmv"),
+                        List.of("channel"),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        "mom",
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        new io.staffos.agent.nlq.Extra(
+                                false, List.of(), null, null, "workday", null));
+        var holidayFixture = new AgentFixture(null, AgentFixture.holidays(2025, 2026));
+        var holidayLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"],
+                                    "time": {"explicit": true, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        holidayFixture.queries,
+                        rules);
+        var keptDays =
+                (ParseOutcome.Understood)
+                        holidayLlm.parse(
+                                "改看订单数合计，分组不变",
+                                holidayFixture.semantics.current(),
+                                alice,
+                                new Turn(prevDays, null));
+        assertThat(keptDays.source()).isEqualTo("model");
+        assertThat(keptDays.frame().compare()).isEqualTo("mom");
+        assertThat(keptDays.frame().extra().days()).isEqualTo("workday");
     }
 
     @Test

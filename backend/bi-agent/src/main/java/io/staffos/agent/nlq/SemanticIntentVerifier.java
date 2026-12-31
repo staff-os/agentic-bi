@@ -1,8 +1,8 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.agent.nlq.IntentTimeVerifier.ResolvedTimeIntent;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
-import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dataset;
@@ -12,15 +12,12 @@ import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -33,39 +30,9 @@ import org.jspecify.annotations.Nullable;
 final class SemanticIntentVerifier {
     private static final int MAX_METRICS = 5;
     private static final int SENSITIVE_LEVEL = 2;
-    private static final Set<String> RELATIVE_RANGES =
-            Set.of(
-                    "today",
-                    "yesterday",
-                    "this_week",
-                    "last_week",
-                    "this_month",
-                    "last_month",
-                    "this_quarter",
-                    "last_quarter",
-                    "this_year",
-                    "last_year",
-                    "last_n_days",
-                    "last_n_weeks",
-                    "last_n_months",
-                    "last_n_quarters",
-                    "last_n_years");
-    private static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter", "year");
-    private static final Set<String> COMPARES = Set.of("dod", "wow", "mom", "yoy", "pop");
-    private static final Set<String> DAY_KINDS = Set.of("workday", "weekend", "holiday");
     private static final Set<String> HAVING_OPS = Set.of("gt", "gte", "lt", "lte", "eq");
     private static final List<String> SQL_KEYWORDS =
             List.of("select ", " from ", " where ", " union ", " drop ");
-    private static final Pattern ISO_OR_YEAR =
-            Pattern.compile("(?i)(?:20[0-9]{2}(?:[-/年.]|[0-9]{0,2})|[0-9]{1,2}月[0-9]{0,2}[日号]?)");
-    private static final Vocabulary TIME_WORDS = Vocabulary.of("time");
-    private static final Pattern PERIOD_CUE =
-            Pattern.compile(
-                    "(?iu)" + TIME_WORDS.rxGroup("period") + "|" + TIME_WORDS.rxGroup("rolling"));
-    private static final Pattern GRAIN_CUE =
-            Pattern.compile(
-                    "(?iu)" + TIME_WORDS.rxGroup("grain") + "|趋势|走势|曲线|(?:trend|over\\s+time)");
-    private static final Pattern MONTH_CUE = monthCuePattern();
 
     private SemanticIntentVerifier() {}
 
@@ -77,15 +44,6 @@ final class SemanticIntentVerifier {
     }
 
     record TargetDatasets(List<Dataset> datasets, boolean crossFact) {}
-
-    private record ResolvedTimeIntent(
-            @Nullable Dates dates,
-            @Nullable String relative,
-            @Nullable Integer n,
-            @Nullable String grain,
-            @Nullable String compare,
-            @Nullable String days,
-            @Nullable String cutoffPeriod) {}
 
     static ParseOutcome verify(
             String question,
@@ -120,7 +78,8 @@ final class SemanticIntentVerifier {
                 IntentFilterBinder.inheritFollowUp(
                         question, boundFilters, turn, intent.followUp(), target, model, scope);
         ResolvedTimeIntent time =
-                verifyTime(question, spec.time(), turn, intent.followUp(), scope, queries);
+                IntentTimeVerifier.verify(
+                        question, spec.time(), turn, intent.followUp(), scope, queries);
         DerivedPlan derivedPlan =
                 verifyDerived(
                         spec.derived(), metricKeys, dimKeys, time, spec.orderBy(), spec.limit());
@@ -490,148 +449,6 @@ final class SemanticIntentVerifier {
         }
     }
 
-    private record TimeRangeValues(
-            @Nullable Dates dates, @Nullable String relative, @Nullable Integer n) {}
-
-    private static ResolvedTimeIntent verifyTime(
-            String question,
-            SemanticIntent.@Nullable TimeIntent time,
-            Turn turn,
-            boolean followUp,
-            Scope scope,
-            QueryService queries) {
-        Day day = Day.of(queries, scope);
-        boolean mentionedTime = hasTimeCue(question, day);
-        if (time == null) {
-            return inheritPreviousTime(turn.previous(), followUp, mentionedTime);
-        }
-        TimeRangeValues range = parseTimeRange(time, turn, followUp, mentionedTime);
-        String grain = validatedEnum(time.grain(), GRAINS, "不支持的时间粒度: ");
-        if (grain != null && !hasGrainCue(question, day)) {
-            QuestionFrame prev = turn.previous();
-            if (!followUp || prev == null || !grain.equals(prev.grain())) {
-                throw new VerificationException("原问题未要求按时间粒度分期或看趋势，请省略 time.grain");
-            }
-        }
-        String compare = validatedEnum(time.compare(), COMPARES, "不支持的对比方式: ");
-        String days = validatedEnum(time.days(), DAY_KINDS, "不支持的日历类型: ");
-        String cutoff = resolveCutoff(question, day, range.dates());
-        return new ResolvedTimeIntent(
-                range.dates(), range.relative(), range.n(), grain, compare, days, cutoff);
-    }
-
-    private static ResolvedTimeIntent inheritPreviousTime(
-            @Nullable QuestionFrame prev, boolean followUp, boolean mentionedTime) {
-        if (mentionedTime) {
-            throw new VerificationException("原问题明确提及了时间范围，必须提供对应的 time 字段");
-        }
-        if (!followUp || prev == null) {
-            return new ResolvedTimeIntent(null, null, null, null, null, null, null);
-        }
-        return new ResolvedTimeIntent(
-                prev.dates(),
-                prev.range(),
-                prev.n(),
-                prev.grain(),
-                prev.compare(),
-                prev.extra().days(),
-                prev.extra().cutoffPeriod());
-    }
-
-    private static TimeRangeValues parseTimeRange(
-            SemanticIntent.TimeIntent time, Turn turn, boolean followUp, boolean mentionedTime) {
-        boolean hasRange = time.range() != null || time.start() != null || time.end() != null;
-        if (!hasRange && mentionedTime) {
-            throw new VerificationException("原问题明确提及了时间范围，time 中必须提供 range 或 start/end");
-        }
-        if (hasRange && turn.previous() == null && !mentionedTime) {
-            throw new VerificationException("原问题未指定时间范围，不得自行补充 time.range");
-        }
-        TimeRangeValues resolved =
-                time.start() != null || time.end() != null
-                        ? parseAbsoluteRange(time.start(), time.end())
-                        : parseRelativeRange(time.range(), time.n());
-        QuestionFrame prev = turn.previous();
-        if (followUp && prev != null && !mentionedTime) {
-            if (!Objects.equals(resolved.dates(), prev.dates())
-                    || !Objects.equals(resolved.relative(), prev.range())
-                    || !Objects.equals(resolved.n(), prev.n())) {
-                throw new VerificationException("追问未提及时间变更，必须沿用上一轮的时间范围");
-            }
-        }
-        return resolved;
-    }
-
-    private static TimeRangeValues parseAbsoluteRange(
-            @Nullable String startText, @Nullable String endText) {
-        if (startText == null || endText == null) {
-            throw new VerificationException("绝对日期范围必须同时提供 start 和 end");
-        }
-        try {
-            LocalDate start = LocalDate.parse(startText);
-            LocalDate end = LocalDate.parse(endText);
-            if (start.isAfter(end)) {
-                throw new VerificationException("开始日期不能晚于结束日期");
-            }
-            return new TimeRangeValues(new Dates(start, end), null, null);
-        } catch (DateTimeParseException ex) {
-            throw new VerificationException("无效的日期格式，应为 YYYY-MM-DD");
-        }
-    }
-
-    private static TimeRangeValues parseRelativeRange(
-            @Nullable String rawRange, @Nullable Integer rawN) {
-        if (rawRange == null) {
-            return new TimeRangeValues(null, null, null);
-        }
-        String key = rawRange.strip().toLowerCase(Locale.ROOT);
-        if (!RELATIVE_RANGES.contains(key)) {
-            throw new VerificationException("不支持的相对时间范围: " + key);
-        }
-        Integer n = null;
-        if (key.startsWith("last_n_")) {
-            if (rawN == null || rawN < 1 || rawN > 3660) {
-                throw new VerificationException("相对滚动时间 " + key + " 需要有效的正整数 n");
-            }
-            n = rawN;
-        }
-        return new TimeRangeValues(null, key, n);
-    }
-
-    private static @Nullable String validatedEnum(
-            @Nullable String raw, Set<String> allowed, String errorPrefix) {
-        if (raw == null) {
-            return null;
-        }
-        String normalized = raw.strip().toLowerCase(Locale.ROOT);
-        if (!allowed.contains(normalized)) {
-            throw new VerificationException(errorPrefix + normalized);
-        }
-        return normalized;
-    }
-
-    private static @Nullable String resolveCutoff(String question, Day day, @Nullable Dates dates) {
-        if (dates == null) {
-            return null;
-        }
-        TimePhrases.Range phraseRange = TimePhrases.range(question, day);
-        return phraseRange != null && dates.equals(phraseRange.dates())
-                ? phraseRange.cutoffPeriod()
-                : null;
-    }
-
-    static boolean hasTimeCue(String question, Day day) {
-        return TimePhrases.range(question, day) != null
-                || ISO_OR_YEAR.matcher(question).find()
-                || MONTH_CUE.matcher(question).find()
-                || PERIOD_CUE.matcher(question).find();
-    }
-
-    static boolean hasGrainCue(String question, Day day) {
-        return TimePhrases.grain(question, TimePhrases.range(question, day)) != null
-                || GRAIN_CUE.matcher(question).find();
-    }
-
     private record DerivedPlan(@Nullable String calc, Extra.@Nullable Streak streak) {}
 
     private static DerivedPlan verifyDerived(
@@ -775,7 +592,8 @@ final class SemanticIntentVerifier {
             throw new VerificationException("不支持的 having 操作符: " + h.op());
         }
         if (QuestionFrame.RATIO_COLUMN.equals(h.field()) && QuestionFrame.RATIO.equals(calc)) {
-            return new Threshold(h.field(), h.op(), h.value());
+            BigDecimal scaled = normalizeDerivedUnit(h.value(), h.unit(), false);
+            return new Threshold(h.field(), h.op(), scaled);
         }
         Metric targetMetric = findMetricInList(h.field(), metrics);
         if (targetMetric != null) {
@@ -785,16 +603,55 @@ final class SemanticIntentVerifier {
             return new Threshold(targetMetric.key(), h.op(), scaled);
         }
         if (compare != null) {
-            for (Metric m : metrics) {
-                if (h.field().equals(m.key() + "_" + compare)) {
-                    return new Threshold(m.key(), h.op(), h.value(), Threshold.CHANGE);
-                }
-                if (h.field().equals(m.key() + "_" + compare + "_diff")) {
-                    return new Threshold(m.key(), h.op(), h.value(), Threshold.POINTS);
-                }
+            Threshold comp = bindCompareHaving(h, metrics, compare, calc);
+            if (comp != null) {
+                return comp;
             }
         }
         throw new VerificationException("having 门槛字段未在 metrics 中声明: " + h.field());
+    }
+
+    private static @Nullable Threshold bindCompareHaving(
+            SemanticIntent.HavingCondition h,
+            List<Metric> metrics,
+            String compare,
+            @Nullable String calc) {
+        List<String> keys =
+                QuestionFrame.RATIO.equals(calc)
+                        ? List.of(QuestionFrame.RATIO_COLUMN)
+                        : metrics.stream().map(Metric::key).toList();
+        for (String key : keys) {
+            if (h.field().equals(key + "_" + compare)) {
+                return new Threshold(
+                        key,
+                        h.op(),
+                        normalizeDerivedUnit(h.value(), h.unit(), false),
+                        Threshold.CHANGE);
+            }
+            if (h.field().equals(key + "_" + compare + "_diff")) {
+                return new Threshold(
+                        key,
+                        h.op(),
+                        normalizeDerivedUnit(h.value(), h.unit(), true),
+                        Threshold.POINTS);
+            }
+        }
+        return null;
+    }
+
+    private static BigDecimal normalizeDerivedUnit(
+            BigDecimal value, @Nullable String unit, boolean points) {
+        if (unit == null || unit.isBlank()) {
+            return value;
+        }
+        String norm = unit.strip().toLowerCase(Locale.ROOT);
+        if ("%".equals(norm) || "％".equals(norm) || "percent".equals(norm) || "pct".equals(norm)) {
+            return new BigDecimal(value.movePointLeft(2).stripTrailingZeros().toPlainString());
+        }
+        if (points && ("百分点".equals(norm) || "个百分点".equals(norm) || "pp".equals(norm))) {
+            return new BigDecimal(value.movePointLeft(2).stripTrailingZeros().toPlainString());
+        }
+        throw new VerificationException("派生或对比门槛不支持单位「" + unit + "」");
     }
 
     private static @Nullable Metric findMetricInList(String raw, List<Metric> metrics) {
@@ -806,18 +663,6 @@ final class SemanticIntentVerifier {
             }
         }
         return null;
-    }
-
-    private static Pattern monthCuePattern() {
-        List<String> names = new ArrayList<>();
-        for (var month : java.time.Month.values()) {
-            String full = month.name().toLowerCase(Locale.ROOT);
-            names.add(full);
-            if (full.length() > 3) {
-                names.add(full.substring(0, 3));
-            }
-        }
-        return Pattern.compile("(?i)\\b(?:" + String.join("|", names) + ")\\b");
     }
 
     private static boolean leaksSql(String text) {

@@ -1,0 +1,333 @@
+package io.staffos.agent.nlq;
+
+import io.staffos.agent.nlq.SemanticIntentVerifier.VerificationException;
+import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
+import io.staffos.query.QueryService;
+import io.staffos.query.protocol.TimeSpec;
+import io.staffos.query.time.TimeResolver;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+
+/** 结构化语义意图的时间防幻觉、粒度守卫、追问继承与范围一致性校验器。 */
+final class IntentTimeVerifier {
+    private static final Set<String> RELATIVE_RANGES =
+            Set.of(
+                    "today",
+                    "yesterday",
+                    "this_week",
+                    "last_week",
+                    "this_month",
+                    "last_month",
+                    "this_quarter",
+                    "last_quarter",
+                    "this_year",
+                    "last_year",
+                    "last_n_days",
+                    "last_n_weeks",
+                    "last_n_months",
+                    "last_n_quarters",
+                    "last_n_years");
+    private static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter", "year");
+    private static final Set<String> COMPARES = Set.of("dod", "wow", "mom", "yoy", "pop");
+    private static final Set<String> DAY_KINDS = Set.of("workday", "weekend", "holiday");
+    private static final Pattern ISO_OR_YEAR =
+            Pattern.compile("(?i)(?:20[0-9]{2}(?:[-/年.]|[0-9]{0,2})|[0-9]{1,2}月[0-9]{0,2}[日号]?)");
+    private static final Vocabulary TIME_WORDS = Vocabulary.of("time");
+    private static final Pattern PERIOD_CUE =
+            Pattern.compile(
+                    "(?iu)" + TIME_WORDS.rxGroup("period") + "|" + TIME_WORDS.rxGroup("rolling"));
+    private static final Pattern GRAIN_CUE =
+            Pattern.compile(
+                    "(?iu)" + TIME_WORDS.rxGroup("grain") + "|趋势|走势|曲线|(?:trend|over\\s+time)");
+    private static final Pattern MONTH_CUE = monthCuePattern();
+    private static final Pattern DROP_TIME_CUE =
+            Pattern.compile("(?:去掉|取消|移除|不限|不要|remove|clear)", Pattern.CASE_INSENSITIVE);
+
+    private IntentTimeVerifier() {}
+
+    record ResolvedTimeIntent(
+            @Nullable Dates dates,
+            @Nullable String relative,
+            @Nullable Integer n,
+            @Nullable String grain,
+            @Nullable String compare,
+            @Nullable String days,
+            @Nullable String cutoffPeriod) {}
+
+    private record TimeRangeValues(
+            @Nullable Dates dates, @Nullable String relative, @Nullable Integer n) {}
+
+    static ResolvedTimeIntent verify(
+            String question,
+            SemanticIntent.@Nullable TimeIntent time,
+            Turn turn,
+            boolean followUp,
+            Scope scope,
+            QueryService queries) {
+        Day day = Day.of(queries, scope);
+        TimePhrases.Range askedRange = TimePhrases.range(question, day);
+        boolean mentionedTime = askedRange != null || hasNonPhraseTimeCue(question);
+        QuestionFrame prev = turn.previous();
+        if (time == null) {
+            return inheritPreviousTime(prev, followUp, mentionedTime);
+        }
+        TimeRangeValues range =
+                parseTimeRange(askedRange, day, time, turn, followUp, mentionedTime);
+        boolean keepPrev = followUp && prev != null && !DROP_TIME_CUE.matcher(question).find();
+        String grain = resolveGrain(question, day, time.grain(), prev, followUp, keepPrev);
+        String compare = validatedEnum(time.compare(), COMPARES, "不支持的对比方式: ");
+        if (compare == null && keepPrev) {
+            compare = prev.compare();
+        }
+        String days = validatedEnum(time.days(), DAY_KINDS, "不支持的日历类型: ");
+        if (days == null && keepPrev) {
+            days = prev.extra().days();
+        }
+        String cutoff = resolveCutoff(askedRange, range.dates(), prev, followUp, mentionedTime);
+        return new ResolvedTimeIntent(
+                range.dates(), range.relative(), range.n(), grain, compare, days, cutoff);
+    }
+
+    private static @Nullable String resolveGrain(
+            String question,
+            Day day,
+            @Nullable String rawGrain,
+            @Nullable QuestionFrame prev,
+            boolean followUp,
+            boolean keepPrev) {
+        String grain = validatedEnum(rawGrain, GRAINS, "不支持的时间粒度: ");
+        if (grain == null && keepPrev && prev != null) {
+            return prev.grain();
+        }
+        if (grain != null
+                && !hasGrainCue(question, day)
+                && (!followUp || prev == null || !grain.equals(prev.grain()))) {
+            throw new VerificationException("原问题未要求按时间粒度分期或看趋势，请省略 time.grain");
+        }
+        return grain;
+    }
+
+    private static ResolvedTimeIntent inheritPreviousTime(
+            @Nullable QuestionFrame prev, boolean followUp, boolean mentionedTime) {
+        if (mentionedTime) {
+            throw new VerificationException("原问题明确提及了时间范围，必须提供对应的 time 字段");
+        }
+        if (!followUp || prev == null) {
+            return new ResolvedTimeIntent(null, null, null, null, null, null, null);
+        }
+        return new ResolvedTimeIntent(
+                prev.dates(),
+                prev.range(),
+                prev.n(),
+                prev.grain(),
+                prev.compare(),
+                prev.extra().days(),
+                prev.extra().cutoffPeriod());
+    }
+
+    private static TimeRangeValues parseTimeRange(
+            TimePhrases.@Nullable Range askedRange,
+            Day day,
+            SemanticIntent.TimeIntent time,
+            Turn turn,
+            boolean followUp,
+            boolean mentionedTime) {
+        QuestionFrame prev = turn.previous();
+        boolean hasRange = time.range() != null || time.start() != null || time.end() != null;
+        if (!hasRange) {
+            return handleOmittedRange(prev, followUp, mentionedTime);
+        }
+        if (prev == null && !mentionedTime) {
+            throw new VerificationException("原问题未指定时间范围，不得自行补充 time.range");
+        }
+        TimeRangeValues resolved =
+                time.start() != null || time.end() != null
+                        ? parseAbsoluteRange(time.start(), time.end())
+                        : parseRelativeRange(time.range(), time.n());
+        if (followUp && prev != null && !mentionedTime && !matchesPrevious(resolved, prev)) {
+            throw new VerificationException("追问未提及时间变更，必须沿用上一轮的时间范围");
+        }
+        verifyMatchesAskedRange(askedRange, resolved, day);
+        return resolved;
+    }
+
+    private static TimeRangeValues handleOmittedRange(
+            @Nullable QuestionFrame prev, boolean followUp, boolean mentionedTime) {
+        if (mentionedTime) {
+            throw new VerificationException("原问题明确提及了时间范围，time 中必须提供 range 或 start/end");
+        }
+        if (followUp && prev != null) {
+            return new TimeRangeValues(prev.dates(), prev.range(), prev.n());
+        }
+        return new TimeRangeValues(null, null, null);
+    }
+
+    private static boolean matchesPrevious(TimeRangeValues resolved, QuestionFrame prev) {
+        return Objects.equals(resolved.dates(), prev.dates())
+                && Objects.equals(resolved.relative(), prev.range())
+                && Objects.equals(resolved.n(), prev.n());
+    }
+
+    private static void verifyMatchesAskedRange(
+            TimePhrases.@Nullable Range asked, TimeRangeValues actual, Day day) {
+        if (asked == null) {
+            return;
+        }
+        Dates askedDates = asked.dates();
+        String askedRelative = asked.relative();
+        TimeSpec.TimeRange expTr =
+                askedDates != null
+                        ? askedDates.range()
+                        : askedRelative == null
+                                ? null
+                                : TimeSpec.TimeRange.relative(askedRelative, asked.n());
+        Dates actualDates = actual.dates();
+        String actualRelative = actual.relative();
+        TimeSpec.TimeRange actTr =
+                actualDates != null
+                        ? actualDates.range()
+                        : actualRelative == null
+                                ? null
+                                : TimeSpec.TimeRange.relative(actualRelative, actual.n());
+        if (expTr == null || actTr == null) {
+            return;
+        }
+        TimeResolver resolver =
+                new TimeResolver(
+                        Clock.fixed(
+                                day.date().atStartOfDay(ZoneOffset.UTC).toInstant(),
+                                ZoneOffset.UTC),
+                        ZoneOffset.UTC,
+                        1);
+        var exp = resolver.resolve(new TimeSpec(null, null, expTr, List.of(), null, null, null));
+        var act = resolver.resolve(new TimeSpec(null, null, actTr, List.of(), null, null, null));
+        boolean matches =
+                exp.start().equals(act.start())
+                        && (exp.end().equals(act.end())
+                                || isSameOpenCalendarPeriod(asked, exp.end(), act.end()));
+        if (!matches) {
+            throw new VerificationException("时间范围与原问题指定的时间段冲突，请严格按原问题时间段设置 time");
+        }
+    }
+
+    private static boolean isSameOpenCalendarPeriod(
+            TimePhrases.Range asked, LocalDate expEnd, LocalDate actEnd) {
+        if (!actEnd.isAfter(expEnd)) {
+            return false;
+        }
+        String rel = asked.relative();
+        if ("this_year".equals(rel) || "ytd".equals(rel)) {
+            return actEnd.equals(LocalDate.of(expEnd.getYear(), 12, 31));
+        }
+        if ("this_month".equals(rel)) {
+            return actEnd.equals(expEnd.withDayOfMonth(expEnd.lengthOfMonth()));
+        }
+        if ("this_quarter".equals(rel)) {
+            int qEndMonth = ((expEnd.getMonthValue() - 1) / 3 + 1) * 3;
+            LocalDate qEnd = LocalDate.of(expEnd.getYear(), qEndMonth, 1);
+            return actEnd.equals(qEnd.withDayOfMonth(qEnd.lengthOfMonth()));
+        }
+        Dates askedDates = asked.dates();
+        return askedDates != null
+                && askedDates.start().getDayOfYear() == 1
+                && actEnd.equals(LocalDate.of(expEnd.getYear(), 12, 31));
+    }
+
+    private static TimeRangeValues parseAbsoluteRange(
+            @Nullable String startText, @Nullable String endText) {
+        if (startText == null || endText == null) {
+            throw new VerificationException("绝对日期范围必须同时提供 start 和 end");
+        }
+        try {
+            LocalDate start = LocalDate.parse(startText);
+            LocalDate end = LocalDate.parse(endText);
+            if (start.isAfter(end)) {
+                throw new VerificationException("开始日期不能晚于结束日期");
+            }
+            return new TimeRangeValues(new Dates(start, end), null, null);
+        } catch (DateTimeParseException ex) {
+            throw new VerificationException("无效的日期格式，应为 YYYY-MM-DD");
+        }
+    }
+
+    private static TimeRangeValues parseRelativeRange(
+            @Nullable String rawRange, @Nullable Integer rawN) {
+        if (rawRange == null) {
+            return new TimeRangeValues(null, null, null);
+        }
+        String key = rawRange.strip().toLowerCase(Locale.ROOT);
+        if (!RELATIVE_RANGES.contains(key)) {
+            throw new VerificationException("不支持的相对时间范围: " + key);
+        }
+        Integer n = null;
+        if (key.startsWith("last_n_")) {
+            if (rawN == null || rawN < 1 || rawN > 3660) {
+                throw new VerificationException("相对滚动时间 " + key + " 需要有效的正整数 n");
+            }
+            n = rawN;
+        }
+        return new TimeRangeValues(null, key, n);
+    }
+
+    private static @Nullable String validatedEnum(
+            @Nullable String raw, Set<String> allowed, String errorPrefix) {
+        if (raw == null) {
+            return null;
+        }
+        String normalized = raw.strip().toLowerCase(Locale.ROOT);
+        if (!allowed.contains(normalized)) {
+            throw new VerificationException(errorPrefix + normalized);
+        }
+        return normalized;
+    }
+
+    private static @Nullable String resolveCutoff(
+            TimePhrases.@Nullable Range phraseRange,
+            @Nullable Dates dates,
+            @Nullable QuestionFrame prev,
+            boolean followUp,
+            boolean mentionedTime) {
+        if (dates == null) {
+            return null;
+        }
+        if (phraseRange != null && dates.equals(phraseRange.dates())) {
+            return phraseRange.cutoffPeriod();
+        }
+        return followUp && prev != null && !mentionedTime && dates.equals(prev.dates())
+                ? prev.extra().cutoffPeriod()
+                : null;
+    }
+
+    private static boolean hasNonPhraseTimeCue(String question) {
+        return ISO_OR_YEAR.matcher(question).find()
+                || MONTH_CUE.matcher(question).find()
+                || PERIOD_CUE.matcher(question).find();
+    }
+
+    static boolean hasGrainCue(String question, Day day) {
+        return TimePhrases.grain(question, TimePhrases.range(question, day)) != null
+                || GRAIN_CUE.matcher(question).find();
+    }
+
+    private static Pattern monthCuePattern() {
+        List<String> names = new ArrayList<>();
+        for (var month : java.time.Month.values()) {
+            String full = month.name().toLowerCase(Locale.ROOT);
+            names.add(full);
+            if (full.length() > 3) {
+                names.add(full.substring(0, 3));
+            }
+        }
+        return Pattern.compile("(?i)\\b(?:" + String.join("|", names) + ")\\b");
+    }
+}
