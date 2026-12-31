@@ -342,6 +342,11 @@ export function parseList(text: string): string[] {
   return out
 }
 
+/** 更换运算符。「为空」不带取值，残留的取值在页面上看不见，却会让发布校验失败。 */
+export function withOperator(filter: FilterSpec, op: string): FilterSpec {
+  return { ...filter, op, values: op === 'is_null' ? [] : filter.values }
+}
+
 /** A key based on `base` that is not in `taken`. */
 export function uniqueKey(base: string, taken: Iterable<string>): string {
   const used = new Set(taken)

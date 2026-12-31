@@ -14,6 +14,10 @@
 
 修改[整库模型推断与实体对齐](../design/semantic-inference.md)时，回归 SemanticInferenceTest、SemanticModelingApiTest、EntityEvidenceTest、ColumnEvidenceTest、SharedDimensionsTest、ModelingPlanApiTest、ModelUsageFailureTest、BusinessMeasuresTest、QuestionEvaluationTest、@modeling-plans、@auto-model、@query-pilots、@models 和 @operation-desk。模型回归用回环替身，独立验收的合成材料和结果放仓库外。核对公开字段范围、关闭零调用、观察不写入、反查失败、原名冲突、复合键配对、角色歧义、发布前凭证失效。确认与恢复不得再次请求生成别名。
 
+## 过滤条件编辑
+
+修改默认过滤或指标条件的编辑控件时，回归 FilterRows.test.tsx 和 BaseFilterCompilerTest。页面上看不见的取值不得留在草稿中。
+
 ## 数据集目录
 
 修改数据集目录时回归 datasetCatalog.test.ts、@dataset-catalog、@freshness、@business-object 和数据集建模场景。与指标目录共用的分页或切换组件另跑 @metric-catalog 和两个目录的无障碍场景。先按来源标识及其他条件筛选，再分页。选中数据集只读取模型与已有检查结果，不自动预览业务行。未发布的草稿、加载失败的模型不得沿用同名模型的时效或质量结果。

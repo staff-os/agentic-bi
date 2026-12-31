@@ -13,6 +13,7 @@ import {
   removeMetric,
   upsertMetric,
   validateMetric,
+  withOperator,
   type AggFunction,
   type AggSpec,
   type DatasetSpec,
@@ -400,7 +401,7 @@ function MetricForm({
               <select
                 aria-label={`条件 ${i + 1} 运算符`}
                 value={f.op}
-                onChange={(e) => setFilter(i, { op: e.target.value })}
+                onChange={(e) => setFilter(i, withOperator(f, e.target.value))}
               >
                 {Object.entries(OP_LABEL).map(([op, label]) => (
                   <option key={op} value={op}>
@@ -409,6 +410,7 @@ function MetricForm({
                 ))}
               </select>
               <input
+                key={f.op === 'is_null' ? 'none' : 'values'}
                 aria-label={`条件 ${i + 1} 取值`}
                 className="min-w-[160px] flex-1"
                 placeholder="多个取值用逗号分隔"

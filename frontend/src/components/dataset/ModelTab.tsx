@@ -10,6 +10,7 @@ import {
   matchRateText,
   removeJoin,
   replaceJoin,
+  withOperator,
   type JoinCheck,
   type JoinSpec,
   type JoinSuggestion,
@@ -218,7 +219,7 @@ function FilterValuesInput({
         setText(next)
         onChange(
           next
-            .split(',')
+            .split(/[,，、]/)
             .map((s) => s.trim())
             .filter(Boolean),
         )
@@ -275,7 +276,7 @@ function BaseFiltersPanel({ ctx }: { ctx: EditorContext }) {
               value={flt.op}
               disabled={readOnly}
               onChange={(e) =>
-                update(filters.map((x, i) => (i === idx ? { ...x, op: e.target.value } : x)))
+                update(filters.map((x, i) => (i === idx ? withOperator(x, e.target.value) : x)))
               }
             >
               {BASE_FILTER_OPS.map(([op, label]) => (
