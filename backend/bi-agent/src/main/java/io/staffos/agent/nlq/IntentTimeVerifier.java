@@ -39,19 +39,23 @@ final class IntentTimeVerifier {
                     "last_n_years");
     private static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter", "year");
     private static final Set<String> COMPARES = Set.of("dod", "wow", "mom", "yoy", "pop");
-    private static final Set<String> DAY_KINDS = Set.of("workday", "weekend", "holiday");
+    private static final Set<String> DAY_KINDS = Set.of("workday", "offday", "weekend", "holiday");
     private static final Pattern ISO_OR_YEAR =
             Pattern.compile("(?i)(?:20[0-9]{2}(?:[-/年.]|[0-9]{0,2})|[0-9]{1,2}月[0-9]{0,2}[日号]?)");
     private static final Vocabulary TIME_WORDS = Vocabulary.of("time");
     private static final Pattern PERIOD_CUE =
             Pattern.compile(
                     "(?iu)" + TIME_WORDS.rxGroup("period") + "|" + TIME_WORDS.rxGroup("rolling"));
-    private static final Pattern GRAIN_CUE =
-            Pattern.compile(
-                    "(?iu)" + TIME_WORDS.rxGroup("grain") + "|趋势|走势|曲线|(?:trend|over\\s+time)");
+    private static final Pattern GRAIN_WORD =
+            Pattern.compile("(?iu)" + TIME_WORDS.rxGroup("grain"));
+    private static final Pattern COMPARE_WORD =
+            Pattern.compile("(?iu)" + TIME_WORDS.rxGroup("compare"));
+    private static final Pattern TREND_CUE = Pattern.compile("(?iu)趋势|走势|曲线|trend|over\\s+time");
     private static final Pattern MONTH_CUE = monthCuePattern();
-    private static final Pattern DROP_TIME_CUE =
-            Pattern.compile("(?:去掉|取消|移除|不限|不要|remove|clear)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DROP_TIME_CUE = Pattern.compile("(?:去掉|取消|不限|不要)");
+    private static final Pattern EN_WORKDAY = Pattern.compile("(?i)\\b(?:workday|weekday)s?\\b");
+    private static final Pattern EN_OFFDAY = Pattern.compile("(?i)\\b(?:weekend|offday)s?\\b");
+    private static final Pattern EN_HOLIDAY = Pattern.compile("(?i)\\bholidays?\\b");
 
     private IntentTimeVerifier() {}
 
@@ -84,15 +88,10 @@ final class IntentTimeVerifier {
         TimeRangeValues range =
                 parseTimeRange(askedRange, day, time, turn, followUp, mentionedTime);
         boolean keepPrev = followUp && prev != null && !DROP_TIME_CUE.matcher(question).find();
-        String grain = resolveGrain(question, day, time.grain(), prev, followUp, keepPrev);
-        String compare = validatedEnum(time.compare(), COMPARES, "不支持的对比方式: ");
-        if (compare == null && keepPrev) {
-            compare = prev.compare();
-        }
-        String days = validatedEnum(time.days(), DAY_KINDS, "不支持的日历类型: ");
-        if (days == null && keepPrev) {
-            days = prev.extra().days();
-        }
+        String grain = resolveGrain(question, askedRange, time.grain(), prev, followUp, keepPrev);
+        String compare =
+                resolveCompare(question, askedRange, day, time.compare(), prev, followUp, keepPrev);
+        String days = resolveDays(question, day, time.days(), prev, followUp, keepPrev);
         String cutoff = resolveCutoff(askedRange, range.dates(), prev, followUp, mentionedTime);
         return new ResolvedTimeIntent(
                 range.dates(), range.relative(), range.n(), grain, compare, days, cutoff);
@@ -100,21 +99,111 @@ final class IntentTimeVerifier {
 
     private static @Nullable String resolveGrain(
             String question,
-            Day day,
+            TimePhrases.@Nullable Range askedRange,
             @Nullable String rawGrain,
             @Nullable QuestionFrame prev,
             boolean followUp,
             boolean keepPrev) {
         String grain = validatedEnum(rawGrain, GRAINS, "不支持的时间粒度: ");
-        if (grain == null && keepPrev && prev != null) {
-            return prev.grain();
+        String explicitGrain = explicitGrain(question, askedRange);
+        if (grain == null) {
+            if (explicitGrain != null) {
+                throw new VerificationException(
+                        "原问题明确要求按 " + explicitGrain + " 粒度统计，请提供 time.grain");
+            }
+            return keepPrev && prev != null ? prev.grain() : null;
         }
-        if (grain != null
-                && !hasGrainCue(question, day)
+        if (explicitGrain != null && !explicitGrain.equals(grain)) {
+            throw new VerificationException(
+                    "time.grain(" + grain + ") 与原问题要求的粒度(" + explicitGrain + ")不一致");
+        }
+        if (explicitGrain == null
+                && !TREND_CUE.matcher(question).find()
                 && (!followUp || prev == null || !grain.equals(prev.grain()))) {
             throw new VerificationException("原问题未要求按时间粒度分期或看趋势，请省略 time.grain");
         }
         return grain;
+    }
+
+    private static @Nullable String resolveCompare(
+            String question,
+            TimePhrases.@Nullable Range askedRange,
+            Day day,
+            @Nullable String rawCompare,
+            @Nullable QuestionFrame prev,
+            boolean followUp,
+            boolean keepPrev) {
+        String compare = validatedEnum(rawCompare, COMPARES, "不支持的对比方式: ");
+        if (compare == null) {
+            return keepPrev && prev != null ? prev.compare() : null;
+        }
+        if (followUp && prev != null && compare.equals(prev.compare())) {
+            return compare;
+        }
+        String asked = TimePhrases.compare(question, askedRange, day);
+        boolean hasWord = asked != null || COMPARE_WORD.matcher(question).find();
+        if (!hasWord) {
+            throw new VerificationException("原问题未要求同期对比，请省略 time.compare");
+        }
+        if (asked != null && "yoy".equals(asked) != "yoy".equals(compare)) {
+            throw new VerificationException("time.compare(" + compare + ") 与原问题对比方式不一致");
+        }
+        return compare;
+    }
+
+    private static @Nullable String resolveDays(
+            String question,
+            Day day,
+            @Nullable String rawDays,
+            @Nullable QuestionFrame prev,
+            boolean followUp,
+            boolean keepPrev) {
+        String days = validatedEnum(rawDays, DAY_KINDS, "不支持的日历类型: ");
+        if (days == null) {
+            if (keepPrev && prev != null && !HolidayPhrases.EVERY_DAY.matcher(question).find()) {
+                return prev.extra().days();
+            }
+            return null;
+        }
+        if (followUp && prev != null && days.equals(prev.extra().days())) {
+            return days;
+        }
+        String asked = askedDayKind(question, day);
+        if (asked == null || !asked.equals(days)) {
+            throw new VerificationException("原问题未指定日历类型 " + days + "，请省略 time.days");
+        }
+        return days;
+    }
+
+    private static @Nullable String explicitGrain(
+            String question, TimePhrases.@Nullable Range askedRange) {
+        String fromPhrases = TimePhrases.grain(question, askedRange);
+        if (fromPhrases != null) {
+            return fromPhrases;
+        }
+        var m = GRAIN_WORD.matcher(question);
+        return m.find() ? TIME_WORDS.meaning("grain", m.group()) : null;
+    }
+
+    private static @Nullable String askedDayKind(String question, Day day) {
+        String parsed = HolidayPhrases.kind(question, day).kind();
+        if (parsed != null) {
+            return parsed;
+        }
+        if (question.contains("工作日") || EN_WORKDAY.matcher(question).find()) {
+            return TimeSpec.WORKDAY;
+        }
+        if (question.contains("休息日")
+                || question.contains("非工作日")
+                || EN_OFFDAY.matcher(question).find()) {
+            return TimeSpec.OFFDAY;
+        }
+        if (question.contains("节假日")
+                || question.contains("法定假日")
+                || EN_HOLIDAY.matcher(question).find()) {
+            return TimeSpec.HOLIDAY;
+        }
+        return null;
     }
 
     private static ResolvedTimeIntent inheritPreviousTime(
@@ -312,11 +401,6 @@ final class IntentTimeVerifier {
         return ISO_OR_YEAR.matcher(question).find()
                 || MONTH_CUE.matcher(question).find()
                 || PERIOD_CUE.matcher(question).find();
-    }
-
-    static boolean hasGrainCue(String question, Day day) {
-        return TimePhrases.grain(question, TimePhrases.range(question, day)) != null
-                || GRAIN_CUE.matcher(question).find();
     }
 
     private static Pattern monthCuePattern() {

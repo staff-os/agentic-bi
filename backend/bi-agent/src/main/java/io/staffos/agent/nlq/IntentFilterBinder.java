@@ -28,10 +28,7 @@ final class IntentFilterBinder {
     private static final int SENSITIVE_LEVEL = 2;
     private static final Set<String> MEMBER_OPS = Set.of("eq", "ne", "in", "not_in");
     private static final Set<String> NUMERIC_OPS = Set.of("gt", "gte", "lt", "lte", "eq", "ne");
-    private static final Pattern DROP_FILTER_CUE =
-            Pattern.compile(
-                    "(?:去掉|取消|移除|不限|清除|remove\\s+filter|clear\\s+filter|without\\s+filter)",
-                    Pattern.CASE_INSENSITIVE);
+    private static final Pattern DROP_FILTER_CUE = Pattern.compile("(?:去掉|取消|移除|不限)");
 
     private IntentFilterBinder() {}
 
@@ -112,8 +109,8 @@ final class IntentFilterBinder {
         Map<String, List<String>> filters = new LinkedHashMap<>(bound.filters());
         Map<String, List<String>> excluded = new LinkedHashMap<>(bound.excluded());
         List<Extra.RowLimit> rowLimits = new ArrayList<>(bound.rowLimits());
-        inheritMemberMap(prev.filters(), filters, excluded, target, model, scope);
-        inheritMemberMap(prev.excluded(), excluded, filters, target, model, scope);
+        inheritMemberMap(prev.filters(), filters, target, model, scope);
+        inheritMemberMap(prev.excluded(), excluded, target, model, scope);
         if (!target.crossFact() && !prev.extra().rows().isEmpty()) {
             Dataset primary = target.datasets().getFirst();
             Set<String> overridden =
@@ -135,13 +132,12 @@ final class IntentFilterBinder {
     private static void inheritMemberMap(
             Map<String, List<String>> source,
             Map<String, List<String>> dest,
-            Map<String, List<String>> opposite,
             TargetDatasets target,
             SemanticModel model,
             Scope scope) {
         for (var entry : source.entrySet()) {
             String dimKey = entry.getKey();
-            if (dest.containsKey(dimKey) || opposite.containsKey(dimKey)) {
+            if (dest.containsKey(dimKey)) {
                 continue;
             }
             if (tryResolveDimension(dimKey, target.datasets(), model, scope) != null) {

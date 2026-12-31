@@ -625,6 +625,77 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "原问题指定的时间段冲突");
+        assertRejectedByVerifier(
+                model,
+                "本月GMV是多少",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "time": {"explicit": true, "range": "this_month", "days": "workday"}
+                  }
+                }
+                """,
+                "未指定日历类型");
+        assertRejectedByVerifier(
+                model,
+                "今年按月统计GMV",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "time": {"explicit": true, "range": "this_year", "grain": "year"}
+                  }
+                }
+                """,
+                "要求的粒度(month)不一致");
+        // 追问对已有正向包含条件的维度追加排除条件时，必须保留原有包含集合
+        var prevIn =
+                new QuestionFrame(
+                        List.of("gmv"),
+                        List.of(),
+                        java.util.Map.of("area", List.of("华东", "华北")),
+                        java.util.Map.of(),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        io.staffos.agent.nlq.Extra.NONE);
+        var excludeFollowUp =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "row_filters": [{"field": "area", "op": "not_in", "value": ["华北"]}]
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var keptInclusion =
+                (ParseOutcome.Understood)
+                        excludeFollowUp.parse(
+                                "如果不算华北那一块，还剩多少GMV", model, alice, new Turn(prevIn, null));
+        assertThat(keptInclusion.source()).isEqualTo("model");
+        assertThat(keptInclusion.frame().filters().get("area")).containsExactly("华东", "华北");
+        assertThat(keptInclusion.frame().excluded().get("area")).containsExactly("华北");
+
         // 派生比率门槛按百分比归一为小数（10% -> 0.1）
         var ratioHavingLlm =
                 new LlmQuestionParser(
