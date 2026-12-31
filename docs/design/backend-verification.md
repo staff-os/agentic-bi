@@ -35,9 +35,18 @@ DirectSourcesTest 为独立的 SQL Server 测试容器设置 `MSSQL_MEMORY_LIMIT
 
 ## GitHub Actions
 
-构建 JAR、验证模块、应用测试与覆盖率汇总共用 [Maven 准备步骤](../../.github/actions/setup-maven/action.yml)。依赖仍由 setup-java 缓存。Wrapper 安装目录另按系统、架构、启动脚本与发行包配置摘要缓存。首次下载时由 Wrapper 核对固定的 SHA-256。缺少 unzip 的精简镜像沿用 tar.gz 下载，使用独立的 distributionTarSha256Sum。升级版本时从 Maven Central 获取 ZIP 与 tar.gz，分别与 Apache 官方发行包的 SHA-512 核对后更新地址和两份摘要。更新 mvnw 时保留 tar.gz 校验逻辑。
+构建 JAR、验证模块、应用测试与覆盖率汇总共用 [Maven 准备步骤](../../.github/actions/setup-maven/action.yml)。Wrapper 安装目录按系统、架构、启动脚本与发行包配置摘要缓存。首次下载时由 Wrapper 核对固定的 SHA-256。缺少 unzip 的精简镜像沿用 tar.gz 下载，使用独立的 distributionTarSha256Sum。升级版本时从 Maven Central 获取 ZIP 与 tar.gz，分别与 Apache 官方发行包的 SHA-512 核对后更新地址和两份摘要。更新 mvnw 时保留 tar.gz 校验逻辑。
 
 [预取脚本](../../scripts/prepare-maven.sh)只运行 `./mvnw --version`。仅当 Wrapper 报下载失败且存在临时网络错误或 HTTP 408、429、500、502、503、504 时，保留每次输出，分别等待 2 秒和 4 秒，最多再试两次。摘要错误、普通 404、依赖解析和测试失败均不重试。根目录运行 `bash scripts/prepare-maven.test.sh` 可离线验证分支和退出码。
+
+依赖缓存按下面的规则工作：
+
+- 下载的包放在 `~/.m2/repository/cached`，本次构建安装的上游包放在 `installed`，只缓存前者，避免跨提交复用 SNAPSHOT。由 `MAVEN_ARGS` 里的 `aether.enhancedLocalRepository.split` 开启。不能改用 `maven.repo.local.head`，它会把下载的包写进临时仓库，缓存存不到任何新内容。
+- 每个任务组用自己的 `scope`。各组用到的插件不同，共用一个键时，先结束的任务会存下不完整的内容，而缓存存下后不能修改。新增 Maven 任务时使用新的 `scope`，夜间任务只读取 `app-tests`。
+- 键由各模块 POM、`ci.yml` 和准备步骤的摘要组成，工作流换了 Maven 目标就会重新保存。没有完全匹配时先恢复同组最近一份，只下载差异。
+- 只有主线推送写缓存，PR 只读取。旧版本依赖会随恢复逐渐累积，体积明显变大时提高键里的 `v1`。
+
+下载依赖遇到 HTTP 429、500、502、503、504 时最多重试 6 次，从 5 秒起逐次多等 5 秒，共约 105 秒。服务器给出 `Retry-After` 时按它等待，超过 5 分钟则直接失败。设置在 [maven.config](../../backend/.mvn/maven.config)，本地、预检、镜像构建和 CI 共用。404 不重试。
 
 修改后端或配置时，按模块组并行验证。修改 CI 工作流本身时同时触发前后端检查。各组都核对 SQL 和 OpenAPI 快照，报告按组保存到 `backend-reports-组名`。
 
