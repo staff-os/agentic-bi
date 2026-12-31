@@ -222,6 +222,42 @@ test('共享入口对新旧工作树都生效，旧分支不能静默推送', t 
   assert.equal(push(old, ':refs/tags/demo').status, 0)
 })
 
+test('共享安装迁移旧的钩子设置，保留并提示工作树自己的钩子', t => {
+  const { git, dir, options } = fixture(t)
+  git('init', '-q', '--bare', join(dir, '.git/origin'))
+  git('remote', 'add', 'origin', join(dir, '.git/origin'))
+  git('push', '-q', 'origin', 'main')
+  git('config', 'extensions.worktreeConfig', 'true')
+  git('switch', '-q', '--orphan', 'old')
+  git('commit', '-q', '--allow-empty', '-m', '早于预检')
+  git('branch', 'old-too')
+  git('branch', 'own')
+  git('switch', '-q', 'main')
+  const tree = name => join(dir, '.git/tree-' + name)
+  for (const name of ['old', 'old-too', 'own']) git('worktree', 'add', '-q', tree(name), name)
+  // 旧方式留下仓库级和工作树级设置，都会让 Git 忽略共享入口。
+  git('config', '--local', 'core.hooksPath', '.githooks')
+  git('-C', tree('old-too'), 'config', '--worktree', 'core.hooksPath', '.githooks')
+  git('-C', tree('own'), 'config', '--worktree', 'core.hooksPath', '.githooks')
+  mkdirSync(join(tree('own'), '.githooks'))
+  writeFileSync(join(tree('own'), '.githooks/pre-commit'), '#!/bin/sh\nexit 0\n')
+  const run = (...args) => spawnSync(process.execPath, ['scripts/pre-pr.mjs', ...args], options)
+  const installed = run('--install-shared', 'test')
+  assert.equal(installed.status, 0, installed.stderr)
+  for (const name of ['old', 'old-too']) {
+    const pushed = spawnSync('git', ['push', 'origin', 'HEAD:refs/heads/' + name], { ...options, cwd: tree(name) })
+    assert.notEqual(pushed.status, 0, name + ' 绕过了预检')
+    assert.match(pushed.stderr, /早于统一预检/)
+  }
+  assert.equal(git('-C', tree('own'), 'config', 'core.hooksPath'), '.githooks')
+  assert.match(installed.stderr, /未覆盖.*tree-own/)
+  assert.doesNotMatch(installed.stdout, /所有工作树/)
+  // 之后单独指定测试机也不能让共享入口失效。
+  assert.equal(run('--install', 'other').status, 0)
+  assert.equal(git('config', 'bi.preprHost'), 'other')
+  assert.equal(spawnSync('git', ['config', 'core.hooksPath'], options).status, 1)
+})
+
 test('共享安装不覆盖其他来源的钩子', t => {
   const { git, dir, options } = fixture(t)
   const hook = join(dir, '.git/hooks/pre-push')
@@ -232,6 +268,10 @@ test('共享安装不覆盖其他来源的钩子', t => {
   assert.equal(readFileSync(hook, 'utf8'), '#!/bin/sh\nexit 0\n')
   rmSync(hook)
   git('config', 'core.hooksPath', 'custom')
+  assert.match(cli().stderr, /已存在其他 Git 钩子/)
+  git('config', '--unset', 'core.hooksPath')
+  // 用户级设置同样会让共享入口失效，不能误报安装成功。
+  writeFileSync(options.env.GIT_CONFIG_GLOBAL, '[core]\n\thooksPath = .githooks\n')
   assert.match(cli().stderr, /已存在其他 Git 钩子/)
 })
 

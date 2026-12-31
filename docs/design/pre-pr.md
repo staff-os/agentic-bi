@@ -13,7 +13,8 @@ node scripts/pre-pr.mjs --install-shared bi-test
 每个克隆只需执行一次，现有和以后新建的工作树都会生效。命令把 [shared-pre-push](../../.githooks/shared-pre-push) 复制到共享的 `.git/hooks/pre-push`，并把 `bi.preprHost` 写入仓库级配置，可以重复执行。
 
 - 分支带有 `.githooks/pre-push` 时执行该分支自己的预检。旧分支没有这个文件，推送分支会被拒绝，需先合并最新 origin/main。删除分支、推送标签不受影响。
-- 已有其他钩子或自定义 `core.hooksPath` 时停止安装并保留原配置。手动串联 pre-push，为两个入口各传一份原始标准输入。
+- 以前用 `--install` 写入的 `core.hooksPath=.githooks` 会让 Git 忽略共享入口，安装时自动移除，改由共享入口转交。工作树的 `.githooks` 里另有自己的钩子时保留原设置，并提示该工作树未覆盖。
+- 已有其他钩子，或在用户级、仓库级自定义了 `core.hooksPath` 时停止安装并保留原配置。手动串联 pre-push，为两个入口各传一份原始标准输入。
 - 只想让单个工作树使用另一台测试机时，在该工作树执行 `node scripts/pre-pr.mjs --install 测试机SSH别名`，它的设置优先于共享配置。该方式需要启用 extensions.worktreeConfig。
 - 停用共享入口时，删除 `git rev-parse --git-common-dir` 下的 `hooks/pre-push`，再执行 `git config --file 该目录/config --unset bi.preprHost`。
 

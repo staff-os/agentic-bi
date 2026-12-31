@@ -25,24 +25,63 @@ function checkHost(host) {
 }
 
 // 共享入口带有固定标记，可以重复安装，其他来源的钩子一律保留。
+const isShared = file => existsSync(file) && readFileSync(file, 'utf8').includes('bi-shared-pre-push')
 const foreignHooks = dir => existsSync(dir) && readdirSync(dir).some(name => !name.endsWith('.sample') &&
-  !(name === 'pre-push' && readFileSync(join(dir, name), 'utf8').includes('bi-shared-pre-push')))
+  !(name === 'pre-push' && isShared(join(dir, name))))
+const commonDir = () => git('rev-parse', '--path-format=absolute', '--git-common-dir')
+
+function readFrom(file, key) {
+  if (!existsSync(file)) return ''
+  const result = spawnSync('git', ['config', '--file', file, '--get', key], { encoding: 'utf8' })
+  if (result.status > 1 || result.error) throw new Error('无法读取配置 ' + file)
+  return result.stdout.trim()
+}
+
+/** 列出每个工作树的目录和它自己的配置文件，目录已删除的登记不影响推送。 */
+function worktrees(common) {
+  const linked = join(common, 'worktrees')
+  const list = [{ root: git('worktree', 'list', '--porcelain').split('\n')[0].slice('worktree '.length), file: join(common, 'config.worktree') }]
+  for (const id of existsSync(linked) ? readdirSync(linked) : []) {
+    const pointer = join(linked, id, 'gitdir')
+    if (existsSync(pointer)) list.push({ root: join(readFileSync(pointer, 'utf8').trim(), '..'), file: join(linked, id, 'config.worktree') })
+  }
+  return list.filter(tree => existsSync(tree.root)).map(tree => ({
+    ...tree,
+    hooksPath: readFrom(tree.file, 'core.hooksPath'),
+    own: existsSync(join(tree.root, '.githooks')) &&
+      readdirSync(join(tree.root, '.githooks')).some(name => !['pre-push', 'shared-pre-push'].includes(name)),
+  }))
+}
 
 function installShared(host) {
   checkHost(host)
-  const common = git('rev-parse', '--path-format=absolute', '--git-common-dir')
+  const common = commonDir()
   const hooks = join(common, 'hooks')
-  const existing = config('core.hooksPath')
-  if (existing && existing !== '.githooks' || foreignHooks(hooks)) {
+  const shared = join(common, 'config')
+  const scopes = spawnSync('git', ['config', '--show-scope', '--get-all', 'core.hooksPath'], { encoding: 'utf8' }).stdout
+  const outside = scopes.split(/\r?\n/).filter(Boolean).some(line => !/^(?:local|worktree)\s/.test(line))
+  const legacy = readFrom(shared, 'core.hooksPath')
+  const trees = worktrees(common)
+  // core.hooksPath 会让 Git 忽略共享入口。用户级设置和其他路径不归本工具管理，不能改。
+  if (outside || legacy && legacy !== '.githooks' || foreignHooks(hooks) ||
+    legacy && trees.some(tree => tree.own && !tree.hooksPath)) {
     throw new Error('已存在其他 Git 钩子，请在原 pre-push 中串联本入口，避免覆盖')
   }
   const target = join(hooks, 'pre-push')
   mkdirSync(hooks, { recursive: true })
   writeFileSync(target, readFileSync('.githooks/shared-pre-push'))
   chmodSync(target, 0o755)
-  // 仓库级配置对现有和以后新建的工作树都有效，工作树自己的设置仍优先。
-  git('config', '--file', join(common, 'config'), 'bi.preprHost', host)
-  console.log('已为所有工作树启用分支推送预检，测试机 ' + host)
+  // 仓库级配置对现有和以后新建的工作树都有效，工作树自己的测试机设置仍优先。
+  git('config', '--file', shared, 'bi.preprHost', host)
+  // 旧的 --install 写入过 .githooks，切到旧分支后会静默放行，统一改由共享入口转交。
+  if (legacy) git('config', '--file', shared, '--unset-all', 'core.hooksPath')
+  const skipped = trees.filter(tree => tree.hooksPath && (tree.own || tree.hooksPath !== '.githooks'))
+  for (const tree of trees) {
+    if (tree.hooksPath && !skipped.includes(tree)) git('config', '--file', tree.file, '--unset-all', 'core.hooksPath')
+  }
+  if (!skipped.length) return console.log('已为所有工作树启用分支推送预检，测试机 ' + host)
+  console.log('已启用分支推送预检，测试机 ' + host)
+  for (const tree of skipped) console.error('[预检] 未覆盖，该工作树使用自己的钩子，请手动串联 pre-push：' + tree.root)
 }
 
 function install(host) {
@@ -53,12 +92,14 @@ function install(host) {
   if (existing ? existing !== '.githooks' : foreignHooks(hooks)) {
     throw new Error('已存在其他 Git 钩子，请在原 pre-push 中串联本入口，避免覆盖')
   }
+  // 共享入口已生效时只需指定测试机，再写 core.hooksPath 反而会让它失效。
+  const shared = !existing && isShared(join(commonDir(), 'hooks', 'pre-push'))
   const linked = git('rev-parse', '--git-dir') !== git('rev-parse', '--git-common-dir')
   const isolated = config('extensions.worktreeConfig') === 'true'
   if (linked && !isolated) throw new Error('请先为共享仓库启用 extensions.worktreeConfig')
   const scope = isolated ? '--worktree' : '--local'
   git('config', scope, 'bi.preprHost', host)
-  git('config', scope, 'core.hooksPath', '.githooks')
+  if (!shared) git('config', scope, 'core.hooksPath', '.githooks')
   console.log('已启用分支推送预检，测试机 ' + host)
 }
 
