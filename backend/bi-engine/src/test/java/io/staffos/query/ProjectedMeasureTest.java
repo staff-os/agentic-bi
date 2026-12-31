@@ -60,7 +60,6 @@ class ProjectedMeasureTest {
                                         null,
                                         null,
                                         null,
-                                        null,
                                         null);
                         return model.toBuilder().putMetric(records).putCaliber(c).build();
                     });

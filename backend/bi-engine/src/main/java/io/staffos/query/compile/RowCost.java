@@ -160,7 +160,6 @@ final class RowCost {
                         null,
                         null,
                         null,
-                        null,
                         null);
         return new BoundMetric(key, label, metric, caliber, source, projected);
     }

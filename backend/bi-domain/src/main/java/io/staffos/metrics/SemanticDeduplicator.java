@@ -193,7 +193,6 @@ public final class SemanticDeduplicator {
         boolean sameTime = sameTimeField(req.timeField(), c.timeField(), cand.defaultTime());
         if (sameFilters && sameTime) {
             if (c.nonAdditive() != null
-                    || c.isConversion()
                     || c.additivity() == io.staffos.semantic.model.Enums.Additivity.SEMI_ADDITIVE) {
                 return new DuplicateMatch(
                         m.key(),
@@ -201,7 +200,7 @@ public final class SemanticDeduplicator {
                         m.domain(),
                         MatchType.SIMILAR_CALIBER,
                         0.85,
-                        "已有指标包含半累加快照或转化语义，建议核对计算逻辑是否一致",
+                        "已有指标包含半累加快照语义，建议核对计算逻辑是否一致",
                         summary,
                         Suggestion.NEW_CALIBER_VERSION);
             }

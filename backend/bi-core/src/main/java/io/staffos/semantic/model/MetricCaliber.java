@@ -51,18 +51,10 @@ public record MetricCaliber(
         @Nullable String replaces,
         @com.fasterxml.jackson.annotation.JsonInclude(
                         com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                @Nullable NonAdditiveSpec nonAdditive,
-        @com.fasterxml.jackson.annotation.JsonInclude(
-                        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                @Nullable ConversionSpec conversion) {
+                @Nullable NonAdditiveSpec nonAdditive) {
 
     public MetricCaliber {
         filters = io.staffos.common.Copies.list(filters);
-    }
-
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    public boolean isConversion() {
-        return conversion != null;
     }
 
     /** True for a composite metric's caliber. */
@@ -94,8 +86,7 @@ public record MetricCaliber(
                 by == null ? approver : by,
                 expression,
                 replaces,
-                nonAdditive,
-                conversion);
+                nonAdditive);
     }
 
     /** 同一版本，补上批准时确定的生效日期和被替换的版本。 */
@@ -118,8 +109,7 @@ public record MetricCaliber(
                 approver,
                 expression,
                 replaced,
-                nonAdditive,
-                conversion);
+                nonAdditive);
     }
 
     /** A new draft version derived from this one with different filters. */
@@ -142,8 +132,7 @@ public record MetricCaliber(
                 null,
                 expression,
                 null,
-                nonAdditive,
-                conversion);
+                nonAdditive);
     }
 
     /**
@@ -169,8 +158,7 @@ public record MetricCaliber(
                 approver,
                 expression,
                 replaces,
-                nonAdditive,
-                conversion);
+                nonAdditive);
     }
 
     /**
@@ -194,8 +182,6 @@ public record MetricCaliber(
                 + "|"
                 + expression
                 + "|"
-                + nonAdditive
-                + "|"
-                + conversion;
+                + nonAdditive;
     }
 }

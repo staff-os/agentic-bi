@@ -311,7 +311,6 @@ class AttributionGraphTest {
                                         "bob",
                                         "gmv / order_cnt",
                                         null,
-                                        null,
                                         null)));
     }
 

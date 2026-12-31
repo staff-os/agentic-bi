@@ -197,11 +197,7 @@ public final class SemanticCompiler {
         if (q.detailRows()) {
             DetailQueries.validate(q, branches, metrics, masks);
         }
-        var conv = ConversionCompiler.tryCompile(ctx, metrics, dims, permissions);
-        Sql sql =
-                ConversionCompiler.CompiledConversion.sqlOr(
-                        conv,
-                        () -> assemble(ctx, branches, cols, metrics, dims, limit, total, out));
+        Sql sql = assemble(ctx, branches, cols, metrics, dims, limit, total, out);
         for (BoundMetric m : metrics) {
             if (total && m.caliber().additivity() == Additivity.NON_ADDITIVE) {
                 warnings.add(m.metric().key() + " 为不可加指标，合计行已按口径重新计算");
@@ -236,7 +232,7 @@ public final class SemanticCompiler {
                                 datasets.values(),
                                 masks,
                                 baseTables));
-        var applied = QueryBindings.of(datasets, branches, conv, model, time, fingerprint);
+        var applied = QueryBindings.of(datasets, branches, model, time, fingerprint);
         return new CompiledQuery(
                 q,
                 dataSource,

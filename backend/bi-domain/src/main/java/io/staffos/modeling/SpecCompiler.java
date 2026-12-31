@@ -486,7 +486,6 @@ public final class SpecCompiler {
                             owner,
                             null,
                             null,
-                            null,
                             null));
         }
         b.putMetric(

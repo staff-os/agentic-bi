@@ -99,7 +99,6 @@ class TenantViewTest {
                                 null,
                                 null,
                                 null,
-                                null,
                                 null))
                 .putMetric(metric(gmv, "our_gmv", "我们的成交额", "our_gmv@v1", List.of()))
                 .own(Owned.METRIC, "our_gmv", "ours")

@@ -71,7 +71,6 @@ class ImpactScaleTest {
                             null,
                             null,
                             null,
-                            null,
                             null));
             var bindings = new ArrayList<Binding>();
             for (int j = 0; j < 10; j++) {

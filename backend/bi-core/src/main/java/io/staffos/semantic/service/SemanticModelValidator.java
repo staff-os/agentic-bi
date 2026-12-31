@@ -193,24 +193,6 @@ public final class SemanticModelValidator {
             checkComposite(model, c, expression, problems);
             return;
         }
-        var conversion = c.conversion();
-        if (conversion != null) {
-            if (c.metric().equals(conversion.baseMetric())
-                    || c.metric().equals(conversion.conversionMetric())) {
-                problems.add(what + ": conversion metric cannot reference itself");
-            }
-            if (model.metric(conversion.baseMetric()).isEmpty()) {
-                problems.add(what + ": base metric " + conversion.baseMetric() + " does not exist");
-            }
-            if (model.metric(conversion.conversionMetric()).isEmpty()) {
-                problems.add(
-                        what
-                                + ": conversion metric "
-                                + conversion.conversionMetric()
-                                + " does not exist");
-            }
-            return;
-        }
         var ds = model.dataset(c.dataset());
         if (ds.isEmpty()) {
             problems.add(what + ": dataset " + c.dataset() + " does not exist");
@@ -262,16 +244,8 @@ public final class SemanticModelValidator {
             var dep = model.metric(k);
             if (dep.isEmpty() || dep.get().type() != MetricType.ATOMIC) {
                 problems.add(what + ": " + k + " is not an atomic metric");
-            } else {
-                String defCal = dep.get().defaultCaliber();
-                if (defCal != null
-                        && model.caliber(defCal).map(MetricCaliber::isConversion).orElse(false)) {
-                    problems.add(
-                            what + ": " + k + " is a conversion metric and cannot be composed");
-                }
-                if (owner.isPresent() && !owner.get().dependsOn().contains(k)) {
-                    problems.add(what + ": " + k + " is not listed in depends_on of " + c.metric());
-                }
+            } else if (owner.isPresent() && !owner.get().dependsOn().contains(k)) {
+                problems.add(what + ": " + k + " is not listed in depends_on of " + c.metric());
             }
         }
     }

@@ -364,7 +364,6 @@ class EditRecoveryTest {
                             null,
                             null,
                             null,
-                            null,
                             null));
             return b;
         });
@@ -864,7 +863,6 @@ class EditRecoveryTest {
                             null,
                             null,
                             io.staffos.semantic.model.Enums.CaliberStatus.ACTIVE,
-                            null,
                             null,
                             null,
                             null,

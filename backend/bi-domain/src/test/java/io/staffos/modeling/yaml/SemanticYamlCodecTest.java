@@ -177,7 +177,6 @@ class SemanticYamlCodecTest {
                                 "sam",
                                 null,
                                 null,
-                                null,
                                 null))
                 .build();
     }

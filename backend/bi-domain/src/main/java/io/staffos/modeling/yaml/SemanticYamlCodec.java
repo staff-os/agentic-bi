@@ -317,7 +317,6 @@ public final class SemanticYamlCodec {
             String metricExpr = m.expression();
             String metricDataset = m.dataset();
             if ((metricExpr == null || metricExpr.isBlank())
-                    && m.conversion() == null
                     && (metricDataset == null
                             || (!datasetKeys.contains(metricDataset)
                                     && current.dataset(metricDataset).isEmpty()))) {
@@ -397,7 +396,6 @@ public final class SemanticYamlCodec {
                 c == null ? null : c.additivity().name(),
                 c == null ? null : c.expression(),
                 c == null ? null : c.nonAdditive(),
-                c == null ? null : c.conversion(),
                 m.unit(),
                 m.format(),
                 m.description(),
