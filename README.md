@@ -353,6 +353,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | 架构约束 | `ArchitectureTest` | 审查隔离、仅查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
 | 覆盖率 | JaCoCo / Vitest | 每个后端模块行覆盖率 ≥ 70%；前端 `src/lib` 行 ≥ 80%、函数 ≥ 80%、分支 ≥ 70% |
 | 集成测试 | `cd backend && ./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL / SQL Server / ClickHouse 数据源） |
+| PR 规模 | `node scripts/pr-size.mjs origin/main` | 新增产品代码不超过 1000 行，超过须拆分或写明 `Large-Change: 原因` |
+| 提交前 Java 检查 | `node scripts/java-check.mjs` | 只对改动的后端模块运行 SpotBugs |
 | 禁止新增违规 | `node scripts/no-new-violations.mjs origin/main` | `@SuppressWarnings`、`@Disabled`、`eslint-disable`、`: any`、`@ts-*`、`@skip` 等只减不增 |
 | 端到端 | `cd e2e && npm run e2e` | Cucumber + Playwright（`@smoke` + `@core`；选中 0 个场景即失败） |
 | 无障碍 | `cd e2e && npm run e2e:accessibility` | axe WCAG 2.1 AA（含 8 项运行时几何布局不变量校验），夜间运行 |

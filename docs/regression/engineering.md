@@ -20,6 +20,10 @@
 
 修改[预检并发](../design/pre-pr.md#并发和耗时)时，在同一测试机对照完整检查的逐项结果。前后端本轮构建成功才可启动浏览器，打包成功不能代替测试成功，晚返回的失败必须阻断交付。后端多进程只允许在 clean 的 CI 副本中追加本轮探针数据，复核各模块的 Surefire、Docker、JaCoCo、SpotBugs 和浏览器分片并集。
 
+## 提交前 Java 检查与 PR 规模
+
+修改 `scripts/java-check.mjs` 时运行 `node --test scripts/java-check.test.mjs`，并在一个后端模块里临时写入“先判空再重复调用可空访问器”，确认命令失败且指出正确行号，删除后恢复通过。读到的条数必须与报告里的 `total_bugs` 一致，报告缺失、残缺或格式变化都要报错，不能当作没有问题。修改 `scripts/pr-size.mjs` 时运行 `node --test scripts/pr-size.test.mjs`。
+
 ## 预检、钩子与 Maven 预取
 
 修改 `.githooks/shared-pre-push` 后重新执行 `--install-shared`，已安装的副本不会自动更新。修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、测试机 `flock` 串行排队、动态端口分配与释放、`origin/main` 漂移判定（无冲突放行、同文件/冲突/门禁变更阻断）和分片并集。

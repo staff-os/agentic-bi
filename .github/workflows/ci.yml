@@ -54,7 +54,7 @@ jobs:
       - name: 核对技能副本与镜像发布门禁
         run: |
           node scripts/sync-skills.mjs --check
-          node --test scripts/sync-skills.test.mjs scripts/publish-gate.test.mjs
+          node --test scripts/sync-skills.test.mjs scripts/publish-gate.test.mjs scripts/pr-size.test.mjs scripts/java-check.test.mjs
       - name: 核对审查门禁的版本和来源校验
         run: node --test scripts/codex-review.test.mjs
       - name: 验证 PR 预检与 Maven 下载失败处理
@@ -71,6 +71,9 @@ jobs:
       - name: No new escape hatches compared with the base commit
         if: github.event_name == 'pull_request'
         run: node scripts/no-new-violations.mjs "origin/${{ github.base_ref }}"
+      - name: 核对 PR 新增的产品代码规模
+        if: github.event_name == 'pull_request'
+        run: node scripts/pr-size.mjs "origin/${{ github.base_ref }}"
       - name: Secret scan
         uses: gitleaks/gitleaks-action@v2
         env:

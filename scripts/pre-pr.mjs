@@ -115,7 +115,7 @@ export function shouldCheck(input, head) {
   return branch
 }
 
-export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|\.gitleaks\.toml$|config\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene|publish-gate|sync-skills)|backend\/(?:verify\.mjs$|mvnw(?:\.cmd)?$|\.mvn\/|(?:[^/]+\/)?pom\.xml$)|frontend\/(?:package(?:-lock)?\.json$|eslint\.config\.|tsconfig[^/]*\.json$|vite\.config\.|vitest\.config\.|\.prettierrc)|e2e\/(?:scripts\/|support\/|agent-eval\/|package(?:-lock)?\.json$|cucumber\.config\.|test-env\.|eslint\.config\.|tsconfig[^/]*\.json$|\.prettierrc))/
+export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|\.gitleaks\.toml$|config\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene|publish-gate|sync-skills|pr-size)|backend\/(?:verify\.mjs$|mvnw(?:\.cmd)?$|\.mvn\/|(?:[^/]+\/)?pom\.xml$)|frontend\/(?:package(?:-lock)?\.json$|eslint\.config\.|tsconfig[^/]*\.json$|vite\.config\.|vitest\.config\.|\.prettierrc)|e2e\/(?:scripts\/|support\/|agent-eval\/|package(?:-lock)?\.json$|cucumber\.config\.|test-env\.|eslint\.config\.|tsconfig[^/]*\.json$|\.prettierrc))/
 
 export function evaluateDrift(mainPaths, branchPaths, hasConflict) {
   if (hasConflict) return { ok: false, reason: '与最新 origin/main 存在合并冲突' }
@@ -276,7 +276,7 @@ function localState(expectedHead) {
   return { head, main, host: checkHost(config('bi.preprHost')) }
 }
 
-export const guards = ['文本', '协作指南', '技能副本', '增量违规', '交付脚本', '下载重试测试', 'YAML', '拼写', '密钥扫描', 'Actions']
+export const guards = ['文本', '协作指南', '技能副本', '增量违规', '改动规模', '交付脚本', '下载重试测试', 'YAML', '拼写', '密钥扫描', 'Actions']
 
 export function matches(report, snapshot) {
   if (report?.passed !== true || !['auto', 'full'].includes(report.mode) ||
@@ -452,9 +452,10 @@ export function main([command = '--auto', ...args]) {
   }
   if (command === '--create' && args.length === 2) return create(...args)
   if (command === '--quick' && !args.length) {
-    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/sync-skills.mjs', '--check'], ['scripts/no-new-violations.mjs', 'origin/main'],
+    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/sync-skills.mjs', '--check'], ['scripts/no-new-violations.mjs', 'origin/main'], ['scripts/pr-size.mjs', 'origin/main'],
       ['--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs',
-        'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs']]) {
+        'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs', 'scripts/pr-size.test.mjs', 'scripts/java-check.test.mjs'],
+      ['scripts/java-check.mjs', 'origin/main']]) {
       execFileSync(process.execPath, task, { stdio: 'inherit' })
     }
     return console.log('快速检查完成，不能作为 PR 放行凭证')
