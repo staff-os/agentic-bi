@@ -185,6 +185,13 @@ export async function runShards(count, runShard) {
   if (errors.length) throw new Error(errors.join('，'))
 }
 
+// 同机容器增删网卡时，Chromium 会以 ERR_NETWORK_CHANGED 中断回环请求，页面可能缺少样式表仍继续渲染。
+// 浏览器和被测服务只用回环地址，放进只有 lo 的网络命名空间，不受宿主网卡变化影响。
+export function loopbackOnly(cmd, args, uid = process.getuid?.()) {
+  const user = uid === 0 ? [] : ['--map-root-user']
+  return ['unshare', ['--net', ...user, 'sh', '-c', 'ip link set lo up && exec "$@"', 'sh', cmd, ...args]]
+}
+
 async function run(base, head, mode) {
   const start = Date.now()
   const report = { base, head, mode, passed: false, steps: [], skipped: [] }
@@ -301,7 +308,7 @@ async function run(base, head, mode) {
       symlinkSync(resolve('e2e/node_modules'), join(cwd, 'node_modules'))
       const [p, snapshotPort, pushPort, oidcPort] = await allocatePorts(4, usedPorts)
       const shard = (i + 1) + '/8'
-      await step('浏览器 ' + shard, 'node', ['scripts/run-cucumber.ts', '--', '--shard', shard], cwd, {
+      await step('浏览器 ' + shard, ...loopbackOnly('node', ['scripts/run-cucumber.ts', '--', '--shard', shard]), cwd, {
         E2E_PORT: p, E2E_SNAPSHOT_PORT: snapshotPort, E2E_PUSH_PORT: pushPort, E2E_OIDC_PORT: oidcPort,
         E2E_JAVA_OPTS: '-XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=3',
       })
