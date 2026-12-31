@@ -96,6 +96,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-maven
+        with:
+          scope: ${{ matrix.group }}
       - name: Verify backend modules
         working-directory: backend
         env:
@@ -104,8 +106,8 @@ jobs:
           FORKS: ${{ matrix.forks }}
           MAVEN_OPTS: -XX:TieredStopAtLevel=1
         run: |
-          # 本次源码构建的上游包只写入临时仓库，避免跨提交复用 SNAPSHOT。
-          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          # 上游包装进本地仓库的 installed 目录，不进缓存，避免跨提交复用 SNAPSHOT。
+          mvn_args=(-B -ntp -Pci)
           if [[ -n "$DEPENDENCIES" ]]; then
             ./mvnw "${mvn_args[@]}" -pl "$DEPENDENCIES" install -Dmaven.test.skip=true -Dquality.skip=true
           fi
@@ -140,13 +142,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-maven
+        with:
+          scope: app-tests
       - name: Test application including Docker tests
         working-directory: backend
         env:
           SLICE: ${{ matrix.slice }}
           MAVEN_OPTS: -XX:TieredStopAtLevel=1
         run: |
-          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          mvn_args=(-B -ntp -Pci)
           ./mvnw "${mvn_args[@]}" -pl '!bi-app' install -Dmaven.test.skip=true -Dquality.skip=true
           # Spotless 由 app-static 统一执行，分片仅编译源码与测试。
           ./mvnw "${mvn_args[@]}" -pl bi-app test-compile -Dquality.skip=true
@@ -193,6 +197,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-maven
+        with:
+          scope: app-coverage
       - uses: actions/download-artifact@v4
         with:
           pattern: app-tests-*
@@ -202,7 +208,7 @@ jobs:
         env:
           MAVEN_OPTS: -XX:TieredStopAtLevel=1
         run: |
-          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          mvn_args=(-B -ntp -Pci)
           ./mvnw "${mvn_args[@]}" -pl '!bi-app' install -Dmaven.test.skip=true -Dquality.skip=true
           # 等价于同一模块的多个 JVM 追加 JaCoCo 数据，按合并后的覆盖率执行原有门槛。
           mkdir -p bi-app/target
@@ -267,6 +273,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-maven
+        with:
+          scope: jar
       - working-directory: backend
         env:
           MAVEN_OPTS: -XX:TieredStopAtLevel=1

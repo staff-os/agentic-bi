@@ -3,6 +3,7 @@ package io.staffos.agent;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QueryRequirements;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.SourceSubject;
 import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.agent.nlq.SpokenQuery;
 import io.staffos.agent.nlq.TableIntent;
@@ -854,6 +855,7 @@ public final class DatasetPicker {
                             && free(covered, i, i + n)
                             && word.codePoints().allMatch(Character::isIdeographic)
                             && !GENERIC.matcher(word).replaceAll("").isEmpty()
+                            && !SourceSubject.narrows(datasets, dataset, word)
                             && parts.entrySet().stream()
                                     .noneMatch(e ->
                                             !e.getKey().equals(dataset)

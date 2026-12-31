@@ -538,6 +538,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                         hits,
                         model,
                         conditions.limit() != null || named.streak() != null));
+        dims.removeAll(ObjectNouns.owners(question, hits, asked, model));
         // 「华东和华南对比」要分开看，不能加在一起。
         if (SIDE_BY_SIDE.matcher(rest).find() && TimePhrases.compare(plain, null, day) == null) {
             filters.keySet().stream().filter(d -> filters.get(d).size() > 1).forEach(dims::add);
@@ -734,7 +735,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             List<String> metrics,
             Reading reading,
             SemanticModel model) {
-        String left = RecordWords.neutral(rest, metrics, reading.tables(), model);
+        String left = RecordWords.neutral(question, rest, metrics, reading.tables(), model);
         left = MetricRequirements.connectors(question, left, hits);
         return ObjectNouns.qualified(
                 question, ObjectNouns.repeated(question, left, hits, model), hits, model);

@@ -1,5 +1,9 @@
 name: 准备 Maven
-description: 安装 JDK 并预取当前 Wrapper 指定的 Maven 发行包
+description: 安装 JDK，恢复依赖缓存，预取当前 Wrapper 指定的 Maven 发行包
+inputs:
+  scope:
+    description: 缓存分组。各任务用到的插件不同，共用一份时先结束的任务会存下不完整的内容
+    required: true
 runs:
   using: composite
   steps:
@@ -7,7 +11,23 @@ runs:
       with:
         distribution: temurin
         java-version: '21'
-        cache: maven
+    # 下载的包放 cached，本次构建安装的包放 installed。只缓存前者，避免跨提交复用 SNAPSHOT。
+    # 不能改用 maven.repo.local.head，它会把下载的包也写进临时仓库，缓存就存不到。
+    - shell: bash
+      run: echo 'MAVEN_ARGS=-Daether.enhancedLocalRepository.split=true' >> "$GITHUB_ENV"
+    # 只有主线写缓存，PR 只读取，避免每个 PR 各占一份空间。插件由工作流里的目标决定，所以键包含 ci.yml。
+    - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository/cached
+        key: maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ hashFiles('backend/**/pom.xml', '.github/workflows/ci.yml', '.github/actions/setup-maven/action.yml') }}
+        restore-keys: maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-
+    - if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.m2/repository/cached
+        key: maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ hashFiles('backend/**/pom.xml', '.github/workflows/ci.yml', '.github/actions/setup-maven/action.yml') }}
+        restore-keys: maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-
     - uses: actions/cache@v4
       with:
         path: ~/.m2/wrapper/dists
