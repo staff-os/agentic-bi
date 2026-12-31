@@ -61,7 +61,7 @@
 
 ### 复现
 
-在 backend 下执行以下命令，查看 `bi-app/target/question-eval/learning.md` 的逐题明细和 `learning-base.md`、`learning-v1.md`、`learning-v2.md` 的旧题报告。
+在 backend 下执行以下命令，查看 `bi-app/target/question-eval/learning.md` 的逐题明细和 `learning-base.md`、`learning-v1.md`、`learning-v2.md` 的旧题报告。启用 Docker 的 PostgreSQL 复测另写 `learning-pg.md`，并行运行时不会覆盖 H2 报告。
 
 ```powershell
 .\mvnw.cmd -pl bi-app -am test "-Dtest=LearningApiTest,QuestionEvaluationTest,HintGovernanceApiTest,ApiContractTest" "-Dsurefire.failIfNoSpecifiedTests=false"
