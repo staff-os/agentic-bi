@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, fork, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,6 +84,25 @@ test('预检多进程只允许干净构建与 CI 测试配置同时使用', () =
     assert.equal(result.status, 1)
     assert.match(result.stderr, /需同时指定/)
   }
+})
+
+test('打包回执先于后续失败，阶段计时不能超过进程总耗时', { skip: process.platform === 'win32' }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bi-verify-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const script = join(dir, 'verify.mjs')
+  cpSync(fileURLToPath(new URL('../backend/verify.mjs', import.meta.url)), script)
+  writeFileSync(join(dir, 'pom.xml'), '<module>bi-app</module><module>bi-core</module>')
+  // 只模拟打包成功，之后的测试和静态检查故意失败。
+  writeFileSync(join(dir, 'mvnw'), '#!/bin/sh\ncase "$*" in *install:install*) exit 0;; *) exit 1;; esac\n', { mode: 0o755 })
+  const messages = []
+  const start = performance.now()
+  const child = fork(script, ['--clean', '--ci', '--pre-pr'], { cwd: dir, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  child.on('message', message => messages.push(message))
+  const [code] = await once(child, 'close')
+  assert.equal(code, 1)
+  assert.deepEqual(messages.map(m => m.type), ['phase', 'packaged'])
+  const { startMs, ms } = messages[0]
+  assert.ok(startMs >= 0 && ms >= 0 && startMs + ms <= performance.now() - start)
 })
 
 test('按整条分支的变更选择任务，公共检查配置强制全量', () => {

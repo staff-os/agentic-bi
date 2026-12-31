@@ -42,7 +42,12 @@ async function maven(label, goals) {
       else reject(new Error(`${label} 失败（${signal ?? code}）`));
     });
   });
-  process.send?.({ type: 'phase', label, startMs: start - started, ms: Date.now() - start });
+  process.send?.({
+    type: 'phase',
+    label,
+    startMs: Math.round(start - started),
+    ms: Math.round(performance.now() - start),
+  });
   console.log(`[${label}] 完成，用时 ${elapsed(start)}`);
 }
 
