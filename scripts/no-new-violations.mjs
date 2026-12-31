@@ -20,11 +20,14 @@ const RULES = [
   { id: 'e2e-skip', glob: '*.feature', pattern: '@skip', why: 'no placeholder scenarios' },
 ]
 
-const base = process.argv[2]
-if (!base) {
+const ref = process.argv[2]
+if (!ref) {
   console.error('usage: no-new-violations.mjs <base-ref>')
   process.exit(2)
 }
+const base = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}'], {
+  encoding: 'utf8',
+}).trim()
 
 function count(ref, rule) {
   // Options before the pattern; the base commit or, for HEAD, the working tree with new files.
@@ -37,8 +40,10 @@ function count(ref, rule) {
       .split('\n')
       .filter((l) => l && !l.includes('/node_modules/') && !l.includes('no-new-violations'))
       .reduce((sum, l) => sum + Number(l.slice(l.lastIndexOf(':') + 1)), 0)
-  } catch {
-    return 0 // git grep exits 1 when nothing matches
+  } catch (error) {
+    // 只有无匹配时才记零，基线缺失、权限和读取错误必须中止预检。
+    if (error.status === 1) return 0
+    throw error
   }
 }
 

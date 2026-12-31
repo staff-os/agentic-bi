@@ -29,6 +29,9 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              - 'docs/api/**'
+              - '.github/actions/setup-maven/**'
+              - 'scripts/prepare-maven*.sh'
               - 'config/**'
               - '.github/workflows/ci.yml'
             web:
@@ -46,6 +49,10 @@ jobs:
         run: node scripts/check-text-hygiene.mjs
       - name: 核对审查门禁的版本和来源校验
         run: node --test scripts/codex-review.test.mjs
+      - name: 验证 PR 预检与 Maven 下载失败处理
+        run: |
+          node --test scripts/pre-pr.test.mjs
+          bash scripts/prepare-maven.test.sh
       - name: YAML lint and spelling check
         run: |
           python3 -m venv "$RUNNER_TEMP/lint-venv"
@@ -84,11 +91,7 @@ jobs:
             projects: bi-app
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
+      - uses: ./.github/actions/setup-maven
       - name: Verify backend modules
         working-directory: backend
         env:
@@ -132,11 +135,7 @@ jobs:
         slice: [eval, a-g, h-o, p-z, other]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
+      - uses: ./.github/actions/setup-maven
       - name: Test application including Docker tests
         working-directory: backend
         env:
@@ -189,11 +188,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
+      - uses: ./.github/actions/setup-maven
       - uses: actions/download-artifact@v4
         with:
           pattern: app-tests-*
@@ -267,11 +262,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
+      - uses: ./.github/actions/setup-maven
       - working-directory: backend
         env:
           MAVEN_OPTS: -XX:TieredStopAtLevel=1

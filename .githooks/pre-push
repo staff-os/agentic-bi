@@ -1,0 +1,3 @@
+#!/bin/sh
+# 读取 Git 传入的实际推送目标，失败即停止本次推送。
+exec node scripts/pre-pr.mjs --pre-push "$1"

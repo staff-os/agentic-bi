@@ -26,6 +26,10 @@ JaCoCo 本轮数据覆盖旧的执行文件。测试分组、覆盖率门槛、�
 
 ## GitHub Actions
 
+构建 JAR、验证模块、应用测试与覆盖率汇总共用 [Maven 准备步骤](../../.github/actions/setup-maven/action.yml)。依赖仍由 setup-java 缓存。Wrapper 安装目录另按系统、架构、启动脚本与发行包配置摘要缓存。首次下载时由 Wrapper 核对固定的 SHA-256。缺少 unzip 的精简镜像沿用 tar.gz 下载，使用独立的 distributionTarSha256Sum。升级版本时从 Maven Central 获取 ZIP 与 tar.gz，分别与 Apache 官方发行包的 SHA-512 核对后更新地址和两份摘要。更新 mvnw 时保留 tar.gz 校验逻辑。
+
+[预取脚本](../../scripts/prepare-maven.sh)只运行 `./mvnw --version`。仅当 Wrapper 报下载失败且存在临时网络错误或 HTTP 408、429、500、502、503、504 时，保留每次输出，分别等待 2 秒和 4 秒，最多再试两次。摘要错误、普通 404、依赖解析和测试失败均不重试。根目录运行 `bash scripts/prepare-maven.test.sh` 可离线验证分支和退出码。
+
 修改后端或配置时，按模块组并行验证。修改 CI 工作流本身时同时触发前后端检查。各组都核对 SQL 和 OpenAPI 快照，报告按组保存到 `backend-reports-组名`。
 
 | 组 | 完整验证范围 | 每个模块的 Surefire 进程上限 |

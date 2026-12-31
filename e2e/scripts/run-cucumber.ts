@@ -3,7 +3,8 @@
  * e2e profile, serving the built web app), waits for health, runs Cucumber, enforces that at
  * least one scenario ran, and always stops the server.
  *
- *   node scripts/run-cucumber.ts [--headed] [-- <cucumber args>]
+ *   npm run e2e -- --tags "@dialogue"
+ *   node scripts/run-cucumber.ts [--headed] [--] <Cucumber 参数>
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -12,6 +13,7 @@ import { closeSync, existsSync, openSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cucumberArgs } from '../support/cucumber-args.ts'
 import { assertScenariosStarted } from '../support/cucumber-messages.ts'
 import { availableAddress, healthy, javaExecutable } from '../support/test-server.ts'
 import { baseURL, port, reuseExistingServer } from '../test-env.ts'
@@ -19,10 +21,8 @@ import { baseURL, port, reuseExistingServer } from '../test-env.ts'
 const e2eDir = fileURLToPath(new URL('..', import.meta.url))
 const root = path.resolve(e2eDir, '..')
 const isWindows = process.platform === 'win32'
-const separator = process.argv.indexOf('--')
-const own = separator < 0 ? process.argv.slice(2) : process.argv.slice(2, separator)
-const forward = separator < 0 ? [] : process.argv.slice(separator + 1)
-if (own.includes('--headed')) process.env.E2E_HEADED = '1'
+const { headed, forward } = cucumberArgs(process.argv.slice(2))
+if (headed) process.env.E2E_HEADED = '1'
 
 const run = (cmd: string, args: string[], cwd: string): Promise<void> =>
   new Promise((resolve, reject) => {
