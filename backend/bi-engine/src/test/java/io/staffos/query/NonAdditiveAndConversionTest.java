@@ -277,6 +277,10 @@ class NonAdditiveAndConversionTest {
                 .contains("WITH bi_base AS (")
                 .contains("bi_conv AS (")
                 .contains("COUNT(DISTINCT c.bi_conv_key)");
+        assertThat(compiled.qualityTargets()).hasSize(1);
+        var periods = compiled.qualityTargets().getFirst().periods();
+        assertThat(periods).hasSize(2);
+        assertThat(periods.get(1).end()).isEqualTo(periods.get(0).end().plusDays(7));
     }
 
     @Test

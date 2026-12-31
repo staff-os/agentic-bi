@@ -236,7 +236,7 @@ public final class SemanticCompiler {
                                 datasets.values(),
                                 masks,
                                 baseTables));
-        var applied = QueryBindings.of(datasets, branches, model, time, fingerprint);
+        var applied = QueryBindings.of(datasets, branches, conv, model, time, fingerprint);
         return new CompiledQuery(
                 q,
                 dataSource,
@@ -245,7 +245,7 @@ public final class SemanticCompiler {
                 sql.params(),
                 out,
                 caliberIds,
-                ConversionCompiler.CompiledConversion.datasetsOr(conv, applied.datasets()),
+                applied.datasets(),
                 lineageTime,
                 limit,
                 total,

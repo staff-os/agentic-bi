@@ -32,25 +32,25 @@ import org.jspecify.annotations.Nullable;
 public final class ConversionCompiler {
     private ConversionCompiler() {}
 
+    public record Input(String dataset, String timeField, Period period) {}
+
     public record CompiledConversion(
-            String sql, List<Object> params, String baseDataset, String conversionDataset) {
+            String sql, List<Object> params, Input base, Input conversion) {
         public CompiledConversion {
             params = List.copyOf(params);
         }
 
-        List<String> datasets() {
-            return baseDataset.equals(conversionDataset)
-                    ? List.of(baseDataset)
-                    : List.of(baseDataset, conversionDataset);
+        public String baseDataset() {
+            return base.dataset();
+        }
+
+        public String conversionDataset() {
+            return conversion.dataset();
         }
 
         static Sql sqlOr(
                 @Nullable CompiledConversion conv, java.util.function.Supplier<Sql> fallback) {
             return conv != null ? Sql.of(conv.sql(), conv.params()) : fallback.get();
-        }
-
-        static List<String> datasetsOr(@Nullable CompiledConversion conv, List<String> fallback) {
-            return conv != null ? conv.datasets() : fallback;
         }
     }
 
@@ -214,7 +214,11 @@ public final class ConversionCompiler {
             sql.add("c.bi_conv_ts >= b.bi_conv_ts AND c.bi_conv_ts <= ")
                     .add(dateAdd("b.bi_conv_ts", spec.windowValue(), spec.windowUnit(), dialect));
         }
-        return new CompiledConversion(sql.text(), sql.params(), baseDs.key(), convDs.key());
+        return new CompiledConversion(
+                sql.text(),
+                sql.params(),
+                new Input(baseDs.key(), baseTime.key(), period),
+                new Input(convDs.key(), convTime.key(), convPeriod));
     }
 
     private static Sql cteSql(
