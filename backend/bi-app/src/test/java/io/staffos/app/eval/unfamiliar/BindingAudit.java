@@ -77,7 +77,7 @@ record BindingAudit(String event, String datasets, String calibers, String check
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
     }
 
-    private static @Nullable Object normalize(@Nullable Object v) {
+    static @Nullable Object normalize(@Nullable Object v) {
         if (v instanceof Number n) {
             return new BigDecimal(n.toString()).stripTrailingZeros();
         }

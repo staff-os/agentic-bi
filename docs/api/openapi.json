@@ -10280,6 +10280,58 @@
         },
         "type" : "object"
       },
+      "RelationAudit" : {
+        "properties" : {
+          "afterIdentities" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "afterRows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "alias" : {
+            "type" : "string"
+          },
+          "beforeIdentities" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "beforeRows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "duplicateGroups" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "multipleRows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "nullRows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "totals" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Total"
+            },
+            "type" : "array"
+          },
+          "unmatchedRows" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Release" : {
         "properties" : {
           "author" : {
@@ -12222,6 +12274,20 @@
         },
         "type" : "object"
       },
+      "Total" : {
+        "properties" : {
+          "after" : {
+            "type" : "string"
+          },
+          "before" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Trial" : {
         "properties" : {
           "checks" : {
@@ -12449,6 +12515,12 @@
           "questions" : {
             "items" : {
               "type" : "string"
+            },
+            "type" : "array"
+          },
+          "relationAudits" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RelationAudit"
             },
             "type" : "array"
           }
@@ -14926,6 +14998,14 @@
             "format" : "int64",
             "type" : "integer"
           }
+        }, {
+          "in" : "query",
+          "name" : "full",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -14933,6 +15013,43 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PublishView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/relation-audit" : {
+      "post" : {
+        "operationId" : "auditPublishedRelations",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/RelationAudit"
+                  },
+                  "type" : "array"
                 }
               }
             },
@@ -15081,6 +15198,22 @@
           "required" : true,
           "schema" : {
             "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "full",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
           }
         } ],
         "requestBody" : {

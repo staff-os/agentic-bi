@@ -26,6 +26,8 @@
 
 ## 3. 构建与验证门禁
 
+修改[问数准确性三项核验](docs/design/nlq-accuracy-p0.md)时，联跑 NumberAuditTest、PaymentAuditTest、BindingAuditTest、QuestionEvidenceTest、QuestionCheckTest、BusinessPlanCheckTest、BusinessTurnApiTest、QuestionEvaluationTest、JoinAuditTest、RelationAuditTest、RelationAuditApiTest、AutoModelerTest、ApiContractTest、@relation-audit 与 @business-chat。对照 OFF、SHADOW、ACTIVE 的逐题结果，缺参考、截断或未覆盖不得计为数字正确。对话对象确认区分统计范围和归属时点。普通目录不主动全量扫库，自动关联超出有限核验范围须由管理员显式授权复验，发布时重新检查。
+
 修改[问数请求限流](docs/design/question-limits.md)时，联跑 GovernanceTest、RateLimitInterceptorTest、RequestLimitApiTest、QuestionGateTest、AgentApiTest、SessionStreamTest、api.test.ts、useModelOptions.test.tsx 和 @question-conflict。核对同账号跨会话共享额度、不同租户隔离、读历史与提问互不占用、回执和事件流分别计数。429 后只允许事件流自动重连，不能自动重发写请求。修改文件口径展示时核对 lineage.test.ts、@chat-upload、@field-lineage，确认切回旧回答仍展示该轮的口径。
 
 无人值守工单按 [bi-unattended](.agents/skills/bi-unattended/SKILL.md) 处理。默认一次 drain 后退出，模型只提出本地候选。执行器变更须跑 python -B -m unittest discover -s scripts/bi_worker，真实构建限定在测试环境。

@@ -281,7 +281,9 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 完整文档导航与推荐阅读顺序见 **[设计文档总索引](docs/design/README.md)**。
 
-要了解从接入业务表到返回答案的完整流程，可先读[问数技术设计与演进方案](docs/design/nlq-architecture-and-generalization.md)。文中区分现有实现、工程复测和待验证的自动建模与陌生业务改进方案。
+从业务表到答案的完整流程见[智析 BI 如何把业务问题算对](docs/design/nlq-accuracy.md)。文中用门店实收示例解释自动建模、业务本体、问数校验与评测边界。早期方案和历史复测见[问数技术设计与演进方案](docs/design/nlq-architecture-and-generalization.md)。
+
+[准确性三项核验](docs/design/nlq-accuracy-p0.md)补充独立数字对照、逐项原句核对与自动关联复验。原句检查默认只观察。自动关联无法在有限范围内核实全部主表行时，需要具备完整权限的租户管理员在发布弹窗发起全量核验。数据变化后可在「表关系」复验正式版。
 
 [P0 实施与复验](docs/design/nlq-p0-delivery.md)说明完整身份键如何从建模进入业务对象建议、共享维度如何隔离画像，以及如何观察和启用问数执行前的原句核对。
 

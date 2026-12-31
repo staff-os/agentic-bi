@@ -27,7 +27,6 @@ import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticModelException;
-import io.staffos.semantic.service.SemanticModelValidator;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -62,6 +61,7 @@ public class ModelingService {
     private final PermissionEngine permissions;
     private final Clock clock;
     private final CalcFieldService calcValues;
+    private final PublicationReview publication;
 
     /** A service whose previews apply only the model's global row policies. */
     public ModelingService(
@@ -91,6 +91,8 @@ public class ModelingService {
         this.queries = queries;
         this.permissions = permissions;
         this.clock = clock;
+        this.publication =
+                new PublicationReview(store, dataSources, semantics, queries, permissions, clock);
         this.calcValues = new CalcFieldService(this, dataSources);
     }
 
@@ -425,18 +427,7 @@ public class ModelingService {
     /** 关联检查始终基于当前源数据。 */
     public JoinCheck checkJoin(String tenant, String key, DatasetSpec draft, JoinSpec join) {
         DataSourceRecord source = sourceOf(tenant, key, draft);
-        if (join.keys().isEmpty()) {
-            throw invalid("keys", "请至少设置一对关联键");
-        }
-        if (join.evidence() != null) {
-            if (draft.base().customSql()) {
-                throw invalid("base", "自定义 SQL 不能复用自动关联");
-            }
-            return new AutoModeler(
-                            tenant, draft, dataSources, source, semantics.forTenant(tenant), store)
-                    .verify(join);
-        }
-        return SqlDatasets.checkJoin(dataSources, tenant, source, draft, join);
+        return publication.checkJoin(tenant, draft, source, join);
     }
 
     /**
@@ -595,7 +586,20 @@ public class ModelingService {
             List<Issue> issues,
             Map<String, JoinCheck> joinChecks,
             List<String> changes,
-            List<String> questions) {
+            List<String> questions,
+            List<RelationAudit> relationAudits) {
+        public Validation(
+                List<Issue> issues,
+                Map<String, JoinCheck> joinChecks,
+                List<String> changes,
+                List<String> questions) {
+            this(issues, joinChecks, changes, questions, List.of());
+        }
+
+        public Validation {
+            relationAudits = List.copyOf(relationAudits);
+        }
+
         public boolean publishable() {
             return issues.stream().noneMatch(Issue::blocking);
         }
@@ -603,68 +607,35 @@ public class ModelingService {
 
     /** Validates the stored draft (or a given unsaved one) for publishing. */
     public Validation validate(String tenant, String key, @Nullable DatasetSpec unsaved) {
-        return review(tenant, key, unsaved).validation();
+        return publication.review(editable(tenant, key), tenant, unsaved, null).validation();
     }
 
-    private record Reviewed(DatasetSpec draft, Validation validation) {}
+    /** 授权全量检查只接受已保存的草稿及其版本号。 */
+    public Validation validate(Scope scope, String key, long version, boolean full) {
+        var r = versioned(scope, key, version, full);
+        return publication.review(r, scope.tenant(), null, full ? scope : null).validation();
+    }
 
-    private Reviewed review(String tenant, String key, @Nullable DatasetSpec unsaved) {
-        DatasetRecord r = editable(tenant, key);
-        DatasetSpec original = unsaved == null ? r.draft() : unsaved;
-        DataSourceRecord source = sourceOf(tenant, key, original);
-        DataSourceType type = SqlDatasets.modelable(source);
-        List<TableMeta> tables = dataSources.tables(tenant, source.key());
-        List<Issue> issues = new ArrayList<>();
-        DatasetSpec draft =
-                SharedDimensions.align(
-                        store, r, original, semantics.forTenant(tenant), source, tables, issues);
-        TableMeta sqlBase =
-                SqlDatasets.inspectForValidation(dataSources, tenant, source, draft, issues);
-        issues.addAll(
-                SpecValidator.validate(
-                        draft, r.published(), semantics.forTenant(tenant), type, tables, sqlBase));
-        MeasureChecks.validate(dataSources, source, draft, r.published(), tables, issues);
-        if (store.fromPlan(key)
-                && issues.stream().noneMatch(Issue::blocking)
-                && !PlanRowPolicies.covered(semantics.forTenant(tenant), draft)) {
-            issues.add(Issue.error("dataset", PlanRowPolicies.NOTICE));
+    private DatasetRecord versioned(Scope scope, String key, long version, boolean full) {
+        if (full) {
+            RelationReview.authorize(scope);
         }
-        FileGrain.validate(source, draft, r.published(), issues);
-        Map<String, JoinCheck> checks = new LinkedHashMap<>();
-        boolean structural =
-                issues.stream().anyMatch(i -> i.blocking() && i.target().startsWith("join:"));
-        if (!structural) {
-            for (JoinSpec j : draft.joins()) {
-                JoinCheck c = checkJoin(tenant, key, draft, j);
-                checks.put(j.alias(), c);
-                PublishChecks.joinIssues(j, c, issues);
-                SegmentChecks.joins(dataSources, tenant, source, draft, j, issues);
-            }
+        var r = editable(scope.tenant(), key);
+        if (r.version() != version) {
+            throw conflict(r);
         }
-        if (issues.stream().noneMatch(Issue::blocking)) {
-            try {
-                new SemanticModelValidator()
-                        .validate(
-                                SpecCompiler.candidate(
-                                        semantics.forTenant(tenant),
-                                        draft,
-                                        r.published(),
-                                        type,
-                                        tables,
-                                        r.tenant(),
-                                        "validator",
-                                        clock));
-            } catch (SemanticModelException e) {
-                e.problems().forEach(p -> issues.add(Issue.error("dataset", "语义层校验：" + p)));
-            }
+        return r;
+    }
+
+    /** 批次或结构变化后按需重验。仅读取正式版或当前草稿，不发布，不把旧验证状态当作新证据。 */
+    public List<RelationAudit> recheckRelations(
+            Scope scope, String key, long version, boolean published) {
+        var r = versioned(scope, key, version, true);
+        var draft = published ? r.published() : r.draft();
+        if (draft == null || published && r.status() == DatasetRecord.Status.FAILED) {
+            throw invalid("dataset", "没有可用的已发布版本");
         }
-        return new Reviewed(
-                draft,
-                new Validation(
-                        issues,
-                        checks,
-                        Changes.between(r.published(), draft),
-                        PublishChecks.questions(draft)));
+        return publication.audits(r, draft, scope, published);
     }
 
     /** 发布结果与通过的校验。 */
@@ -673,11 +644,25 @@ public class ModelingService {
     /** Publishes the stored draft if it validates; questions use it immediately. */
     @Transactional
     public Published publish(String tenant, String user, String key, long version) {
+        return publish(tenant, user, key, version, null);
+    }
+
+    /** 发布时重新核对，不能复用客户端提交的验证结果。 */
+    @Transactional
+    public Published publish(Scope scope, String key, long version, boolean full) {
+        if (full) {
+            RelationReview.authorize(scope);
+        }
+        return publish(scope.tenant(), scope.userId(), key, version, full ? scope : null);
+    }
+
+    private Published publish(
+            String tenant, String user, String key, long version, @Nullable Scope full) {
         DatasetRecord r = editable(tenant, key);
         if (r.version() != version) {
             throw conflict(r);
         }
-        var reviewed = review(tenant, key, null);
+        var reviewed = publication.review(r, tenant, null, full);
         Validation v = reviewed.validation();
         if (!v.publishable()) {
             throw issues("还有问题没有解决，不能发布", v.issues().stream().filter(Issue::blocking).toList());
@@ -869,7 +854,7 @@ public class ModelingService {
                 Map.of("currentVersion", current.version()));
     }
 
-    private static BiException invalid(String field, String message) {
+    static BiException invalid(String field, String message) {
         return new BiException(ErrorCode.INVALID_REQUEST, message, Map.of("field", field));
     }
 

@@ -19,6 +19,7 @@ import { FreshnessTab } from './FreshnessTab'
 import { MetricsTab } from './MetricsTab'
 import { ModelTab } from './ModelTab'
 import { PublishDialog } from './PublishDialog'
+import { PublishedAudit } from './RelationAuditPanel'
 
 type Tab = 'model' | 'fields' | 'metrics' | 'freshness' | 'impact' | 'preview' | 'activity'
 
@@ -66,6 +67,21 @@ export function DatasetEditor({
     null,
   )
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [canAudit, setCanAudit] = useState(false)
+  useEffect(() => {
+    let active = true
+    api.me().then(
+      (me) => {
+        if (active) setCanAudit(me.roles.includes('admin') && me.clearance >= 3)
+      },
+      () => {
+        if (active) setCanAudit(false)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [])
 
   const load = useCallback(() => {
     api.datasets.get(datasetKey).then(
@@ -128,8 +144,8 @@ export function DatasetEditor({
     setPublishing({ validation: v, done: false })
   }
 
-  const publish = async () => {
-    const r = await run('publish', () => api.datasets.publish(datasetKey, view.version))
+  const publish = async (full: boolean) => {
+    const r = await run('publish', () => api.datasets.publish(datasetKey, view.version, full))
     if (!r) {
       setPublishing(null)
       return
@@ -265,6 +281,14 @@ export function DatasetEditor({
       </div>
       <section role="tabpanel" id={`dm-panel-${tab}`} aria-labelledby={`dm-tab-${tab}`}>
         {tab === 'model' && <ModelTab ctx={ctx} />}
+        {tab === 'model' && canAudit && !view.readOnly && view.publishedVersion > 0 && (
+          <PublishedAudit
+            key={datasetKey + ':' + view.version}
+            datasetKey={datasetKey}
+            version={view.version}
+            revision={view.publishedVersion}
+          />
+        )}
         {tab === 'fields' && <FieldsTab ctx={ctx} />}
         {tab === 'metrics' && <MetricsTab ctx={ctx} />}
         {tab === 'freshness' && <FreshnessTab ctx={ctx} />}
@@ -274,12 +298,14 @@ export function DatasetEditor({
       </section>
       {publishing && (
         <PublishDialog
+          key={datasetKey + ':' + view.version}
+          canAudit={canAudit && view.draft.joins.some((j) => !!j.evidence)}
           datasetKey={datasetKey}
           version={view.version}
           validation={publishing.validation}
           published={publishing.done}
           busy={busy === 'publish'}
-          onPublish={() => void publish()}
+          onPublish={(full) => void publish(full)}
           onClose={() => setPublishing(null)}
           onGoto={(issue) => {
             setTab(tabOf(issue))
