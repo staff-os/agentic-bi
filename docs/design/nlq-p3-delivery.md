@@ -52,6 +52,8 @@
 
 [LanguageRouting](../../backend/bi-agent/src/main/java/io/staffos/agent/LanguageRouting.java) 将符合条件的新问题交给 [ConditionalQueries](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/ConditionalQueries.java)。原有明确的澄清选择、已验证问题、多轮编辑和非问数意图保留原入口。没有新配置时该分支默认关闭。观察模式不查成员、不执行 SQL、不改变回复。
 
+新解析无法确认、但原有规则能完整读懂时，改走原有路径回答。规则结果中的门槛数量必须与原句的数值比较数量一致，少一个仍保留追问。没有数值门槛的问题不适用。
+
 | 用户要求 | 绑定位置 | 校验 |
 | --- | --- | --- |
 | 单笔数量至少 5 件的记录 | 逐条筛选，先执行 WHERE | 数值列属于目标主表，当前身份可见。必要的换算依据来自已声明的量纲与倍率 |
