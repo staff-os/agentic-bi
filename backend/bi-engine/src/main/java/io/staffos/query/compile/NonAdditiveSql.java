@@ -50,13 +50,9 @@ public final class NonAdditiveSql {
     }
 
     static String groupKey(SemanticCompiler.BoundMetric m, String timeField, boolean last) {
-        return m.dataset().key()
-                + "|"
-                + timeField
-                + "|"
-                + last
-                + "|"
-                + branchKey(m.caliber().nonAdditive());
+        var na = m.caliber().nonAdditive();
+        String base = m.dataset().key() + "|" + timeField + "|" + last + "|" + branchKey(na);
+        return na == null ? base : base + "|" + m.caliber().filters();
     }
 
     record AttachArgs(
@@ -138,6 +134,20 @@ public final class NonAdditiveSql {
             }
         }
 
+        Sql innerWhere = new Sql().add(where);
+        for (var ff : args.br().metrics().getFirst().caliber().filters()) {
+            DatasetField df = ds.field(ff.field()).orElseThrow();
+            innerAliases.addAll(df.uses());
+            innerWhere
+                    .add(" AND ")
+                    .add(
+                            Predicates.predicate(
+                                    df.expr(),
+                                    ff.op(),
+                                    Predicates.typed(ff.values(), df),
+                                    dialect));
+        }
+
         String dir = spec.choice() == WindowChoice.MIN ? "ASC" : "DESC";
         String innerUsed =
                 usedIn
@@ -146,7 +156,7 @@ public final class NonAdditiveSql {
                         + " "
                         + String.join(", ", partitionExprs)
                         + " "
-                        + where.text();
+                        + innerWhere.text();
         Sql innerFrom = BaseTables.from(ds, innerAliases, switched, innerUsed, dialect);
 
         Sql inner =
@@ -164,7 +174,7 @@ public final class NonAdditiveSql {
                         .add(dir)
                         .add(") AS bi_na_rn FROM ")
                         .add(innerFrom)
-                        .add(where)
+                        .add(innerWhere)
                         .add(") bi_na_win WHERE bi_na_win.bi_na_rn = 1");
 
         Sql outerJoins = new Sql().add(" " + ds.baseAlias());

@@ -227,9 +227,7 @@ public final class SemanticDeduplicator {
         return filters.stream()
                 .map(f -> {
                     String op = f.op().toLowerCase(Locale.ROOT);
-                    var stream =
-                            f.values().stream()
-                                    .map(v -> String.valueOf(v).strip().toLowerCase(Locale.ROOT));
+                    var stream = f.values().stream().map(String::valueOf);
                     if ("in".equals(op) || "not_in".equals(op)) {
                         stream = stream.sorted();
                     }
