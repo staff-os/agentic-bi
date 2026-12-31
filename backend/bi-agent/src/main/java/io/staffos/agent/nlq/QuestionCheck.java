@@ -320,7 +320,8 @@ public record QuestionCheck(
     }
 
     private static @Nullable String field(SemanticQuery query) {
-        return query.time() == null ? null : query.time().field();
+        var time = query.time();
+        return time == null ? null : time.field();
     }
 
     /** 周环比改为月环比后，比较列后缀随周期变化。只对合法比较列按语义比对，保留运算符和数值。 */

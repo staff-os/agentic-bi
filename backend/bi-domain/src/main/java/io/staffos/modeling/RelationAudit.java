@@ -40,14 +40,17 @@ public record RelationAudit(
         var sums = new ArrayList<Total>();
         boolean changed = false;
         boolean missing = false;
+        var identities = result.beforeIdentities();
         for (int i = 0; i < metrics.size(); i++) {
             var sum = result.sums().get(i);
-            sums.add(new Total(metrics.get(i), decimal(sum.before()), decimal(sum.after())));
-            if (sum.before() == null || sum.after() == null) {
+            var before = sum.before();
+            var after = sum.after();
+            sums.add(new Total(metrics.get(i), decimal(before), decimal(after)));
+            if (before == null || after == null) {
                 missing = true;
-                changed |= sum.before() != null || sum.after() != null;
+                changed |= before != null || after != null;
             } else {
-                changed |= sum.before().compareTo(sum.after()) != 0;
+                changed |= before.compareTo(after) != 0;
             }
         }
         String status;
@@ -63,9 +66,9 @@ public record RelationAudit(
         } else if (result.nullRows() > 0 || result.unmatchedRows() > 0) {
             status = "FAILED";
             reason = "主表存在空键或未匹配记录";
-        } else if (result.beforeIdentities() != null
-                && (result.beforeRows() != result.beforeIdentities()
-                        || !result.beforeIdentities().equals(result.afterIdentities()))) {
+        } else if (identities != null
+                && (result.beforeRows() != identities
+                        || !identities.equals(result.afterIdentities()))) {
             status = "FAILED";
             reason = "主键身份数量不符";
         } else if (changed) {

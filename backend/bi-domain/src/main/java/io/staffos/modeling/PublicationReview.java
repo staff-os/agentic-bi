@@ -61,10 +61,11 @@ record PublicationReview(
             return List.of();
         }
         var source = dataSources.get(tenant, draft.dataSource());
+        var lastSync = source.lastSync();
         if (draft.base().customSql()
                 || !draft.segments().isEmpty()
-                || source.lastSync() == null
-                || source.lastSync().truncated()) {
+                || lastSync == null
+                || lastSync.truncated()) {
             return joins.stream()
                     .map(j -> RelationAudit.unknown(j.alias(), "需要完整同步、未分段的物理主表"))
                     .toList();
