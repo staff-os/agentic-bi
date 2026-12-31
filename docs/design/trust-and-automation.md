@@ -353,7 +353,7 @@ CREATE TABLE automation_evaluation (...);   -- 验证成绩的汇总数字，主
 - 第 5、6 项：`python -B -m unittest discover -s scripts/p4`、`TabularQuestionTest`、`PinnedDatasetTest`、`QuestionEvaluationTest`、`UnfamiliarBusinessTest`
 - 第 7、8 项：`AutomationApiTest`、`BinomialTest`、`AlertAnalysisTest`、`DatasetChoiceTest`、`DatasetChoiceApiTest`、`TenantIsolationTest`、`MonitorApiTest`、`ApiContractTest`、`datasetChoice.test.ts`、`automation.test.ts`、`@dataset-choice`、`@alert-analysis`
 
-实现时同步更新 `agent-and-review.md`、`business-blind-validation.md`、`subscriptions-alerts.md`、`unfamiliar-business.md`、`application.yml` 的注释、部署环境变量说明、`openapi.json` 和 `AGENTS.md` 的回归清单。
+实现时同步更新 `agent-and-review.md`、`business-blind-validation.md`、`subscriptions-alerts.md`、`unfamiliar-business.md`、`application.yml` 的注释、部署环境变量说明、`openapi.json` 和[分析回归清单](../regression/analysis.md)。
 
 ## 8. 风险
 
