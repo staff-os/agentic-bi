@@ -78,6 +78,15 @@ public final class DatasetChoices {
         this.control = control;
     }
 
+    /** 启用大模型且模型已产出已编译结果或明确业务澄清时，跳过旧规则数据集选择器。 */
+    static boolean settledByModel(boolean usesModel, ParseOutcome outcome) {
+        return usesModel
+                && (outcome instanceof ParseOutcome.Understood u && "model".equals(u.source())
+                        || outcome instanceof ParseOutcome.Clarify c
+                                && "revise".equals(c.kind())
+                                && c.reason() != null);
+    }
+
     /** 原解析需要反问，或者问题写明了数据集名称时才介入，其他情况返回 null。 */
     @Nullable Reply consider(
             String sessionId,

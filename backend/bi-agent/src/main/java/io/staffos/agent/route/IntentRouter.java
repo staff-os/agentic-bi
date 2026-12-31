@@ -48,12 +48,13 @@ public final class IntentRouter {
                     "怎么(?:{{intent.calculation}})|如何(?:{{intent.definition_how}})|计算(?:{{definition.method}})",
                     "单位(?:是什么|呢|是啥)?$|是什么(?:意思)?[呀呢啊]?$|是啥|^什么是",
                     "(?:{{intent.definition_intro}})",
-                    "(?:哪些|什么)(?:可用的?|可以用的?)?(?:{{definition.object}})|{{definition.list}}",
+                    "(?:哪些|什么)(?:可用的?|可以用的?)?(?:{{definition.object}})(?!出)|{{definition.list}}",
                     "支持.{0,6}(?:{{intent.group_noun}})|能(?:否|不能).{0,8}(?:{{intent.group_noun}})",
                     "可以?按.{0,8}(?:{{intent.group_verb}})(?:吗|么)$");
 
-    /** 句尾「是什么」多在问口径，带时间、排名或原因时问的是数。 */
-    private static final Pattern WHAT = Pattern.compile("是(?:什么|啥)[呀呢啊]?$");
+    /** 句尾或列举子句前的「是什么」多在问具体结果，带时间、排名或原因时问的是数。 */
+    private static final Pattern WHAT =
+            Pattern.compile("是(?:什么|啥)[呀呢啊]?(?:$|(?=(?:列出|给出|显示|返回|展示)))");
 
     private static final String NUMBER = "[0-9一二三四五六七八九十]";
     private static final String WINDOW = "上周|本周|这周|上个?月|近" + NUMBER + "+|[0-9]+[年月日周天]";
@@ -155,7 +156,7 @@ public final class IntentRouter {
     }
 
     public static boolean dataCue(String text) {
-        return DATA.matcher(text).find();
+        return DATA.matcher(text).find() || io.staffos.agent.nlq.MultilingualQueries.route(text);
     }
 
     public boolean forbidsQuery(String text) {

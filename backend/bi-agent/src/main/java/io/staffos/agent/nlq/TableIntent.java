@@ -137,7 +137,13 @@ public final class TableIntent {
             }
             var selected = parser.table(message, limited, scope, datasets.getFirst(), modelId);
             if (selected.isPresent()) {
-                return selected.get();
+                ParseOutcome candidate = selected.get();
+                // 启用大模型时，若单表受限选择器因时间/排名/汇总门槛等超出其范围而放弃，交由通用大模型意图解析。
+                if (!(candidate instanceof ParseOutcome.Clarify c
+                        && c.reason() == Unclear.MODEL
+                        && parser.usesModel(scope, modelId))) {
+                    return candidate;
+                }
             }
         }
         return check(

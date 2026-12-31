@@ -20,6 +20,11 @@ public interface QuestionParser {
 
     ParseOutcome parse(String question, SemanticModel model, Scope scope);
 
+    /** Returns whether the active parsing path for this request invokes an LLM model. */
+    default boolean usesModel(Scope scope, String modelId) {
+        return false;
+    }
+
     /** 明确限定单表时可先做有界的列、口径与实体选择，无配置时沿用原路径。 */
     default Optional<ParseOutcome> table(
             String text, SemanticModel model, Scope scope, String dataset, String modelId) {

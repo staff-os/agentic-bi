@@ -56,6 +56,15 @@ record ProjectionTurn(
                             "^(?:改为|改成|换成|那|再)?(?:{{previous.period}}|(?:和|与)?去年同期|{{previous.scope}}).*"));
 
     boolean handle(SessionEvent user, String message, Scope scope, AgentService.Ask how) {
+        return handle(user, message, scope, how, false);
+    }
+
+    boolean handle(
+            SessionEvent user,
+            String message,
+            Scope scope,
+            AgentService.Ask how,
+            boolean allowModelFallback) {
         if (how.fresh() || EditIntent.explanation(message)) {
             return false;
         }
@@ -64,11 +73,7 @@ record ProjectionTurn(
         boolean undo = undo(text);
         var pending = state.pending();
         if (how.choice() != null) {
-            if (pending != null && pending.payload().containsKey("editSource")) {
-                clarify(user, text, state.source());
-                return true;
-            }
-            return false;
+            return handleChoiceTurn(user, text, state, pending);
         }
         if (pending != null && (undo || DISCARD.matcher(text).matches())) {
             discard(user, state, scope, how.datasets());
@@ -91,14 +96,47 @@ record ProjectionTurn(
         }
         var previous = state.previous(restore, undo);
         if (previous == null) {
-            if (history || confirmed) {
-                clarify(user, text, state.source());
-                return true;
-            }
-            return false;
+            return clarifyMissingPrevious(user, text, state, history || confirmed);
         }
-        return apply(user, text, scope, how, previous, state, history, explicit, undo);
+        boolean fallback = canFallbackToModel(allowModelFallback, history, confirmed, pending);
+        return apply(
+                user,
+                text,
+                scope,
+                how,
+                previous,
+                state,
+                new ApplyFlags(history, explicit, undo, fallback));
     }
+
+    private boolean handleChoiceTurn(
+            SessionEvent user, String text, EditHistory state, @Nullable SessionEvent pending) {
+        if (pending != null && pending.payload().containsKey("editSource")) {
+            clarify(user, text, state.source());
+            return true;
+        }
+        return false;
+    }
+
+    private boolean clarifyMissingPrevious(
+            SessionEvent user, String text, EditHistory state, boolean mustClarify) {
+        if (mustClarify) {
+            clarify(user, text, state.source());
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean canFallbackToModel(
+            boolean allowModelFallback,
+            boolean history,
+            boolean confirmed,
+            @Nullable SessionEvent pending) {
+        return allowModelFallback && !history && !confirmed && pending == null;
+    }
+
+    private record ApplyFlags(
+            boolean history, boolean explicit, boolean undo, boolean allowModelFallback) {}
 
     private static boolean undo(String text) {
         return UNDO.matcher(text).matches()
@@ -121,9 +159,7 @@ record ProjectionTurn(
             AgentService.Ask how,
             SessionEvent previous,
             EditHistory state,
-            boolean history,
-            boolean explicit,
-            boolean undo) {
+            ApplyFlags flags) {
         var body = JSON.valueToTree(previous.payload());
         var raw = JSON.valueToTree(EditHistory.effectiveQuery(previous));
         if (!raw.path("metrics").isArray()) {
@@ -135,20 +171,27 @@ record ProjectionTurn(
             clarify(user, text, state.source());
             return true;
         }
-        if (!accepts(text, body, base, history, explicit)) {
+        if (!accepts(text, body, base, flags.history(), flags.explicit())) {
             return false;
         }
         var model = semantics.current(scope);
         var lineage = JSON.treeToValue(body.path("result").path("lineage"), Lineage.class);
-        var next = edited(base, lineage, scope, how.datasets(), model, history, text);
+        var next = edited(base, lineage, scope, how.datasets(), model, flags.history(), text);
+        if (next == null
+                && flags.allowModelFallback()
+                && !base.needsFullCalculation()
+                && base.metrics().stream().noneMatch(m -> m.projection() != null)) {
+            return false;
+        }
         if (next == null
                 || QueryRequirements.problem(text, next, model, queries.today()) != null
                 || !sameDates(base, next, lineage, scope, model)
-                || !history && checks.verify(queries, text, model, scope, base, next) != null) {
+                || !flags.history()
+                        && checks.verify(queries, text, model, scope, base, next) != null) {
             clarify(user, text, previous.seq());
             return true;
         }
-        var parent = undo ? previous.payload().get("editedFrom") : state.source();
+        var parent = flags.undo() ? previous.payload().get("editedFrom") : state.source();
         if (EditHistory.current(events, user)) {
             respond(
                     user,

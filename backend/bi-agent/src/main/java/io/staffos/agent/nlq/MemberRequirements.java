@@ -81,6 +81,9 @@ public final class MemberRequirements {
                 continue;
             }
             int requested = TimePhrases.number(count.group(1));
+            if (!one && requested < 2) {
+                continue;
+            }
             if (one && !query.dimensions().isEmpty()
                     || !matches(query.filters(), model, list, rest, requested, one)) {
                 return true;

@@ -60,6 +60,19 @@ final class RoutedParser implements QuestionParser {
     }
 
     @Override
+    public boolean usesModel(Scope scope, String modelId) {
+        var settings = catalog.read(scope.tenant()).settings();
+        String primary = modelId.isEmpty() ? catalog.options(settings).routing().query() : modelId;
+        if (ModelCatalog.RULES.equals(primary)) {
+            return false;
+        }
+        if (ModelCatalog.ENV.equals(primary)) {
+            return deployment.usesModel(scope, primary);
+        }
+        return true;
+    }
+
+    @Override
     public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
         return parse(q, model, scope, Turn.NEW, "", false);
     }

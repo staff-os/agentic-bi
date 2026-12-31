@@ -1,5 +1,5 @@
 {
-  "request.prefix": ["show", "show me", "give me", "display", "list", "what is", "what was", "what were", "what are", "how much was", "how much were", "how much is", "how much are"],
+  "request.prefix": ["show", "show me", "give me", "display", "list", "what is", "what was", "what were", "what are", "how much was", "how much were", "how much is", "how much are", "how many"],
   "request.polite": ["please"],
   "request.edit": ["what about", "how about", "now", "same"],
   "request.switch": ["change to", "switch to"],

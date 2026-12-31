@@ -313,7 +313,7 @@ record Dialogue(
         }
         if (!preview
                 && new ProjectionTurn(events, queries, semantics, answers, checks)
-                        .handle(user, text, scope, how)) {
+                        .handle(user, text, scope, how, parser.usesModel(scope, how.modelId()))) {
             return null;
         }
         var result = handle(sid, text, scope, how);
@@ -522,6 +522,10 @@ record Dialogue(
                             scope,
                             turn,
                             queries);
+            // 启用大模型时，正则多语言/组合条件解析失败的 Clarify 不得短路模型语义解析。
+            if (reading instanceof ParseOutcome.Clarify && parser.usesModel(scope, how.modelId())) {
+                return null;
+            }
             if (reading != null) {
                 events.routedVersion(model.version());
                 events.append(sid, EventType.INTENT, Map.of("intent", Intent.QUERY.name()));

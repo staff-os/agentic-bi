@@ -11,17 +11,24 @@ import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
 
 /**
- * Model-based parser: the model writes semq/v1 from a catalog of the metrics and dimensions the
- * user can see, never SQL. The output is parsed and compiled before it is accepted; on an error the
- * model gets one repair attempt with the error message. Anything still wrong falls back to the
- * rule-based parser, so the model can only make answers more complete, never unchecked.
+ * 大模型驱动的语义问数解析器：由大模型基于授权目录证据生成结构化语义意图（绝不生成 SQL）， 再由确定性程序 {@link SemanticIntentVerifier}
+ * 和语义编译器逐项核验权限、字段、实体值、单位、时间语义与跨事实安全边界。
+ *
+ * <p>同时向后兼容直接返回 {@code semq/v1} JSON 或追问 {@code {"change":"..."}} 的测试替身与旧协议输出。
  */
 public final class LlmQuestionParser implements QuestionParser {
     private static final Vocabulary LEXICON = Vocabulary.of("request");
+    private static final tools.jackson.databind.json.JsonMapper JSON =
+            tools.jackson.databind.json.JsonMapper.builder().build();
+    private static final Pattern PRONOUN_REF = Pattern.compile(".*(前者|后者|第.+个|前一个|后一个|最后|首个).*");
+    private static final Pattern RANK_HINT =
+            Pattern.compile(LEXICON.expand(".*({{conversation.ranking}}).*"));
 
     private final LlmClient llm;
     private final QueryService queries;
@@ -39,7 +46,7 @@ public final class LlmQuestionParser implements QuestionParser {
             RuleBasedQuestionParser rules,
             SemanticQueryContextPacker contextPacker,
             @Nullable ContextRecallBridge recallBridge) {
-        // 分类、表格推理、追问修订和重试均经过此处，包含部署模型与租户模型。
+        // 分类、表格推理、结构化语义解析、追问修订和重试均经过此处，包含部署模型与租户模型。
         this.llm =
                 (system, user) ->
                         OperationContext.measure(
@@ -49,6 +56,11 @@ public final class LlmQuestionParser implements QuestionParser {
         this.rules = rules;
         this.contextPacker = contextPacker;
         this.recallBridge = recallBridge == null ? ContextRecallBridge.empty() : recallBridge;
+    }
+
+    @Override
+    public boolean usesModel(Scope scope, String modelId) {
+        return true;
     }
 
     @Override
@@ -144,22 +156,26 @@ public final class LlmQuestionParser implements QuestionParser {
                         LEXICON.expand("(?s).*({{conversation.evaluation}})[呢呀啊吗？?。！!\\s]*"));
     }
 
+    /** 明确提到环比/同比缺失的变化阈值或波动问题（未指定对比周期）必须先澄清。 */
+    private static boolean needsComparisonPeriod(ParseOutcome ruled) {
+        return ruled instanceof ParseOutcome.Clarify c
+                && !c.modelMayAnswer()
+                && "replace".equals(c.kind())
+                && c.question().contains("环比")
+                && c.question().contains("同比");
+    }
+
     @Override
     public ParseOutcome parse(String question, SemanticModel model, Scope scope) {
         ParseOutcome ruled = rules.parse(question, model, scope);
-        if (needsMeasure(question, ruled)) {
+        if (needsMeasure(question, ruled) || needsComparisonPeriod(ruled)) {
             return ruled;
         }
         if (ruled instanceof ParseOutcome.Understood u && u.source().startsWith("verified:")) {
             return ruled;
         }
-        if (ruled instanceof ParseOutcome.Clarify c
-                && !"append".equals(c.kind())
-                && !c.modelMayAnswer()) {
-            return c;
-        }
         try {
-            return translate(question, model, scope, ruled);
+            return translate(question, model, scope, ruled, Turn.NEW);
         } catch (RuntimeException ex) {
             ModelCallTrace.note(Result.INVALID);
             return ruled;
@@ -167,46 +183,120 @@ public final class LlmQuestionParser implements QuestionParser {
     }
 
     private ParseOutcome translate(
-            String question, SemanticModel model, Scope scope, ParseOutcome ruled) {
-        String system = system(question, model, scope);
-        String answer = llm.complete(system, question);
+            String question, SemanticModel model, Scope scope, ParseOutcome ruled, Turn turn) {
+        QuestionFrame prev = turn.previous();
+        String system = intentSystemPrompt(question, model, scope, prev);
+        String userPayload =
+                prev == null
+                        ? question
+                        : JSON.writeValueAsString(
+                                Map.of("previous", prev.toMap(), "question", question));
+        String answer = llm.complete(system, userPayload);
         for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                SemanticQuery q = queries.parser().parse(extractJson(answer));
-                queries.compile(q, model, scope);
-                QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
-                // 不接纳追问帧无法还原的条件，包括第二个对比期、日期字段、时区或财年设置。
-                if (!java.util.Objects.equals(frame.toQuery().filters(), q.filters())
-                        || !java.util.Objects.equals(frame.toQuery().time(), q.time())
-                        || !frame.limits(q)) {
-                    ModelCallTrace.note(Result.REJECTED);
+            String rawJson = extractJson(answer);
+            JsonNode root = parseJsonOrNull(rawJson);
+            var structured =
+                    root == null ? java.util.Optional.<SemanticIntent>empty() : parseIntent(root);
+            if (structured.isPresent()) {
+                try {
+                    return SemanticIntentVerifier.verify(
+                            question, structured.get(), model, scope, turn, queries);
+                } catch (SemanticIntentVerifier.VerificationException ex) {
+                    ModelCallTrace.note(Result.INVALID);
+                    if (attempt == 0) {
+                        answer =
+                                llm.complete(
+                                        system,
+                                        userPayload
+                                                + "\n\n上一次结构化意图未通过程序核验："
+                                                + ex.getMessage()
+                                                + "\n"
+                                                + "请严格依据授权目录修正，只输出合法的结构化意图"
+                                                + " JSON；若目录确实缺少所需字段或存在歧义，请输出 status=CLARIFY 或"
+                                                + " UNSUPPORTED。");
+                        continue;
+                    }
                     return ruled;
                 }
-                // 模型只提供查询条件。相同的起止日期可能是自然月累计，也可能是任意区间，只能从原问继承。
-                frame = checkedFrame(question, model, scope, ruled, q, frame);
-                if (frame == null) {
-                    ModelCallTrace.note(Result.REJECTED);
+            }
+            // 兼容旧版直接输出 semq/v1 JSON 的调用或测试替身
+            if (turn.previous() == null) {
+                try {
+                    SemanticQuery q = queries.parser().parse(rawJson);
+                    return verifyLegacySemq(question, model, scope, ruled, q);
+                } catch (BiException e) {
+                    ModelCallTrace.note(Result.INVALID);
+                    if (attempt == 0) {
+                        answer =
+                                llm.complete(
+                                        system,
+                                        question
+                                                + "\n\n上一次输出有误："
+                                                + e.getMessage()
+                                                + "\n只输出修正后的 JSON。");
+                        continue;
+                    }
                     return ruled;
                 }
-                List<String> understood =
-                        new java.util.ArrayList<>(FrameText.understood(frame, model));
-                understood.add(0, "由模型解析为语义查询");
-                frame = frame.withUnderstood(understood);
-                return new ParseOutcome.Understood(q, frame, "model");
-            } catch (BiException e) {
-                ModelCallTrace.note(Result.INVALID);
-                if (attempt == 0) {
-                    answer =
-                            llm.complete(
-                                    system,
-                                    question
-                                            + "\n\n上一次输出有误："
-                                            + e.getMessage()
-                                            + "\n只输出修正后的 semq/v1 JSON。");
-                }
+            }
+            // 兼容旧版追问 {"change":"..."} 输出
+            if (root != null && root.has("change")) {
+                return applyLegacyFollowUp(question, root, model, scope, turn.previous(), ruled);
+            }
+            ModelCallTrace.note(Result.INVALID);
+            if (attempt == 0) {
+                answer =
+                        llm.complete(
+                                system,
+                                userPayload
+                                        + "\n\n上一次输出不是合法的结构化意图 JSON。只输出一个 JSON 对象，必须包含 status 字段。");
             }
         }
         return ruled;
+    }
+
+    private java.util.Optional<SemanticIntent> parseIntent(JsonNode root) {
+        try {
+            return SemanticIntent.parse(root);
+        } catch (IllegalArgumentException ex) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    private static @Nullable JsonNode parseJsonOrNull(String rawJson) {
+        try {
+            JsonNode node = JSON.readTree(rawJson);
+            return node != null && node.isObject() ? node : null;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private ParseOutcome verifyLegacySemq(
+            String question,
+            SemanticModel model,
+            Scope scope,
+            ParseOutcome ruled,
+            SemanticQuery q) {
+        queries.compile(q, model, scope);
+        QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
+        // 不接纳追问帧无法还原的条件，包括第二个对比期、日期字段、时区或财年设置。
+        if (!java.util.Objects.equals(frame.toQuery().filters(), q.filters())
+                || !java.util.Objects.equals(frame.toQuery().time(), q.time())
+                || !frame.limits(q)) {
+            ModelCallTrace.note(Result.REJECTED);
+            return ruled;
+        }
+        // 模型只提供查询条件。相同的起止日期可能是自然月累计，也可能是任意区间，只能从原问继承。
+        frame = checkedFrame(question, model, scope, ruled, q, frame);
+        if (frame == null) {
+            ModelCallTrace.note(Result.REJECTED);
+            return ruled;
+        }
+        List<String> understood = new java.util.ArrayList<>(FrameText.understood(frame, model));
+        understood.add(0, "由模型解析为语义查询");
+        frame = frame.withUnderstood(understood);
+        return new ParseOutcome.Understood(q, frame, "model");
     }
 
     private @Nullable QuestionFrame checkedFrame(
@@ -255,16 +345,13 @@ public final class LlmQuestionParser implements QuestionParser {
             return parse(question, model, scope);
         }
         ParseOutcome ruled = rules.parse(question, model, scope, turn);
-        if (ruled instanceof ParseOutcome.Clarify c && !"append".equals(c.kind())) {
-            return ruled;
-        }
         if (ruled instanceof ParseOutcome.Understood u && u.followUp() == null) {
             return parse(question, model, scope);
         }
         if (needsMeasure(question, ruled) || explicitRemoval(ruled, prev)) {
             return ruled;
         }
-        // 规则已完整解析出追问变更，且 safeChange 不允许模型再修改指标、维度或排名时直接返回，省去无效的模型往返。
+        // 规则已完整解析出追问变更，且无需模型进一步消解指代/维度/排名时直接返回，省去无效往返。
         if (ruled instanceof ParseOutcome.Understood known
                 && !canSafelyRefine(question, prev, known.frame())) {
             return ruled;
@@ -272,55 +359,45 @@ public final class LlmQuestionParser implements QuestionParser {
         // 先按最新权限和本轮限定校验上轮条件，不发送历史结果、原文或 SQL。
         try {
             queries.compile(prev.toQuery(), model, scope);
-            String prompt = system(question, model, scope);
-            String change =
-                    llm.complete(
-                            """
-                            你只负责解析追问。只返回 {"change":"本轮新增或修改的条件"}，不要复述未修改的条件。
-                            将指代消解成具体指标名，例如“后一个”对应上一轮最后一个指标，写成“换成订单数”。
-                            可用“按渠道拆开”“换成上月”“前五名”“同比”等。无关问题或不确定返回 {}。
-                            """
-                                    + prompt.substring(prompt.indexOf("指标：")),
-                            JSON.writeValueAsString(
-                                    java.util.Map.of(
-                                            "previous", prev.toMap(), "question", question)));
-            String delta = JSON.readTree(extractJson(change)).path("change").asString("").strip();
-            if (delta.isEmpty() || delta.length() > 300) {
-                ModelCallTrace.note(Result.INVALID);
-                return ruled;
-            }
-            // 只让模型补充结构化条件。继承、删除、消歧和最终编译由本地引擎负责。
-            QuestionFrame base =
-                    ruled instanceof ParseOutcome.Understood known ? known.frame() : prev;
-            ParseOutcome parsed = rules.parse("那" + delta, model, scope, new Turn(base, null));
-            if (!(parsed instanceof ParseOutcome.Understood merged)) {
-                ModelCallTrace.note(Result.REJECTED);
-                return ruled;
-            }
-            QuestionFrame next = merged.frame();
-            if (next.toMap().equals(base.toMap()) || !safeChange(question, prev, base, next)) {
-                ModelCallTrace.note(Result.REJECTED);
-                return ruled;
-            }
-            queries.compile(next.toQuery(), model, scope);
-            var labels = new java.util.ArrayList<>(next.understood());
-            labels.add(0, "由模型解析追问");
-            return new ParseOutcome.Understood(
-                    next.toQuery(),
-                    next.withUnderstood(labels),
-                    "model",
-                    FollowUps.difference(prev, next, model));
+            return translate(question, model, scope, ruled, turn);
         } catch (RuntimeException ex) {
             ModelCallTrace.note(Result.INVALID);
             return ruled;
         }
     }
 
-    private static final tools.jackson.databind.json.JsonMapper JSON =
-            tools.jackson.databind.json.JsonMapper.builder().build();
-    private static final Pattern PRONOUN_REF = Pattern.compile(".*(前者|后者|第.+个|前一个|后一个|最后|首个).*");
-    private static final Pattern RANK_HINT =
-            Pattern.compile(LEXICON.expand(".*({{conversation.ranking}}).*"));
+    private ParseOutcome applyLegacyFollowUp(
+            String question,
+            JsonNode root,
+            SemanticModel model,
+            Scope scope,
+            QuestionFrame prev,
+            ParseOutcome ruled) {
+        String delta = root.path("change").asString("").strip();
+        if (delta.isEmpty() || delta.length() > 300) {
+            ModelCallTrace.note(Result.INVALID);
+            return ruled;
+        }
+        QuestionFrame base = ruled instanceof ParseOutcome.Understood known ? known.frame() : prev;
+        ParseOutcome parsed = rules.parse("那" + delta, model, scope, new Turn(base, null));
+        if (!(parsed instanceof ParseOutcome.Understood merged)) {
+            ModelCallTrace.note(Result.REJECTED);
+            return ruled;
+        }
+        QuestionFrame next = merged.frame();
+        if (next.toMap().equals(base.toMap()) || !safeChange(question, prev, base, next)) {
+            ModelCallTrace.note(Result.REJECTED);
+            return ruled;
+        }
+        queries.compile(next.toQuery(), model, scope);
+        var labels = new java.util.ArrayList<>(next.understood());
+        labels.add(0, "由模型解析追问");
+        return new ParseOutcome.Understood(
+                next.toQuery(),
+                next.withUnderstood(labels),
+                "model",
+                FollowUps.difference(prev, next, model));
+    }
 
     private static boolean canSafelyRefine(
             String question, QuestionFrame prev, QuestionFrame base) {
@@ -385,32 +462,54 @@ public final class LlmQuestionParser implements QuestionParser {
         return start >= 0 && end > start ? text.substring(start, end + 1) : text;
     }
 
-    private String system(String question, SemanticModel model, Scope scope) {
-        SemanticQueryContextPacker.ContextPackage packed =
-                contextPacker.pack(question, model, scope, recallBridge);
-        String catalog = contextPacker.render(packed);
-        return """
-        你只负责把业务问题翻译成 semq/v1 语义查询。只输出一个最小 JSON 对象，不输出分析、SQL 或 Markdown。
-        必填 version 固定为 "semq/v1"，metrics 是指标 key 字符串数组。仅使用下列目录中的 key 和取值。
-        下列目录与参考示例仅为当前权限范围内的候选证据，仍须严格按问题要求填写，不要盲从示例。
-        只填问题要求的字段，不要用 null、空对象或空字符串占位。未明确时间范围时省略 time.range，不得借用示例或自行补日期、日历、粒度和对比。
-        - 指定某个值只用 filters，例如 {"field":"维度key","op":"eq","value":"取值"}。等于用 eq，禁止使用 = 或 ==。多值用 in 和数组。多个条件用 {"and":[条件1,条件2]}。
-        - 仅要求分组或拆解时才添加 dimensions 字符串数组。询问总额、原因、上涨或下降时只提取基础查询。
-        - 时间范围写成 time.range，使用字符串 last_week、this_week、last_month、this_month、yesterday、today 等。只有最近 N 天/周/月才使用 {"relative":"last_n_days","n":7} 等对象。具体日期写成 {"start":"2026-01-01","end":"2026-01-31"}，今天是 {{today}}。
-        - 排除某个值用 "op":"ne"，多值用 "not_in" 和数组。按指标大小筛选分组才用 having，例如 {"field":"指标key","op":"gt","value":1000000}，op 只能是 gt、gte、lt、lte，百分比写成小数。
-        - 占比、日均用 derived，例如 {"name":"指标key_share","expr":"share(指标key)"}，日均为 _daily 和 daily()。占比只能带一个维度，日均不能带 time.grain 和 compare。
-        - 两个指标相除（A占B的比例、A除以B）：metrics 依次写分子和分母，derived 为 {"name":"metric_ratio","expr":"ratio(分子key, 分母key)"}，排名和 having 的 field 用 metric_ratio。加、减、乘不能表达。
-        - 高于或低于平均值：derived 用 _vs_average 和 vs_average()，having 对该列与 0 比较。前10%：derived 用 _rank_top 和 rank_top()，having 为该列 lt 0.1，后10% 用 _rank_bottom 和 rank_bottom()。
-        - 按变化排名（环比下降最多的5个）：having 用“指标key_对比方式”小于 0（增长则大于 0），order_by 用同一列，下降时 "desc":false，加 limit。明说按变化量时，derived 为 {"name":"指标key_delta","expr":"delta(指标key)"}，order_by 用该列。
-        - 环比、同比的变化幅度在 having 里用“指标key_对比方式”作 field，例如下降超过 10% 是 {"field":"指标key_wow","op":"lt","value":-0.1}。比率指标用“指标key_对比方式_diff”，1 个百分点是 0.01。
-        - 占比或两个指标相除的环比、同比：照常写 derived 和 time.compare，结果会自动带上变化。按占比的变化筛选或排名用“指标key_share_对比方式_diff”；按比例的变化，两个指标单位相同用“metric_ratio_对比方式_diff”（百分点），单位不同用“metric_ratio_对比方式”（变化率）。
-        - 问题里有目录无法表达的限定或计算时，输出 {}，不要忽略它。
-        - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。最近 N 天/周/月（N 大于 1）的环比为 "pop"，即紧邻的上一个等长周期，除非问题明说日、周或月环比。只有排名才输出 order_by 和 limit。
-        结构示例（用实际目录替换 key）：{"version":"semq/v1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}
+    private String intentSystemPrompt(
+            String question, SemanticModel model, Scope scope, @Nullable QuestionFrame previous) {
+        String catalog =
+                IntentCatalogContext.render(
+                        question, model, scope, queries, contextPacker, recallBridge, previous);
+        String followUpGuide =
+                previous == null
+                        ? ""
+                        : """
 
+                        【追问模式】用户输入包含上一轮查询 previous 和本轮追问 question：
+                        - 如果是承接上一轮的追问，请设 "follow_up":true，保留 previous 中未修改的指标、分组、筛选、时间、排序与门槛，仅应用本轮新增、替换或移除的条件。
+                        - 如果本轮是一个完整的新问题，请设 "follow_up":false 并独立解析。
+                        """;
+        return """
+        你是智析 BI 的语义查询意图解析器。你的任务是将用户的中文或英文自然语言问题解析为严格的【结构化查询意图 JSON】，绝不生成 SQL、分析结论或 Markdown 代码块。
+        下列目录与参考示例仅为当前权限范围内的候选证据，所有 key 和取值必须严格来自下方授权语义目录，严禁臆造不存在的字段、指标或取值。今天是 {{today}}。
+
+        输出 JSON 格式（仅输出一个最小 JSON 对象）：
+        1. 可明确执行时：
+        {"status":"EXECUTABLE","follow_up":false,"intent":{"dataset":"单表数据集key(跨事实查询省略)","metrics":["指标key"],"dimensions":["分组维度key"],"row_filters":[{"field":"维度key或单行数值字段key","op":"eq|ne|in|not_in|gt|gte|lt|lte|is_null","value":"值或数组或数字","unit":"可选单位"}],"filter_logic":"AND","having":[{"field":"指标key","op":"gt|gte|lt|lte","value":1000,"unit":"可选单位"}],"time":{"explicit":true,"range":"this_month|last_month|last_week|this_week|yesterday|today|last_n_days|last_n_weeks|last_n_months","n":7,"start":"YYYY-MM-DD","end":"YYYY-MM-DD","grain":"day|week|month|quarter","compare":"wow|mom|yoy|dod|pop","days":"workday|weekend|holiday"},"derived":[{"name":"...","expr":"..."}],"order_by":[{"field":"指标key","desc":true}],"limit":2,"cross_fact":false}}
+        2. 当问题缺少对应字段/指标、无法跨表关联、或存在真实业务歧义（如一个泛词对应多个指标）时，严禁猜测或强行执行，必须输出：
+        {"status":"CLARIFY","reason":"MISSING_FIELD|AMBIGUOUS_METRIC|AMBIGUOUS_DIMENSION|AMBIGUOUS_VALUE|UNSUPPORTED_JOIN|UNSUPPORTED_CALC|MISSING_TIME|AMBIGUOUS_PERIOD","clarification":"用与问题相同的语言简明说明缺失了什么字段或哪几个指标存在歧义","candidates":["相关授权指标key或名称"]}
+        （若明确超出当前数据模型能力，如查询表中不存在的列、不支持的实体级跨表追踪，请用 status="UNSUPPORTED" 并说明原因。）
+
+        严格语义规则：
+        - 业务背景前缀（如数据集名称中的领域修饰词）及日常口语动词、边界补充说明（如“含首尾”“一共”“总共”）用于帮助你定位正确的数据集、指标和时间范围，不是额外筛选条件；除非对应目录中的真实维度值，否则不要放进 row_filters。
+        - 区分【单条记录筛选 row_filters】与【分组汇总后门槛 having】：
+          · 针对单条/每条/单笔记录的数值过滤（如“每条记录的某指标 > X”）写入 row_filters，field 使用该数据集“可按单条记录数值筛选的字段”中的 key，op 用 gt/gte/lt/lte。
+          · 针对按维度分组汇总后的总量过滤（如“按某维度统计合计，只保留总额 > X 的分组”）写入 having，field 使用 metrics 中的指标 key，且必须提供 dimensions。
+        - 【跨事实并排查询 cross_fact=true】：当问题需要按同一个共享维度并排列出两份数据集的指标（含保留仅在一侧有记录的项、另一侧留空）时，若下方“跨事实共享维度”已列出该共享维度连接这两份数据集，设 cross_fact=true、省略 dataset、metrics 依次列出两个指标 key、dimensions 填该共享维度 key（底层编译器会自动保留缺侧空值）；若两份数据集缺少问题所要求粒度的共享实体标识，必须返回 status="UNSUPPORTED"、reason="UNSUPPORTED_JOIN"。
+        - 【字段缺失与真实歧义】：
+          · 当问题要求按模型中不存在的字段/角色分组，或询问模型中不存在的指标、物理量或计量单位时，必须返回 status="UNSUPPORTED"、reason="MISSING_FIELD"，简明指出缺失的概念，严禁猜测近似指标代替。
+          · 当问题使用泛称且同一业务域存在两个以上不同含义的可选指标时，必须返回 status="CLARIFY"、reason="AMBIGUOUS_METRIC"，在 candidates 中列出相关授权指标，严禁擅自替用户选定其中一个。
+        - 【时间规则】：
+          · 原问题未提及任何时间时，严禁补充 time.range（省略 time 字段）。
+          · 仅当问题明确要求按天/周/月/季度拆分趋势或逐期展示时才填 time.grain；仅指定单一时间范围求合计或按业务维度分组时务必省略 grain。
+          · 明确起止日期（如自然月或起止日区间，支持中英文月份与日期写法）直接换算为闭合区间 start/end（YYYY-MM-DD）；“本月/这个月”用 this_month，“上月”用 last_month，“上周”用 last_week，“昨天”用 yesterday。
+          · “截至昨天/截至今天”等截断日期请换算为精确的 start/end（今天是 {{today}}）。
+          · 若问题提到变化幅度或波动门槛但未指明对比周期（周环比/月环比/同比），必须返回 status="CLARIFY"、reason="AMBIGUOUS_PERIOD"。
+        - 【排序与条数】：仅要求升序/降序排列而未限制返回条数时，填 order_by 且省略 limit；明确要求前 N 名或最高/最低的 N 个时，同时填 order_by 与 limit。
+        - 【自由文本备注列】：标注为自由文本备注的列，除非用户明确询问备注内容，否则不要用于筛选。
+        - 只填写需要的字段，省略空数组、null 或空字符串。
+        {{followUpGuide}}
         {{catalog}}\
         """
                 .replace("{{today}}", queries.today().toString())
+                .replace("{{followUpGuide}}", followUpGuide)
                 .replace("{{catalog}}", catalog);
     }
 }

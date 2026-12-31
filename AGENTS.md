@@ -42,6 +42,8 @@
 
 修改[整库模型推断与实体对齐](docs/design/semantic-inference.md)时，回归 SemanticInferenceTest、SemanticModelingApiTest、EntityEvidenceTest、ColumnEvidenceTest、SharedDimensionsTest、ModelingPlanApiTest、ModelUsageFailureTest、BusinessMeasuresTest、QuestionEvaluationTest、@modeling-plans、@auto-model、@query-pilots、@models 和 @operation-desk。模型回归用回环替身，独立验收的合成材料和结果放仓库外。核对公开字段范围、关闭零调用、观察不写入、反查失败、原名冲突、复合键配对、角色歧义、发布前凭证失效。确认与恢复不得再次请求生成别名。
 
+修改[大模型结构化语义意图解析](docs/design/semantic-intent-parsing.md)（`SemanticIntent`、`IntentCatalogContext`、`SemanticIntentVerifier`、`IntentFilterBinder`、`LlmQuestionParser`）时，回归 SemanticIntentParsingTest、QuestionParserTest、FollowUpTest、DialogueTest、SemanticQueryContextPackerTest、LanguagePackTest、ModelApiTest、TabularQuestionTest 及 `node backend/verify.mjs`。核对租户与列密级隔离、自由文本备注不盲采、行级筛选与汇总门槛分离、跨事实共享维度安全检查、时间防幻觉与授权实体核验；不得把业务专名或盲测题写入提示词。
+
 修改[问数 P0](docs/design/nlq-p0-delivery.md)时按范围追加 BindingAuditTest、EvaluationDiagnosisTest、ProfileBindingTest、OntologyEnrichmentApiTest、AutoModelApiTest、QuestionCheckTest、CatalogRequestTest 与 PlanVerifierTest。对照 OFF、SHADOW、ACTIVE 和 `-Dbi.eval.nlu=true` 的结果。核查示例与画像的来源、字段绑定和权限。未覆盖或缺参考轮次不得标为正确，独立盲测材料和逐题成绩放在仓库外。
 
 修改[对话中的对象问数](docs/design/unified-business-questions.md)时，联跑 BusinessRoutingTest、BusinessTurnApiTest、QuestionGateTest、AgentApiTest、SessionStreamTest、QuestionPilotTest、OntologyApiTest、HistoricalPostgresTest、ApiContractTest、QuestionEvaluationTest、BusinessChoiceCard.test.tsx、workspace.test.ts、@business-chat、@query-pilots 和 @question-conflict。验证三种模式、旧客户端、范围切换、补充条件、重复确认和撤票。确认前不得执行结果查询，统计时间与观察时点分开核对。

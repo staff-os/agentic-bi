@@ -1,0 +1,375 @@
+package io.staffos.agent;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.staffos.agent.nlq.LlmQuestionParser;
+import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionFrame;
+import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.Turn;
+import io.staffos.agent.route.Intent;
+import io.staffos.agent.route.IntentRouter;
+import io.staffos.common.Scope;
+import io.staffos.query.demo.DemoModel;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.DimensionType;
+import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.SemanticModel;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
+/** 覆盖大模型结构化语义意图生成与确定性证据/安全核验全链路。 */
+class SemanticIntentParsingTest {
+    private static final AgentFixture F = new AgentFixture();
+    private final RuleBasedQuestionParser rules =
+            new RuleBasedQuestionParser(() -> AgentFixture.ANCHOR);
+    private final Scope alice = DemoModel.steward("alice");
+
+    @Test
+    void structuredIntentAnswersUnfamiliarPrefixesAndEnglishQueriesWithoutRegexRejection() {
+        var llm =
+                new LlmQuestionParser(
+                        (system, user) -> {
+                            assertThat(system)
+                                    .contains("授权语义目录")
+                                    .contains("ds_trade")
+                                    .contains("gmv：GMV");
+                            return """
+                            {
+                              "status": "EXECUTABLE",
+                              "follow_up": false,
+                              "intent": {
+                                "dataset": "ds_trade",
+                                "metrics": ["gmv"],
+                                "dimensions": ["channel"],
+                                "time": {"explicit": true, "start": "2026-11-01", "end": "2026-11-30"},
+                                "order_by": [{"field": "gmv", "desc": true}]
+                              }
+                            }
+                            """;
+                        },
+                        F.queries,
+                        rules);
+
+        var en =
+                llm.parse(
+                        "What was the total GMV by channel in November 2026?",
+                        F.semantics.current(),
+                        alice);
+        assertThat(en).isInstanceOf(ParseOutcome.Understood.class);
+        var u = (ParseOutcome.Understood) en;
+        assertThat(u.source()).isEqualTo("model");
+        assertThat(u.query().metrics().getFirst().metric()).isEqualTo("gmv");
+        assertThat(u.query().dimensions().getFirst().dimension()).isEqualTo("channel");
+        assertThat(u.query().time().range().start()).hasToString("2026-11-01");
+        assertThat(u.query().time().range().end()).hasToString("2026-11-30");
+        assertThat(u.query().orderBy()).hasSize(1);
+        assertThat(u.query().limit()).isNull();
+        // 追问帧可无损持久化与恢复
+        assertThat(QuestionFrame.fromMap(u.frame().toMap()).toQuery()).isEqualTo(u.query());
+    }
+
+    @Test
+    void distinguishesRowLevelNumericFilterAndGroupHavingThreshold() {
+        var rowLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "dimensions": ["channel"],
+                                    "row_filters": [{"field": "gmv", "op": "gt", "value": 500}],
+                                    "time": {"explicit": true, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var rowOutcome =
+                (ParseOutcome.Understood)
+                        rowLlm.parse("本月只看单笔支付金额大于500的记录，按渠道汇总GMV", F.semantics.current(), alice);
+        assertThat(rowOutcome.source()).isEqualTo("model");
+        assertThat(rowOutcome.query().filters()).isNotNull();
+        assertThat(rowOutcome.query().having()).isNull();
+        assertThat(rowOutcome.frame().extra().rows()).hasSize(1);
+        assertThat(QuestionFrame.fromMap(rowOutcome.frame().toMap()).toQuery())
+                .isEqualTo(rowOutcome.query());
+
+        var havingLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "dimensions": ["channel"],
+                                    "having": [{"field": "gmv", "op": "gt", "value": 10000}],
+                                    "time": {"explicit": true, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var havingOutcome =
+                (ParseOutcome.Understood)
+                        havingLlm.parse(
+                                "本月按渠道统计GMV合计，只保留总额大于10000的渠道", F.semantics.current(), alice);
+        assertThat(havingOutcome.source()).isEqualTo("model");
+        assertThat(havingOutcome.query().having()).isNotNull();
+        assertThat(havingOutcome.frame().thresholds()).hasSize(1);
+    }
+
+    @Test
+    void rejectsHallucinatedFilterValueAndRepairsWithCatalogFeedback() {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<String> repairPrompt = new AtomicReference<>();
+        var llm =
+                new LlmQuestionParser(
+                        (system, user) -> {
+                            if (calls.incrementAndGet() == 1) {
+                                return """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "row_filters": [{"field": "area", "op": "eq", "value": "火星区"}],
+                                    "time": {"explicit": true, "range": "last_week"}
+                                  }
+                                }
+                                """;
+                            }
+                            repairPrompt.set(user);
+                            return """
+                            {
+                              "status": "EXECUTABLE",
+                              "intent": {
+                                "dataset": "ds_trade",
+                                "metrics": ["gmv"],
+                                "row_filters": [{"field": "area", "op": "eq", "value": "华东"}],
+                                "time": {"explicit": true, "range": "last_week"}
+                              }
+                            }
+                            """;
+                        },
+                        F.queries,
+                        rules);
+
+        var outcome =
+                (ParseOutcome.Understood) llm.parse("上周华东成交额是多少", F.semantics.current(), alice);
+        assertThat(calls).hasValue(2);
+        assertThat(repairPrompt.get()).contains("火星区").contains("华东");
+        assertThat(outcome.frame().filters()).containsEntry("area", List.of("华东"));
+    }
+
+    @Test
+    void structuredClarifyAndUnsupportedFilterOutUnauthorizedCandidates() {
+        var analyst = DemoModel.analyst("a", "华东");
+        var llm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "CLARIFY",
+                                  "reason": "AMBIGUOUS_METRIC",
+                                  "clarification": "问题中的指标含义不明确，请明确要统计哪一项。",
+                                  "candidates": ["gmv", "stock_qty", "refund_amount"]
+                                }
+                                """,
+                        F.queries,
+                        rules);
+
+        var outcome = llm.parse("本月经营金额是多少", F.semantics.current(), analyst);
+        assertThat(outcome).isInstanceOf(ParseOutcome.Clarify.class);
+        var c = (ParseOutcome.Clarify) outcome;
+        assertThat(c.kind()).isEqualTo("revise");
+        assertThat(c.question())
+                .contains("GMV")
+                .contains("退款金额")
+                .doesNotContain("期末库存")
+                .doesNotContain("stock_qty");
+    }
+
+    @Test
+    void forbidsHallucinatingTimeRangeWhenQuestionOmitsTime() {
+        var llm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "time": {"explicit": true, "range": "last_week"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var outcome = (ParseOutcome.Understood) llm.parse("GMV是多少", F.semantics.current(), alice);
+        // 模型幻觉补时间被拒后安全回退到规则结果（无时间范围）
+        assertThat(outcome.source()).isEqualTo("rule");
+        assertThat(outcome.query().time()).isNull();
+    }
+
+    @Test
+    void structuredFollowUpSupportsMetricSwapAndBlocksUnaskedTimeMutation() {
+        var prev =
+                ((ParseOutcome.Understood) rules.parse("本月按渠道汇总GMV", F.semantics.current(), alice))
+                        .frame();
+        var swapLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"],
+                                    "time": {"explicit": true, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var swapped =
+                (ParseOutcome.Understood)
+                        swapLlm.parse(
+                                "改看订单数合计，分组不变", F.semantics.current(), alice, new Turn(prev, null));
+        assertThat(swapped.source()).isEqualTo("model");
+        assertThat(swapped.frame().metrics()).containsExactly("order_cnt");
+        assertThat(swapped.frame().dimensions()).containsExactly("channel");
+        assertThat(swapped.frame().range()).isEqualTo("this_month");
+        assertThat(swapped.followUp()).isNotNull();
+
+        // 追问未提时间变更时，模型私自把 this_month 改成 last_month 必须被拒绝
+        var rogueTime =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"],
+                                    "time": {"explicit": true, "range": "last_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var rejected =
+                rogueTime.parse("改看订单数合计，分组不变", F.semantics.current(), alice, new Turn(prev, null));
+        if (rejected instanceof ParseOutcome.Understood u) {
+            assertThat(u.frame().range()).isNotEqualTo("last_month");
+        }
+    }
+
+    @Test
+    void freeTextRemarksColumnIsNotDumpedInPrompt() {
+        SemanticModel base = F.semantics.current();
+        Dimension remarks =
+                new Dimension(
+                        "trade_remarks",
+                        "备注",
+                        List.of("remarks"),
+                        "trade",
+                        DimensionType.NORMAL,
+                        null,
+                        List.of(new Dimension.DimensionValue("演出加急", List.of())));
+        Dataset ds = base.dataset("ds_trade").orElseThrow();
+        List<DatasetField> fields = new ArrayList<>(ds.fields());
+        fields.add(
+                new DatasetField(
+                        "remarks_col",
+                        ds.baseAlias() + ".remarks",
+                        "VARCHAR",
+                        SemanticType.DIMENSION,
+                        0,
+                        "trade_remarks",
+                        "备注",
+                        List.of(ds.baseAlias())));
+        Dataset updated =
+                new Dataset(
+                        ds.key(),
+                        ds.name(),
+                        ds.domain(),
+                        ds.type(),
+                        ds.grain(),
+                        ds.dataSource(),
+                        ds.baseTable(),
+                        ds.baseAlias(),
+                        ds.joins(),
+                        ds.timeField(),
+                        ds.freshnessSla(),
+                        fields,
+                        ds.baseSql(),
+                        null);
+        SemanticModel withRemarks =
+                base.toBuilder().putDimension(remarks).putDataset(updated).build();
+
+        AtomicReference<String> prompt = new AtomicReference<>();
+        new LlmQuestionParser(
+                        (s, u) -> {
+                            prompt.set(s);
+                            return "{\"status\":\"CLARIFY\",\"reason\":\"OTHER\",\"clarification\":\"ok\"}";
+                        },
+                        F.queries,
+                        rules)
+                .parse("本月演出成交额", withRemarks, alice);
+
+        assertThat(prompt.get()).contains("自由文本备注列").doesNotContain("演出加急");
+    }
+
+    @Test
+    void intentRouterHandlesMultiClauseTopKAndColloquialQueries() {
+        var router = new IntentRouter(F.skills);
+        assertThat(router.route("本月GMV合计最高的两个渠道是什么？列出渠道和金额。")).isEqualTo(Intent.QUERY);
+        assertThat(IntentRouter.dataCue("这个月总共花了几个小时？")).isTrue();
+        assertThat(IntentRouter.dataCue("How much was spent in total last week?")).isTrue();
+        // 纯口径定义依然路由到 METADATA
+        assertThat(router.route("GMV是什么")).isEqualTo(Intent.METADATA);
+        assertThat(router.route("交易渠道日汇总有哪些列")).isEqualTo(Intent.METADATA);
+    }
+
+    @Test
+    void stripsSpuriousTimeGrainWhenQuestionOnlyNamesAPeriod() {
+        var llm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "dimensions": ["channel"],
+                                    "time": {"explicit": true, "range": "this_month", "grain": "month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var plain =
+                (ParseOutcome.Understood) llm.parse("本月按渠道统计GMV合计", F.semantics.current(), alice);
+        assertThat(plain.frame().grain()).isNull();
+        var trend =
+                (ParseOutcome.Understood) llm.parse("本月按月查看各渠道GMV趋势", F.semantics.current(), alice);
+        assertThat(trend.frame().grain()).isEqualTo("month");
+    }
+}

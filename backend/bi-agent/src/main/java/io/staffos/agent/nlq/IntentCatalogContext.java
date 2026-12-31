@@ -1,0 +1,591 @@
+package io.staffos.agent.nlq;
+
+import io.staffos.common.Scope;
+import io.staffos.query.QueryService;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.Additivity;
+import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.FieldFilter;
+import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticSearch;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * 面向大模型结构化意图解析的授权目录上下文构造器。
+ *
+ * <p>按数据集组织当前用户可见的指标、维度、可做单条记录筛选的数值字段、脱敏/低基数维度样例值与跨事实共享维度， 严守租户隔离、列密级保护（密级 >= 2
+ * 绝不采样原值）及备注类自由文本不盲采约束。
+ */
+final class IntentCatalogContext {
+    private static final int FULL_CATALOG_METRIC_LIMIT = 60;
+    private static final int MAX_DATASETS_WHEN_LARGE = 16;
+    private static final int MAX_LIVE_VALUES_SHOWN = 14;
+    private static final int MAX_CARDINALITY_FOR_PROMPT = 36;
+    private static final int SENSITIVE_LEVEL = 2;
+    private static final long SAMPLE_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(1200);
+
+    private IntentCatalogContext() {}
+
+    /** 按数据集渲染当前权限范围内的完整语义目录证据。 */
+    static String render(
+            String question,
+            SemanticModel all,
+            Scope scope,
+            QueryService queries,
+            SemanticQueryContextPacker packer,
+            ContextRecallBridge recallBridge,
+            @Nullable QuestionFrame previous) {
+        SemanticModel model = all.forTenant(scope.tenant());
+        Map<String, Metric> queryableMetrics = queryableMetrics(model, scope);
+        Map<String, Dimension> visibleDimensions = visibleDimensions(model, scope);
+        List<Dataset> selectedDatasets =
+                selectDatasets(question, model, scope, queryableMetrics, recallBridge, previous);
+
+        Map<String, List<Metric>> metricsByDataset = new LinkedHashMap<>();
+        List<Metric> orphanMetrics = new ArrayList<>();
+        Set<String> selectedDatasetKeys =
+                selectedDatasets.stream().map(Dataset::key).collect(Collectors.toSet());
+        for (Dataset ds : selectedDatasets) {
+            metricsByDataset.put(ds.key(), new ArrayList<>());
+        }
+        for (Metric metric : queryableMetrics.values()) {
+            MetricCaliber caliber = defaultCaliber(model, metric);
+            String dsKey = caliber == null ? null : caliber.dataset();
+            if (dsKey != null && metricsByDataset.containsKey(dsKey)) {
+                metricsByDataset.get(dsKey).add(metric);
+            } else if (selectedDatasetKeys.isEmpty()) {
+                orphanMetrics.add(metric);
+            }
+        }
+
+        Set<String> sensitiveDims = sensitiveDimensions(model);
+        Map<String, String> fallbackNotes =
+                recallBridge.fallbackNotes(model, scope, visibleDimensions.keySet());
+        long sampleDeadline = System.nanoTime() + SAMPLE_BUDGET_NANOS;
+
+        RenderEnv env =
+                new RenderEnv(
+                        model,
+                        scope,
+                        queries,
+                        visibleDimensions,
+                        sensitiveDims,
+                        fallbackNotes,
+                        sampleDeadline);
+        StringBuilder out = new StringBuilder();
+        out.append("授权语义目录（仅可使用下列数据集、指标、维度和字段 key）：\n");
+        for (Dataset ds : selectedDatasets) {
+            List<Metric> dsMetrics = metricsByDataset.getOrDefault(ds.key(), List.of());
+            if (dsMetrics.isEmpty()) {
+                continue;
+            }
+            appendDataset(out, ds, dsMetrics, env);
+        }
+        if (!orphanMetrics.isEmpty()) {
+            out.append("\n指标：\n");
+            for (Metric m : orphanMetrics) {
+                appendMetric(out, m, model);
+            }
+            out.append("\n维度：\n");
+            for (Dimension d : visibleDimensions.values()) {
+                appendDimension(out, d, List.of(), "", false);
+            }
+        }
+
+        appendSharedDimensions(out, selectedDatasets, metricsByDataset, model, visibleDimensions);
+
+        var packed = packer.pack(question, model, scope, recallBridge);
+        if (!packed.verifiedExamples().isEmpty()) {
+            out.append("\n参考已验证问句（仅作语义表达参考，不得照抄时间或筛选）：\n");
+            for (var ex : packed.verifiedExamples()) {
+                out.append("- 问：")
+                        .append(ex.question())
+                        .append(" => ")
+                        .append(ex.semanticQueryJson())
+                        .append('\n');
+            }
+        }
+        return out.toString();
+    }
+
+    /** 判断字段或维度是否为自由文本备注类（不应在全库做盲目子串实体猜词）。 */
+    static boolean isFreeTextNote(String key, String name) {
+        String lowerKey = key.toLowerCase(Locale.ROOT);
+        String lowerName = name.toLowerCase(Locale.ROOT);
+        return lowerKey.endsWith("_remarks")
+                || lowerKey.endsWith("_remark")
+                || lowerKey.endsWith("_notes")
+                || lowerKey.endsWith("_note")
+                || lowerKey.endsWith("_memo")
+                || lowerKey.endsWith("_comment")
+                || lowerKey.equals("remarks")
+                || lowerKey.equals("remark")
+                || lowerKey.equals("notes")
+                || lowerKey.equals("note")
+                || lowerKey.equals("memo")
+                || lowerName.equals("备注")
+                || lowerName.equals("附注")
+                || lowerName.equals("说明")
+                || lowerName.endsWith("备注");
+    }
+
+    private record RenderEnv(
+            SemanticModel model,
+            Scope scope,
+            QueryService queries,
+            Map<String, Dimension> visibleDimensions,
+            Set<String> sensitiveDims,
+            Map<String, String> fallbackNotes,
+            long sampleDeadline) {}
+
+    private static void appendDataset(
+            StringBuilder out, Dataset ds, List<Metric> dsMetrics, RenderEnv env) {
+        SemanticModel model = env.model();
+        Scope scope = env.scope();
+        Map<String, Dimension> visibleDimensions = env.visibleDimensions();
+        Set<String> sensitiveDims = env.sensitiveDims();
+        Map<String, String> fallbackNotes = env.fallbackNotes();
+        QueryService queries = env.queries();
+        long sampleDeadline = env.sampleDeadline();
+        out.append("\n数据集 ").append(ds.key()).append("：").append(ds.name());
+        if (ds.grain() != null && !ds.grain().isBlank()) {
+            out.append("（粒度=").append(ds.grain()).append("）");
+        }
+        out.append('\n');
+        out.append("  指标：\n");
+        for (Metric m : dsMetrics) {
+            appendMetric(out, m, model);
+        }
+        List<DatasetField> dimFields =
+                ds.fields().stream()
+                        .filter(f -> f.dimension() != null)
+                        .filter(f -> visibleDimensions.containsKey(f.dimension()))
+                        .filter(f -> f.sensitivity() <= scope.clearance())
+                        .toList();
+        if (!dimFields.isEmpty()) {
+            out.append("  维度：\n");
+            Set<String> emitted = new LinkedHashSet<>();
+            for (DatasetField field : dimFields) {
+                String dimKey = field.dimension();
+                if (dimKey == null || !emitted.add(dimKey)) {
+                    continue;
+                }
+                Dimension dim = visibleDimensions.get(dimKey);
+                if (dim == null) {
+                    continue;
+                }
+                boolean sensitive =
+                        sensitiveDims.contains(dimKey) || field.sensitivity() >= SENSITIVE_LEVEL;
+                boolean freeText = isFreeTextNote(dim.key(), dim.name());
+                List<String> samples =
+                        sensitive || freeText
+                                ? List.of()
+                                : sampleValues(dim, ds, model, scope, queries, sampleDeadline);
+                String note = sensitive || freeText ? "" : fallbackNotes.getOrDefault(dimKey, "");
+                appendDimension(out, dim, samples, note, freeText);
+            }
+        }
+        List<DatasetField> filterableMeasures =
+                ds.fields().stream()
+                        .filter(f -> f.semanticType() == SemanticType.MEASURE)
+                        .filter(f -> f.sensitivity() <= scope.clearance())
+                        .filter(f -> !f.calculated())
+                        .toList();
+        if (!filterableMeasures.isEmpty()) {
+            out.append("  可按单条记录数值筛选的字段（仅用于 row_filters 的 gt/gte/lt/lte）：\n");
+            for (DatasetField f : filterableMeasures) {
+                String unit = metricUnitForField(dsMetrics, model, f.key());
+                out.append("    - ")
+                        .append(f.key())
+                        .append("：")
+                        .append(
+                                f.description() != null && !f.description().isBlank()
+                                        ? f.description()
+                                        : f.key());
+                if (!unit.isBlank()) {
+                    out.append(" [单位=").append(unit).append(']');
+                }
+                out.append('\n');
+            }
+        }
+    }
+
+    private static void appendMetric(StringBuilder out, Metric m, SemanticModel model) {
+        MetricCaliber caliber = defaultCaliber(model, m);
+        out.append("    - ").append(m.key()).append("：").append(m.name());
+        if (!m.synonyms().isEmpty()) {
+            out.append("（").append(String.join("、", m.synonyms())).append("）");
+        }
+        List<String> meta = new ArrayList<>();
+        if (m.unit() != null && !m.unit().isBlank()) {
+            meta.add("单位=" + m.unit());
+        }
+        var agg = caliber == null ? null : caliber.aggregation();
+        if (agg != null) {
+            meta.add("聚合=" + agg.fn().name());
+            String aggField = agg.field();
+            if (aggField != null && !aggField.isBlank()) {
+                meta.add("字段=" + aggField);
+            }
+        }
+        if (caliber != null && caliber.additivity() != null) {
+            meta.add("可加性=" + caliber.additivity().name().toLowerCase(Locale.ROOT));
+        }
+        if (caliber != null && caliber.scenario() != null && !caliber.scenario().isBlank()) {
+            meta.add("口径=" + caliber.scenario());
+        }
+        String filters = summarizeFilters(model, caliber);
+        if (!filters.isBlank()) {
+            meta.add("内置条件=" + filters);
+        }
+        if (!meta.isEmpty()) {
+            out.append(" [").append(String.join("；", meta)).append(']');
+        }
+        out.append('\n');
+    }
+
+    private static void appendDimension(
+            StringBuilder out,
+            Dimension d,
+            List<String> samples,
+            String fallbackNote,
+            boolean freeText) {
+        out.append("    - ").append(d.key()).append("：").append(d.name());
+        if (!d.synonyms().isEmpty()) {
+            out.append("（").append(String.join("、", d.synonyms())).append("）");
+        }
+        if (freeText) {
+            out.append(" [自由文本备注列，除非问题明确查备注否则不要作为筛选列]");
+        } else {
+            if (!samples.isEmpty()) {
+                out.append("，取值：").append(String.join("、", samples));
+            }
+            if (!fallbackNote.isBlank()) {
+                out.append("（").append(fallbackNote).append("）");
+            }
+        }
+        out.append('\n');
+    }
+
+    private static void appendSharedDimensions(
+            StringBuilder out,
+            List<Dataset> datasets,
+            Map<String, List<Metric>> metricsByDataset,
+            SemanticModel model,
+            Map<String, Dimension> visibleDimensions) {
+        Map<String, List<Dataset>> byDim = new LinkedHashMap<>();
+        for (Dataset ds : datasets) {
+            if (ds.customSql()
+                    || ds.family() != null
+                    || Objects.toString(ds.timeField(), "").isBlank()) {
+                continue;
+            }
+            boolean hasAdditiveSum =
+                    metricsByDataset.getOrDefault(ds.key(), List.of()).stream()
+                            .anyMatch(m -> isCrossFactEligibleMetric(model, ds, m));
+            if (!hasAdditiveSum) {
+                continue;
+            }
+            for (DatasetField field : ds.fields()) {
+                String dimKey = field.dimension();
+                if (dimKey == null
+                        || !visibleDimensions.containsKey(dimKey)
+                        || field.sensitivity() >= SENSITIVE_LEVEL
+                        || isFreeTextNote(dimKey, visibleDimensions.get(dimKey).name())) {
+                    continue;
+                }
+                long count = ds.fields().stream().filter(f -> dimKey.equals(f.dimension())).count();
+                if (count == 1) {
+                    byDim.computeIfAbsent(dimKey, k -> new ArrayList<>()).add(ds);
+                }
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        byDim.forEach((dimKey, dsList) -> {
+            if (dsList.size() < 2) {
+                return;
+            }
+            // 按 dataSource + domain + field.dataType 分组，确保真正满足跨事实对齐约束。
+            Map<String, List<Dataset>> compatible = new LinkedHashMap<>();
+            for (Dataset ds : dsList) {
+                var field = ds.fieldForDimension(dimKey).orElse(null);
+                if (field == null) {
+                    continue;
+                }
+                String sig =
+                        ds.dataSource()
+                                + "|"
+                                + ds.domain()
+                                + "|"
+                                + Objects.toString(field.dataType(), "");
+                compatible.computeIfAbsent(sig, k -> new ArrayList<>()).add(ds);
+            }
+            for (List<Dataset> group : compatible.values()) {
+                if (group.size() >= 2) {
+                    Dimension dim = visibleDimensions.get(dimKey);
+                    String joined =
+                            group.stream()
+                                    .map(d -> d.name() + "(" + d.key() + ")")
+                                    .collect(Collectors.joining("、"));
+                    lines.add(
+                            "- "
+                                    + dimKey
+                                    + "（"
+                                    + (dim == null ? dimKey : dim.name())
+                                    + "）关联数据集："
+                                    + joined);
+                }
+            }
+        });
+        if (!lines.isEmpty()) {
+            out.append("\n跨事实共享维度（不同数据集的可加求和指标可按以下共享维度并排查询，缺侧自动保留留空）：\n");
+            for (String line : lines) {
+                out.append(line).append('\n');
+            }
+        }
+    }
+
+    static boolean isCrossFactEligibleMetric(SemanticModel model, Dataset ds, Metric metric) {
+        if (ds.customSql()
+                || ds.family() != null
+                || Objects.toString(ds.timeField(), "").isBlank()
+                || "percent".equals(metric.format())) {
+            return false;
+        }
+        MetricCaliber c = defaultCaliber(model, metric);
+        var agg = c == null ? null : c.aggregation();
+        if (c == null || agg == null) {
+            return false;
+        }
+        return agg.fn() == AggFunction.SUM
+                && c.additivity() == Additivity.ADDITIVE
+                && ds.key().equals(c.dataset())
+                && Objects.equals(c.timeField(), ds.timeField())
+                && c.filters().isEmpty();
+    }
+
+    private static List<String> sampleValues(
+            Dimension dim,
+            Dataset ds,
+            SemanticModel model,
+            Scope scope,
+            QueryService queries,
+            long deadlineNanos) {
+        if (!dim.values().isEmpty()) {
+            return dim.values().stream()
+                    .map(Dimension.DimensionValue::value)
+                    .limit(MAX_LIVE_VALUES_SHOWN)
+                    .toList();
+        }
+        if (System.nanoTime() > deadlineNanos) {
+            return List.of();
+        }
+        try {
+            var fetched = queries.values(dim.key(), ds, model, scope, List.of()).orElse(null);
+            if (fetched == null
+                    || !fetched.complete()
+                    || fetched.values().isEmpty()
+                    || fetched.values().size() > MAX_CARDINALITY_FOR_PROMPT) {
+                return List.of();
+            }
+            return fetched.values().stream().limit(MAX_LIVE_VALUES_SHOWN).toList();
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private static List<Dataset> selectDatasets(
+            String question,
+            SemanticModel model,
+            Scope scope,
+            Map<String, Metric> queryableMetrics,
+            ContextRecallBridge recallBridge,
+            @Nullable QuestionFrame previous) {
+        List<Dataset> visible =
+                model.datasets().stream()
+                        .filter(ds -> SemanticSearch.visible(model, ds.domain(), scope))
+                        .sorted(Comparator.comparing(Dataset::key))
+                        .toList();
+        if (queryableMetrics.size() <= FULL_CATALOG_METRIC_LIMIT) {
+            return visible;
+        }
+        Set<String> pinned = new LinkedHashSet<>();
+        if (previous != null) {
+            for (String mKey : previous.metrics()) {
+                pinned.addAll(model.datasetsOf(mKey));
+            }
+        }
+        SemanticSearch search = new SemanticSearch();
+        for (var hit : search.mentions(model, question, scope)) {
+            if (hit.kind() == SemanticSearch.Kind.METRIC) {
+                pinned.addAll(model.datasetsOf(hit.key()));
+            }
+        }
+        for (String rec : recallBridge.recommendMetrics(model, scope, question)) {
+            pinned.addAll(model.datasetsOf(rec));
+        }
+        for (String rec : recallBridge.multilingual(model, scope, question)) {
+            pinned.addAll(model.datasetsOf(rec));
+        }
+        String normQ = question.toLowerCase(Locale.ROOT);
+        List<Dataset> scored = new ArrayList<>(visible);
+        scored.sort(
+                Comparator.<Dataset>comparingInt(ds -> pinned.contains(ds.key()) ? 1 : 0)
+                        .reversed()
+                        .thenComparing(
+                                Comparator.<Dataset>comparingDouble(ds ->
+                                                datasetScore(normQ, ds, queryableMetrics, model))
+                                        .reversed())
+                        .thenComparing(Dataset::key));
+        return scored.stream().limit(MAX_DATASETS_WHEN_LARGE).toList();
+    }
+
+    private static double datasetScore(
+            String normQ, Dataset ds, Map<String, Metric> queryableMetrics, SemanticModel model) {
+        Set<String> qTokens = tokens(normQ);
+        if (qTokens.isEmpty()) {
+            return 0.0;
+        }
+        StringBuilder corpus = new StringBuilder();
+        corpus.append(ds.name()).append(' ').append(ds.key().replace('_', ' ')).append(' ');
+        for (Metric m : queryableMetrics.values()) {
+            if (model.datasetsOf(m.key()).contains(ds.key())) {
+                corpus.append(m.name())
+                        .append(' ')
+                        .append(String.join(" ", m.synonyms()))
+                        .append(' ');
+            }
+        }
+        for (DatasetField f : ds.fields()) {
+            if (f.dimension() != null) {
+                model.dimension(f.dimension())
+                        .ifPresent(d ->
+                                corpus.append(d.name())
+                                        .append(' ')
+                                        .append(String.join(" ", d.synonyms()))
+                                        .append(' '));
+            }
+        }
+        Set<String> dTokens = tokens(corpus.toString().toLowerCase(Locale.ROOT));
+        long overlap = qTokens.stream().filter(dTokens::contains).count();
+        return (double) overlap / qTokens.size();
+    }
+
+    private static Set<String> tokens(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        StringBuilder latin = new StringBuilder();
+        StringBuilder han = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isLetterOrDigit(c) && c < 128) {
+                latin.append(Character.toLowerCase(c));
+                flushHan(han, out);
+            } else if (Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN) {
+                han.append(c);
+                flushLatin(latin, out);
+            } else {
+                flushLatin(latin, out);
+                flushHan(han, out);
+            }
+        }
+        flushLatin(latin, out);
+        flushHan(han, out);
+        return out;
+    }
+
+    private static void flushLatin(StringBuilder sb, Set<String> out) {
+        if (sb.length() >= 2) {
+            out.add(sb.toString());
+        }
+        sb.setLength(0);
+    }
+
+    private static void flushHan(StringBuilder sb, Set<String> out) {
+        if (sb.length() >= 2) {
+            for (int i = 0; i < sb.length() - 1; i++) {
+                out.add(sb.substring(i, i + 2));
+            }
+        }
+        sb.setLength(0);
+    }
+
+    private static String metricUnitForField(
+            List<Metric> dsMetrics, SemanticModel model, String fieldKey) {
+        for (Metric m : dsMetrics) {
+            MetricCaliber c = defaultCaliber(model, m);
+            var agg = c == null ? null : c.aggregation();
+            if (agg != null
+                    && fieldKey.equals(agg.field())
+                    && m.unit() != null
+                    && !m.unit().isBlank()) {
+                return m.unit();
+            }
+        }
+        return "";
+    }
+
+    private static Map<String, Metric> queryableMetrics(SemanticModel model, Scope scope) {
+        Map<String, Metric> out = new LinkedHashMap<>();
+        model.metrics().stream()
+                .filter(m -> SemanticSearch.queryable(model, m, scope))
+                .sorted(Comparator.comparing(Metric::key))
+                .forEach(m -> out.put(m.key(), m));
+        return out;
+    }
+
+    private static Map<String, Dimension> visibleDimensions(SemanticModel model, Scope scope) {
+        Map<String, Dimension> out = new LinkedHashMap<>();
+        model.dimensions().stream()
+                .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                .sorted(Comparator.comparing(Dimension::key))
+                .forEach(d -> out.put(d.key(), d));
+        return out;
+    }
+
+    private static Set<String> sensitiveDimensions(SemanticModel model) {
+        Set<String> sensitive = new LinkedHashSet<>();
+        for (Dataset ds : model.datasets()) {
+            for (DatasetField field : ds.fields()) {
+                if (field.dimension() != null && field.sensitivity() >= SENSITIVE_LEVEL) {
+                    sensitive.add(field.dimension());
+                }
+            }
+        }
+        return sensitive;
+    }
+
+    static @Nullable MetricCaliber defaultCaliber(SemanticModel model, Metric metric) {
+        if (metric.defaultCaliber() == null) {
+            return null;
+        }
+        return model.caliber(metric.defaultCaliber()).orElse(null);
+    }
+
+    private static String summarizeFilters(SemanticModel model, @Nullable MetricCaliber caliber) {
+        if (caliber == null || caliber.filters().isEmpty()) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>();
+        for (FieldFilter f : caliber.filters()) {
+            String fieldName = model.dimension(f.field()).map(Dimension::name).orElse(f.field());
+            parts.add(fieldName + " " + f.op() + " " + f.values());
+        }
+        return String.join("，", parts);
+    }
+}

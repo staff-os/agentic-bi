@@ -68,7 +68,8 @@ public final class EntityLookup {
         if (unread.isEmpty() && !qualified(question, hits, rest)) {
             return new Found(model, null);
         }
-        Map<String, EntityNames> names = names(hits, unread, model, datasets, scope, turn);
+        Map<String, EntityNames> names =
+                names(question, hits, unread, model, datasets, scope, turn);
         if (names.isEmpty()) {
             return new Found(model, null);
         }
@@ -128,6 +129,7 @@ public final class EntityLookup {
     private record LookupTarget(Dataset ds, String dimension) {}
 
     private Map<String, EntityNames> names(
+            String question,
             List<SemanticSearch.Hit> hits,
             List<Leftover.Word> unread,
             SemanticModel model,
@@ -135,14 +137,19 @@ public final class EntityLookup {
             Scope scope,
             Turn turn) {
         List<LookupTarget> targets = new ArrayList<>();
+        String lowerQuestion = question.toLowerCase(Locale.ROOT);
         for (Dataset ds : sources(hits, model, datasets, scope, turn)) {
             for (var field : ds.fields()) {
                 String key = field.dimension();
                 Dimension d = key == null ? null : model.dimension(key).orElse(null);
-                // 已维护取值的维度以维护内容为准。
+                // 已维护取值的维度以维护内容为准；自由文本备注列仅在问题明确点名该列时才参与查找。
                 if (d == null
                         || !d.values().isEmpty()
                         || !SemanticSearch.visible(model, d.domain(), scope)) {
+                    continue;
+                }
+                if (IntentCatalogContext.isFreeTextNote(d.key(), d.name())
+                        && !explicitlyMentionsDimension(lowerQuestion, d)) {
                     continue;
                 }
                 targets.add(new LookupTarget(ds, d.key()));
@@ -166,6 +173,15 @@ public final class EntityLookup {
             }
         });
         return out;
+    }
+
+    private static boolean explicitlyMentionsDimension(String lowerQuestion, Dimension dim) {
+        if (!dim.name().isBlank() && lowerQuestion.contains(dim.name().toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        return dim.synonyms().stream()
+                .filter(s -> !s.isBlank())
+                .anyMatch(s -> lowerQuestion.contains(s.toLowerCase(Locale.ROOT)));
     }
 
     private void readSequential(

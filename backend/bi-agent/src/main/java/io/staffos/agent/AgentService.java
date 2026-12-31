@@ -337,10 +337,11 @@ public final class AgentService {
         if (chose) {
             limitedTo(List.of(choice.value()), scope);
         }
+        boolean usesModel = parser.usesModel(scope, modelId);
         var entities = lookup.within(message, semantics.current(scope), datasets, scope, turn);
-        ParseOutcome.Clarify which = entities.clarify();
-        if (which != null) {
-            dialogue.clarify(sessionId, message, which, Turn.NEW, scope);
+        var entityClarify = entities.clarify();
+        if (entityClarify != null && !usesModel) {
+            dialogue.clarify(sessionId, message, entityClarify, Turn.NEW, scope);
             return;
         }
         SemanticModel model = entities.model();
@@ -392,7 +393,7 @@ public final class AgentService {
         outcome = picker.pinned(message, outcome, model, scope, turn, datasets);
         outcome = picker.ambiguousMeasure(outcome, datasets, turn, message, limited);
         DatasetChoices.Reply picked =
-                choices == null
+                choices == null || DatasetChoices.settledByModel(usesModel, outcome)
                         ? null
                         : choices.consider(
                                 sessionId, message, datasets, turn, outcome, model, scope);
