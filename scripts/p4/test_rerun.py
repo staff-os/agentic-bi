@@ -1,5 +1,6 @@
 """只用临时结构化样例检查复跑工具，不含真实题目和成绩。"""
 
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from rerun import FILES, Stage, compare, gold, grade, previous, report, seal
+from rerun import FILES, Stage, business_day, compare, gold, grade, previous, report, seal
 
 
 def kit(folder):
@@ -66,6 +67,13 @@ class RerunTest(unittest.TestCase):
 
     def test_only_numeric_columns_are_rounded(self):
         self.assertEqual([None, 6], gold(ITEM)["decimals"])
+
+    def test_midnight_follows_the_business_timezone(self):
+        before = datetime(2026, 12, 31, 15, 59, tzinfo=timezone.utc)
+        after = datetime(2026, 12, 31, 16, 1, tzinfo=timezone.utc)
+        self.assertEqual(before.date(), after.date())
+        self.assertEqual("2026-12-31", business_day(before).isoformat())
+        self.assertEqual("2027-01-01", business_day(after).isoformat())
 
     def test_empty_result_has_no_column_format(self):
         self.assertIsNone(gold(dict(ITEM, expected=[]))["decimals"])

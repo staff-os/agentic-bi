@@ -15,7 +15,7 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -34,7 +34,13 @@ from validation import judge
 
 IMAGE = "ghcr.io/staff-os/agentic-bi-api:sha-"
 FILES = ("public.json", "reference.json", "loader.sql")
+# 受测系统按北京时间计算日期，与测试机自己的时区无关。
+ZONE, OFFSET = "Asia/Shanghai", timezone(timedelta(hours=8))
 VERDICTS = ("正确", "待复核", "未命中", "错误执行", "未完成")
+
+
+def business_day(now=None):
+    return (now or datetime.now(timezone.utc)).astimezone(OFFSET).date()
 
 
 def need(condition, message):
@@ -179,7 +185,8 @@ class Stage:
                 "grant select on all tables in schema public to %s; analyze" % (role, self.reader, role, role))
         env = dict(
             self.config.get("env", {}),
-            TZ="Asia/Shanghai",
+            TZ=ZONE,
+            BI_PLATFORM_TIMEZONE=ZONE,
             SPRING_DATASOURCE_URL="jdbc:h2:mem:platform;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;"
             "DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
             SPRING_DATASOURCE_USERNAME="sa",
@@ -322,13 +329,13 @@ def main(root, force):
     results = {}
     days = {k.name: read(k / "kit.json")["as_of"] for k in kits}
     for kit in kits:
-        started = datetime.now().date()
+        started = business_day()
         with Stage(sha, config, [kit], days[kit.name]) as stage:
             model = stage.model(kit)
             with ThreadPoolExecutor(config.get("workers", 4)) as pool:
                 records = [r for group in pool.map(stage.ask, read(kit / "public.json")) for r in group]
         # 固定日期从启动当天算起，跨过零点后系统日期会多一天，答案不再可比。
-        need(datetime.now().date() == started, "复跑跨过零点，本次不计成绩，请重新执行")
+        need(business_day() == started, "复跑跨过零点，本次不计成绩，请重新执行")
         write(folder / (kit.name + "-raw.json"), records)
         by_turn = {(r["id"], r["turn"]): r for r in records}
         verdicts, reasons = {}, {}
