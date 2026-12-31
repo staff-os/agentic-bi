@@ -52,7 +52,7 @@ export function shouldCheck(input, head) {
   return branch
 }
 
-export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene)|e2e\/(?:scripts|support|package|cucumber|test-env)|config\/lint\/|\.gitleaks\.toml)/
+export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|\.gitleaks\.toml$|config\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene)|backend\/(?:verify\.mjs$|mvnw(?:\.cmd)?$|\.mvn\/|(?:[^/]+\/)?pom\.xml$)|frontend\/(?:package(?:-lock)?\.json$|eslint\.config\.|tsconfig[^/]*\.json$|vite\.config\.|vitest\.config\.|\.prettierrc)|e2e\/(?:scripts\/|support\/|agent-eval\/|package(?:-lock)?\.json$|cucumber\.config\.|test-env\.|eslint\.config\.|tsconfig[^/]*\.json$|\.prettierrc))/
 
 export function evaluateDrift(mainPaths, branchPaths, hasConflict) {
   if (hasConflict) return { ok: false, reason: '与最新 origin/main 存在合并冲突' }

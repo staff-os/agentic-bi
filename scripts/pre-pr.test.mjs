@@ -236,11 +236,29 @@ test('远端预检命令包含 flock 排队并拒绝非法参数', () => {
 })
 
 test('主线漂移判定：无冲突且不重叠允许沿用，冲突、同文件或门禁变更必须重跑', () => {
-  assert.deepEqual(evaluateDrift(['backend/a.java'], ['backend/b.java'], false), { ok: true, reason: '' })
+  assert.deepEqual(evaluateDrift(['backend/bi-app/src/main/java/A.java'], ['backend/bi-app/src/main/java/B.java'], false), { ok: true, reason: '' })
+  assert.deepEqual(evaluateDrift(['frontend/src/A.tsx'], ['frontend/src/B.tsx'], false), { ok: true, reason: '' })
   assert.equal(evaluateDrift(['backend/a.java'], ['backend/b.java'], true).ok, false)
   assert.equal(evaluateDrift(['backend/a.java'], ['backend/a.java'], false).ok, false)
-  for (const gateFile of ['.github/workflows/ci.yml', 'scripts/pre-pr.mjs', 'scripts/no-new-violations.mjs', 'e2e/support/test-server.ts']) {
-    assert.equal(evaluateDrift([gateFile], ['README.md'], false).ok, false)
+  for (const gateFile of [
+    '.github/workflows/ci.yml',
+    'scripts/pre-pr.mjs',
+    'scripts/no-new-violations.mjs',
+    'config/checkstyle/checkstyle.xml',
+    'config/spotbugs/exclude.xml',
+    'backend/verify.mjs',
+    'backend/pom.xml',
+    'backend/bi-app/pom.xml',
+    'backend/.mvn/maven.config',
+    'frontend/package.json',
+    'frontend/eslint.config.js',
+    'frontend/tsconfig.json',
+    'frontend/vite.config.ts',
+    'e2e/support/test-server.ts',
+    'e2e/eslint.config.js',
+    'e2e/agent-eval/score.mjs',
+  ]) {
+    assert.equal(evaluateDrift([gateFile], ['backend/bi-app/src/main/java/Example.java'], false).ok, false, gateFile)
   }
 })
 
