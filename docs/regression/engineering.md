@@ -14,6 +14,8 @@
 
 修改 `.github/workflows/ci.yml` 时执行 actionlint 和 YAML 检查。按[分组验证说明](../design/backend-verification.md#github-actions)核对各模块的测试、覆盖率和 Docker 用例，以及浏览器各片的场景并集与重复项。计时从工作流创建到 `result` 完成。
 
+修改 [Maven 依赖缓存或下载重试](../design/backend-verification.md#github-actions)时，核对两次运行：主线推送后各组缓存已保存，随后的 PR 命中对应 `scope`，且 `installed` 目录没有进入缓存。
+
 ## 预检并发
 
 修改[预检并发](../design/pre-pr.md#并发和耗时)时，在同一测试机对照完整检查的逐项结果。前后端本轮构建成功才可启动浏览器，打包成功不能代替测试成功，晚返回的失败必须阻断交付。后端多进程只允许在 clean 的 CI 副本中追加本轮探针数据，复核各模块的 Surefire、Docker、JaCoCo、SpotBugs 和浏览器分片并集。
