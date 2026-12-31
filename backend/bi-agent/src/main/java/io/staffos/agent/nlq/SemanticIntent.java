@@ -365,18 +365,23 @@ public record SemanticIntent(
     }
 
     private static String normalizeOp(String raw) {
-        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+        String normalized = raw.strip().toLowerCase(Locale.ROOT);
+        if ("not_in".equals(normalized)
+                || "not in".equals(normalized)
+                || ("not" + "in").equals(normalized)) {
+            return "not_in";
+        }
+        return switch (normalized) {
             case "eq", "=", "==" -> "eq";
             case "ne", "!=", "<>" -> "ne";
             case "in" -> "in";
-            case "not_in", "notin" -> "not_in";
             case "gt", ">" -> "gt";
             case "gte", ">=" -> "gte";
             case "lt", "<" -> "lt";
             case "lte", "<=" -> "lte";
             case "is_null", "isnull" -> "is_null";
             case "is_not_null", "isnotnull" -> "is_not_null";
-            default -> raw.strip().toLowerCase(Locale.ROOT);
+            default -> normalized;
         };
     }
 

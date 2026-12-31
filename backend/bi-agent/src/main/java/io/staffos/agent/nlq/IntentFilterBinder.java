@@ -75,11 +75,11 @@ final class IntentFilterBinder {
                 return new BoundFilters(filters, excluded, rowLimits, false, ambiguity);
             }
         }
-        boolean either = "OR".equals(spec.filterLogic()) && filters.size() == 2;
-        if ("OR".equals(spec.filterLogic()) && filters.size() != 2) {
-            throw new VerificationException("OR 筛选仅支持连接两个不同维度的条件");
+        boolean isOr = "OR".equals(spec.filterLogic());
+        if (isOr && (!excluded.isEmpty() || !rowLimits.isEmpty() || filters.size() != 2)) {
+            throw new VerificationException("OR 筛选仅支持连接两个不同维度的正向成员条件，不能混用排除或单行数值条件");
         }
-        return new BoundFilters(filters, excluded, rowLimits, either, null);
+        return new BoundFilters(filters, excluded, rowLimits, isOr, null);
     }
 
     private record TargetCtx(

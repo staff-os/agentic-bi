@@ -498,11 +498,11 @@ final class SemanticIntentVerifier {
             boolean followUp,
             Scope scope,
             QueryService queries) {
-        if (time == null) {
-            return new ResolvedTimeIntent(null, null, null, null, null, null, null);
-        }
         Day day = Day.of(queries, scope);
         boolean mentionedTime = hasTimeCue(question, day);
+        if (time == null) {
+            return inheritPreviousTime(turn.previous(), followUp, mentionedTime);
+        }
         TimeRangeValues range = parseTimeRange(time, turn, followUp, mentionedTime);
         String grain = validatedEnum(time.grain(), GRAINS, "不支持的时间粒度: ");
         if (grain != null && !hasGrainCue(question)) {
@@ -516,6 +516,24 @@ final class SemanticIntentVerifier {
         String cutoff = resolveCutoff(question, day, range.dates());
         return new ResolvedTimeIntent(
                 range.dates(), range.relative(), range.n(), grain, compare, days, cutoff);
+    }
+
+    private static ResolvedTimeIntent inheritPreviousTime(
+            @Nullable QuestionFrame prev, boolean followUp, boolean mentionedTime) {
+        if (!followUp || prev == null) {
+            return new ResolvedTimeIntent(null, null, null, null, null, null, null);
+        }
+        if (mentionedTime) {
+            throw new VerificationException("追问提及了时间条件，必须明确提供 time 字段");
+        }
+        return new ResolvedTimeIntent(
+                prev.dates(),
+                prev.range(),
+                prev.n(),
+                prev.grain(),
+                prev.compare(),
+                prev.extra().days(),
+                prev.extra().cutoffPeriod());
     }
 
     private static TimeRangeValues parseTimeRange(
@@ -613,19 +631,47 @@ final class SemanticIntentVerifier {
         for (var d : derived) {
             String expr = d.expr().replaceAll("\\s+", "");
             if (expr.startsWith("ratio(") && expr.endsWith(")")) {
-                if (metricKeys.size() != 2) {
-                    throw new VerificationException("ratio 计算需要两个指标");
-                }
+                verifyRatioOperands(expr, metricKeys);
                 return QuestionFrame.RATIO;
             }
             if (expr.startsWith("share(") && expr.endsWith(")")) {
+                verifySingleDerivedOperand(
+                        "share", expr.substring(6, expr.length() - 1), metricKeys);
                 return QuestionFrame.SHARE;
             }
             if (expr.startsWith("daily(") && expr.endsWith(")")) {
+                verifySingleDerivedOperand(
+                        "daily", expr.substring(6, expr.length() - 1), metricKeys);
                 return QuestionFrame.DAILY;
             }
         }
         return null;
+    }
+
+    private static void verifyRatioOperands(String expr, List<String> metricKeys) {
+        if (metricKeys.size() != 2) {
+            throw new VerificationException("ratio 计算需要两个指标");
+        }
+        String[] parts = expr.substring(6, expr.length() - 1).split(",");
+        if (parts.length != 2 || !metricKeys.contains(parts[0]) || !metricKeys.contains(parts[1])) {
+            throw new VerificationException("ratio 计算的两个操作数必须均已在 metrics 中声明: " + expr);
+        }
+        if (!metricKeys.get(0).equals(parts[0]) || !metricKeys.get(1).equals(parts[1])) {
+            throw new VerificationException(
+                    "ratio 分子分母顺序必须与 metrics 顺序 ["
+                            + metricKeys.get(0)
+                            + ", "
+                            + metricKeys.get(1)
+                            + "] 一致: "
+                            + expr);
+        }
+    }
+
+    private static void verifySingleDerivedOperand(
+            String fn, String operand, List<String> metricKeys) {
+        if (!operand.isEmpty() && !metricKeys.contains(operand)) {
+            throw new VerificationException(fn + " 计算操作数未在 metrics 中声明: " + operand);
+        }
     }
 
     private static Extra.@Nullable Streak verifyStreak(
@@ -722,6 +768,7 @@ final class SemanticIntentVerifier {
             if (!metricOrder) {
                 throw new VerificationException("带 limit 的排名排序字段必须是指标或计算列");
             }
+            verifyRankingTarget(primary.field(), by, metricKeys, calc);
             return new OrderPlan(limit, !primary.desc(), by, null);
         }
         boolean canSortWithoutLimit =
@@ -731,6 +778,27 @@ final class SemanticIntentVerifier {
         return canSortWithoutLimit
                 ? new OrderPlan(null, false, null, primary.desc() ? Extra.HIGHEST : Extra.LOWEST)
                 : new OrderPlan(null, false, null, null);
+    }
+
+    private static void verifyRankingTarget(
+            String field, @Nullable String by, List<String> metricKeys, @Nullable String calc) {
+        if (by != null) {
+            return;
+        }
+        if (QuestionFrame.RATIO.equals(calc)) {
+            if (!QuestionFrame.RATIO_COLUMN.equals(field)) {
+                throw new VerificationException("比率排名只能按 " + QuestionFrame.RATIO_COLUMN + " 排序");
+            }
+            return;
+        }
+        if (!metricKeys.isEmpty() && !metricKeys.getFirst().equals(field)) {
+            throw new VerificationException(
+                    "按指标 "
+                            + field
+                            + " 排名时必须将其放在 metrics 首位，不能静默改按 "
+                            + metricKeys.getFirst()
+                            + " 排名");
+        }
     }
 
     private static @Nullable String resolveOrderByChange(

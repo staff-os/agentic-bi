@@ -372,4 +372,111 @@ class SemanticIntentParsingTest {
                 (ParseOutcome.Understood) llm.parse("本月按月查看各渠道GMV趋势", F.semantics.current(), alice);
         assertThat(trend.frame().grain()).isEqualTo("month");
     }
+
+    @Test
+    void retainsInheritedTimeWhenFollowUpOmitsTimeObject() {
+        var prev =
+                ((ParseOutcome.Understood) rules.parse("本月按渠道汇总GMV", F.semantics.current(), alice))
+                        .frame();
+        var llm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"]
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var swapped =
+                (ParseOutcome.Understood)
+                        llm.parse(
+                                "改看订单数合计，分组不变", F.semantics.current(), alice, new Turn(prev, null));
+        assertThat(swapped.source()).isEqualTo("model");
+        assertThat(swapped.frame().metrics()).containsExactly("order_cnt");
+        assertThat(swapped.frame().range()).isEqualTo("this_month");
+    }
+
+    @Test
+    void rejectsNonFirstMetricRankingReversedRatioAndMixedOrFilters() {
+        SemanticModel model = F.semantics.current();
+        assertRejectedByVerifier(
+                model,
+                "按订单数排前两名的渠道",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv", "order_cnt"],
+                    "dimensions": ["channel"],
+                    "order_by": [{"field": "order_cnt", "desc": true}],
+                    "limit": 2
+                  }
+                }
+                """,
+                "metrics 首位");
+        assertRejectedByVerifier(
+                model,
+                "各渠道订单数除以GMV",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv", "order_cnt"],
+                    "dimensions": ["channel"],
+                    "derived": [{"name": "metric_ratio", "expr": "ratio(order_cnt,gmv)"}]
+                  }
+                }
+                """,
+                "分子分母顺序");
+        assertRejectedByVerifier(
+                model,
+                "直播或者华东或者单笔大于500的GMV",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "filter_logic": "OR",
+                    "row_filters": [
+                      {"field": "channel", "op": "eq", "value": "直播"},
+                      {"field": "area", "op": "eq", "value": "华东"},
+                      {"field": "gmv", "op": "gt", "value": 500}
+                    ]
+                  }
+                }
+                """,
+                "OR 筛选");
+    }
+
+    private void assertRejectedByVerifier(
+            SemanticModel model, String question, String badIntentJson, String expectedError) {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<String> repairPrompt = new AtomicReference<>();
+        var llm =
+                new LlmQuestionParser(
+                        (system, user) -> {
+                            if (calls.incrementAndGet() == 2) {
+                                repairPrompt.set(user);
+                            }
+                            return badIntentJson;
+                        },
+                        F.queries,
+                        rules);
+        var outcome = llm.parse(question, model, alice);
+        assertThat(calls.get()).isEqualTo(2);
+        assertThat(repairPrompt.get()).contains(expectedError);
+        if (outcome instanceof ParseOutcome.Understood u) {
+            assertThat(u.source()).isNotEqualTo("model");
+        }
+    }
 }
