@@ -250,7 +250,8 @@ final class IntentFilterBinder {
             throw new VerificationException("字段 " + field.key() + " 不能作为单条记录数值筛选条件");
         }
         BigDecimal value = parseFilterNumber(rf.value());
-        String targetUnit = metricUnitForField(ctx.metrics(), ctx.model(), field.key());
+        String targetUnit =
+                metricUnitForField(ctx.metrics(), ds, ctx.model(), ctx.scope(), field.key());
         BigDecimal scaled = convertUnitIfPresent(value, rf.unit(), targetUnit);
         rowLimits.add(
                 new Extra.RowLimit(
@@ -415,18 +416,39 @@ final class IntentFilterBinder {
     }
 
     private static String metricUnitForField(
-            List<Metric> metrics, SemanticModel model, String fieldKey) {
+            List<Metric> metrics, Dataset ds, SemanticModel model, Scope scope, String fieldKey) {
         for (Metric m : metrics) {
-            MetricCaliber c = IntentCatalogContext.defaultCaliber(model, m);
-            var agg = c == null ? null : c.aggregation();
-            if (agg != null
-                    && fieldKey.equals(agg.field())
-                    && m.unit() != null
-                    && !m.unit().isBlank()) {
-                return m.unit();
+            String unit = unitOnDatasetField(m, ds.key(), fieldKey, model);
+            if (!unit.isBlank()) {
+                return unit;
             }
         }
-        return "";
+        String resolved = "";
+        for (Metric m : model.metrics()) {
+            if (!SemanticSearch.queryable(model, m, scope)) {
+                continue;
+            }
+            String unit = unitOnDatasetField(m, ds.key(), fieldKey, model);
+            if (unit.isBlank()) {
+                continue;
+            }
+            if (resolved.isBlank()) {
+                resolved = unit;
+            } else if (!resolved.equals(unit)) {
+                return "";
+            }
+        }
+        return resolved;
+    }
+
+    private static String unitOnDatasetField(
+            Metric m, String dsKey, String fieldKey, SemanticModel model) {
+        MetricCaliber c = IntentCatalogContext.defaultCaliber(model, m);
+        var agg = c == null ? null : c.aggregation();
+        if (agg == null || !dsKey.equals(c.dataset()) || !fieldKey.equals(agg.field())) {
+            return "";
+        }
+        return m.unit() == null ? "" : m.unit().strip();
     }
 
     private static String fieldDisplayName(DatasetField field, SemanticModel model) {
@@ -477,20 +499,135 @@ final class IntentFilterBinder {
 
     static BigDecimal convertUnitIfPresent(
             BigDecimal value, @Nullable String fromUnit, String toUnit) {
-        if (fromUnit == null || fromUnit.isBlank() || toUnit.isBlank()) {
+        if (fromUnit == null || fromUnit.isBlank()) {
             return value;
+        }
+        if (toUnit.isBlank()) {
+            throw new VerificationException("字段未声明计量单位，不能直接按「" + fromUnit + "」换算");
         }
         BigDecimal converted = MetricQuantity.convert(value, fromUnit, toUnit);
         if (converted == null) {
             throw new VerificationException(
                     "单位不兼容：条件单位「" + fromUnit + "」与字段单位「" + toUnit + "」无法换算");
         }
-        return converted;
+        return new BigDecimal(converted.stripTrailingZeros().toPlainString());
     }
 
     static void addUnique(List<String> list, @Nullable String value) {
         if (value != null && !value.isBlank() && !list.contains(value)) {
             list.add(value);
         }
+    }
+
+    record OrderPlan(
+            @Nullable Integer top,
+            boolean ascending,
+            @Nullable String by,
+            @Nullable String sorted) {}
+
+    static OrderPlan verifyOrder(
+            List<SemanticIntent.OrderIntent> orderBy,
+            @Nullable Integer limit,
+            List<SemanticIntent.DerivedIntent> derived,
+            List<String> metricKeys,
+            List<String> dimKeys,
+            @Nullable String grain,
+            @Nullable String compare,
+            @Nullable String calc,
+            List<Threshold> thresholds) {
+        if (limit != null && (limit < 1 || limit > 500)) {
+            throw new VerificationException("limit 必须在 1 到 500 之间");
+        }
+        if (orderBy.isEmpty()) {
+            return new OrderPlan(null, false, null, null);
+        }
+        SemanticIntent.OrderIntent primary = orderBy.getFirst();
+        if (limit == null && grain != null && "period".equals(primary.field()) && !primary.desc()) {
+            return new OrderPlan(null, false, null, null);
+        }
+        String by = resolveOrderByChange(primary.field(), compare, metricKeys, derived);
+        boolean metricOrder =
+                by != null
+                        || metricKeys.contains(primary.field())
+                        || QuestionFrame.RATIO.equals(calc)
+                                && QuestionFrame.RATIO_COLUMN.equals(primary.field());
+        if (!metricOrder && !dimKeys.contains(primary.field())) {
+            throw new VerificationException("排序字段 " + primary.field() + " 必须是已选指标或分组维度");
+        }
+        if (limit != null) {
+            if (!metricOrder) {
+                throw new VerificationException("带 limit 的排名排序字段必须是指标或计算列");
+            }
+            verifyRankingTarget(primary.field(), by, metricKeys, calc);
+            return new OrderPlan(limit, !primary.desc(), by, null);
+        }
+        return verifyUnlimitedSort(primary, by, metricKeys, dimKeys, grain, calc, thresholds);
+    }
+
+    private static OrderPlan verifyUnlimitedSort(
+            SemanticIntent.OrderIntent primary,
+            @Nullable String by,
+            List<String> metricKeys,
+            List<String> dimKeys,
+            @Nullable String grain,
+            @Nullable String calc,
+            List<Threshold> thresholds) {
+        if (by != null) {
+            throw new VerificationException("按对比变化列 " + primary.field() + " 排序必须同时指定 limit");
+        }
+        boolean canKeep =
+                metricKeys.size() == 1
+                        && metricKeys.getFirst().equals(primary.field())
+                        && calc == null
+                        && thresholds.stream().noneMatch(t -> t.derived() != null)
+                        && (grain != null ? dimKeys.isEmpty() : !dimKeys.isEmpty());
+        if (!canKeep) {
+            throw new VerificationException(
+                    "无 limit 排序当前仅支持单指标分组或纯时序按该指标排序，无法保留按 " + primary.field() + " 的无上限排序");
+        }
+        return new OrderPlan(null, false, null, primary.desc() ? Extra.HIGHEST : Extra.LOWEST);
+    }
+
+    private static void verifyRankingTarget(
+            String field, @Nullable String by, List<String> metricKeys, @Nullable String calc) {
+        if (by != null) {
+            return;
+        }
+        if (QuestionFrame.RATIO.equals(calc)) {
+            if (!QuestionFrame.RATIO_COLUMN.equals(field)) {
+                throw new VerificationException("比率排名只能按 " + QuestionFrame.RATIO_COLUMN + " 排序");
+            }
+            return;
+        }
+        if (!metricKeys.isEmpty() && !metricKeys.getFirst().equals(field)) {
+            throw new VerificationException(
+                    "按指标 "
+                            + field
+                            + " 排名时必须将其放在 metrics 首位，不能静默改按 "
+                            + metricKeys.getFirst()
+                            + " 排名");
+        }
+    }
+
+    private static @Nullable String resolveOrderByChange(
+            String field,
+            @Nullable String compare,
+            List<String> metricKeys,
+            List<SemanticIntent.DerivedIntent> derived) {
+        if (compare == null) {
+            return null;
+        }
+        String first = metricKeys.getFirst();
+        if (field.equals(first + "_delta")
+                && derived.stream().anyMatch(d -> d.name().equals(first + "_delta"))) {
+            return QuestionFrame.AMOUNT;
+        }
+        if (field.equals(first + "_" + compare)) {
+            return Threshold.CHANGE;
+        }
+        if (field.equals(first + "_" + compare + "_diff")) {
+            return Threshold.POINTS;
+        }
+        return null;
     }
 }

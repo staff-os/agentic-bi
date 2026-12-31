@@ -14,9 +14,16 @@ import io.staffos.query.demo.DemoModel;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.Additivity;
+import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Enums.DimensionType;
+import io.staffos.semantic.model.Enums.MetricType;
+import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -472,6 +479,102 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "必须同时指定 limit");
+        assertRejectedByVerifier(
+                model,
+                "按渠道汇总GMV和订单数并按订单数升序排列",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv", "order_cnt"],
+                    "dimensions": ["channel"],
+                    "order_by": [{"field": "order_cnt", "desc": false}]
+                  }
+                }
+                """,
+                "无上限排序");
+    }
+
+    @Test
+    void convertsRowFilterUnitsIndependentlyOfOutputMetricsAndExposesCompositeMetrics() {
+        SemanticModel base = F.semantics.current();
+        // 1. 输出指标仅选 order_cnt，逐行筛选 gmv > 1 万元，仍须按数据集已发布字段单位（元）换算为 10000
+        AtomicReference<String> unitErr = new AtomicReference<>();
+        var unitLlm =
+                new LlmQuestionParser(
+                        (s, u) -> {
+                            unitErr.set(u);
+                            return """
+                            {
+                              "status": "EXECUTABLE",
+                              "intent": {
+                                "dataset": "ds_trade",
+                                "metrics": ["order_cnt"],
+                                "row_filters": [{"field": "gmv", "op": "gt", "value": 1, "unit": "万元"}]
+                              }
+                            }
+                            """;
+                        },
+                        F.queries,
+                        rules);
+        var rawCounted = unitLlm.parse("单笔GMV大于1万元的订单数", base, alice);
+        assertThat(rawCounted)
+                .as("repair=%s", unitErr.get())
+                .isInstanceOf(ParseOutcome.Understood.class);
+        var counted = (ParseOutcome.Understood) rawCounted;
+        assertThat(counted.source()).isEqualTo("model");
+        assertThat(counted.frame().extra().rows()).hasSize(1);
+        assertThat(counted.frame().extra().rows().getFirst().value())
+                .isEqualByComparingTo(new BigDecimal("10000"));
+
+        // 2. 已发布复合指标（caliber.dataset 为空）须出现在授权目录提示词中
+        Metric aov =
+                new Metric(
+                        "aov",
+                        "客单价",
+                        List.of("笔单价"),
+                        "交易额除以订单数",
+                        "trade",
+                        MetricType.COMPOSITE,
+                        "元",
+                        "currency",
+                        Polarity.HIGHER_BETTER,
+                        "aov@v1",
+                        "alice",
+                        List.of("gmv", "order_cnt"),
+                        null);
+        MetricCaliber aovCaliber =
+                new MetricCaliber(
+                        "aov@v1",
+                        "aov",
+                        1,
+                        "",
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        "",
+                        Additivity.NON_ADDITIVE,
+                        "全渠道",
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        "admin",
+                        "gmv / order_cnt",
+                        null);
+        SemanticModel withComposite =
+                base.toBuilder().putMetric(aov).putCaliber(aovCaliber).build();
+        AtomicReference<String> prompt = new AtomicReference<>();
+        new LlmQuestionParser(
+                        (s, u) -> {
+                            prompt.set(s);
+                            return "{\"status\":\"CLARIFY\",\"reason\":\"OTHER\",\"clarification\":\"ok\"}";
+                        },
+                        F.queries,
+                        rules)
+                .parse("本月客单价是多少", withComposite, alice);
+        assertThat(prompt.get()).contains("aov：客单价");
     }
 
     @Test

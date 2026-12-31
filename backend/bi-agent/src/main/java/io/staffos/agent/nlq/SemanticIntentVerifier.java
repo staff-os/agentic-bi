@@ -32,7 +32,6 @@ import org.jspecify.annotations.Nullable;
  */
 final class SemanticIntentVerifier {
     private static final int MAX_METRICS = 5;
-    private static final int MAX_LIMIT = 500;
     private static final int SENSITIVE_LEVEL = 2;
     private static final Set<String> RELATIVE_RANGES =
             Set.of(
@@ -90,12 +89,6 @@ final class SemanticIntentVerifier {
             @Nullable String days,
             @Nullable String cutoffPeriod) {}
 
-    private record OrderPlan(
-            @Nullable Integer top,
-            boolean ascending,
-            @Nullable String by,
-            @Nullable String sorted) {}
-
     static ParseOutcome verify(
             String question,
             SemanticIntent intent,
@@ -130,15 +123,17 @@ final class SemanticIntentVerifier {
         String calc = verifyCalc(spec.derived(), metricKeys);
         List<Threshold> thresholds = verifyHaving(spec.having(), boundMetrics, dimKeys, time, calc);
         Extra.Streak streak = verifyStreak(spec.derived(), metricKeys);
-        OrderPlan order =
-                verifyOrder(
+        IntentFilterBinder.OrderPlan order =
+                IntentFilterBinder.verifyOrder(
                         spec.orderBy(),
                         spec.limit(),
                         spec.derived(),
                         metricKeys,
                         dimKeys,
-                        time,
-                        calc);
+                        time.grain(),
+                        time.compare(),
+                        calc,
+                        thresholds);
         QuestionFrame frame =
                 assembleFrame(
                         metricKeys, dimKeys, boundFilters, thresholds, time, calc, streak, order);
@@ -172,7 +167,7 @@ final class SemanticIntentVerifier {
             ResolvedTimeIntent time,
             @Nullable String calc,
             Extra.@Nullable Streak streak,
-            OrderPlan order) {
+            IntentFilterBinder.OrderPlan order) {
         Extra extra =
                 new Extra(
                         boundFilters.either(),
@@ -741,92 +736,6 @@ final class SemanticIntentVerifier {
             }
         }
         throw new VerificationException("having 门槛字段未在 metrics 中声明: " + h.field());
-    }
-
-    private static OrderPlan verifyOrder(
-            List<SemanticIntent.OrderIntent> orderBy,
-            @Nullable Integer limit,
-            List<SemanticIntent.DerivedIntent> derived,
-            List<String> metricKeys,
-            List<String> dimKeys,
-            ResolvedTimeIntent time,
-            @Nullable String calc) {
-        if (limit != null && (limit < 1 || limit > MAX_LIMIT)) {
-            throw new VerificationException("limit 必须在 1 到 " + MAX_LIMIT + " 之间");
-        }
-        if (orderBy.isEmpty()) {
-            return new OrderPlan(null, false, null, null);
-        }
-        SemanticIntent.OrderIntent primary = orderBy.getFirst();
-        String by = resolveOrderByChange(primary.field(), time.compare(), metricKeys, derived);
-        boolean metricOrder =
-                by != null
-                        || metricKeys.contains(primary.field())
-                        || QuestionFrame.RATIO.equals(calc)
-                                && QuestionFrame.RATIO_COLUMN.equals(primary.field());
-        if (!metricOrder && !dimKeys.contains(primary.field())) {
-            throw new VerificationException("排序字段 " + primary.field() + " 必须是已选指标或分组维度");
-        }
-        if (limit != null) {
-            if (!metricOrder) {
-                throw new VerificationException("带 limit 的排名排序字段必须是指标或计算列");
-            }
-            verifyRankingTarget(primary.field(), by, metricKeys, calc);
-            return new OrderPlan(limit, !primary.desc(), by, null);
-        }
-        if (by != null) {
-            throw new VerificationException("按对比变化列 " + primary.field() + " 排序必须同时指定 limit");
-        }
-        boolean canSortWithoutLimit =
-                metricOrder
-                        && (!dimKeys.isEmpty() || time.grain() != null)
-                        && metricKeys.size() == 1;
-        return canSortWithoutLimit
-                ? new OrderPlan(null, false, null, primary.desc() ? Extra.HIGHEST : Extra.LOWEST)
-                : new OrderPlan(null, false, null, null);
-    }
-
-    private static void verifyRankingTarget(
-            String field, @Nullable String by, List<String> metricKeys, @Nullable String calc) {
-        if (by != null) {
-            return;
-        }
-        if (QuestionFrame.RATIO.equals(calc)) {
-            if (!QuestionFrame.RATIO_COLUMN.equals(field)) {
-                throw new VerificationException("比率排名只能按 " + QuestionFrame.RATIO_COLUMN + " 排序");
-            }
-            return;
-        }
-        if (!metricKeys.isEmpty() && !metricKeys.getFirst().equals(field)) {
-            throw new VerificationException(
-                    "按指标 "
-                            + field
-                            + " 排名时必须将其放在 metrics 首位，不能静默改按 "
-                            + metricKeys.getFirst()
-                            + " 排名");
-        }
-    }
-
-    private static @Nullable String resolveOrderByChange(
-            String field,
-            @Nullable String compare,
-            List<String> metricKeys,
-            List<SemanticIntent.DerivedIntent> derived) {
-        if (compare == null) {
-            return null;
-        }
-        String first = metricKeys.getFirst();
-        if (field.equals(first + "_delta")
-                && derived.stream().anyMatch(d -> d.name().equals(first + "_delta"))) {
-            return QuestionFrame.AMOUNT;
-        }
-        if (field.equals(first + "_" + compare)) {
-            return Threshold.CHANGE;
-        }
-        if (field.equals(first + "_" + compare + "_diff")) {
-            return Threshold.POINTS;
-        }
-        return null;
     }
 
     private static @Nullable Metric findMetricInList(String raw, List<Metric> metrics) {

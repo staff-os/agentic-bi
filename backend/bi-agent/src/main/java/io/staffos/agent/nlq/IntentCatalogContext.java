@@ -14,6 +14,7 @@ import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -58,21 +59,20 @@ final class IntentCatalogContext {
                 selectDatasets(question, model, scope, queryableMetrics, recallBridge, previous);
 
         Map<String, List<Metric>> metricsByDataset = new LinkedHashMap<>();
+        List<Metric> compositeMetrics = new ArrayList<>();
         List<Metric> orphanMetrics = new ArrayList<>();
         Set<String> selectedDatasetKeys =
                 selectedDatasets.stream().map(Dataset::key).collect(Collectors.toSet());
         for (Dataset ds : selectedDatasets) {
             metricsByDataset.put(ds.key(), new ArrayList<>());
         }
-        for (Metric metric : queryableMetrics.values()) {
-            MetricCaliber caliber = defaultCaliber(model, metric);
-            String dsKey = caliber == null ? null : caliber.dataset();
-            if (dsKey != null && metricsByDataset.containsKey(dsKey)) {
-                metricsByDataset.get(dsKey).add(metric);
-            } else if (selectedDatasetKeys.isEmpty()) {
-                orphanMetrics.add(metric);
-            }
-        }
+        placeMetrics(
+                queryableMetrics.values(),
+                model,
+                selectedDatasetKeys,
+                metricsByDataset,
+                compositeMetrics,
+                orphanMetrics);
 
         Set<String> sensitiveDims = sensitiveDimensions(model);
         Map<String, String> fallbackNotes =
@@ -96,6 +96,12 @@ final class IntentCatalogContext {
                 continue;
             }
             appendDataset(out, ds, dsMetrics, env);
+        }
+        if (!compositeMetrics.isEmpty()) {
+            out.append("\n复合指标（基于已发布指标组合计算，可直接使用其 key）：\n");
+            for (Metric m : compositeMetrics) {
+                appendMetric(out, m, model);
+            }
         }
         if (!orphanMetrics.isEmpty()) {
             out.append("\n指标：\n");
@@ -122,6 +128,37 @@ final class IntentCatalogContext {
             }
         }
         return out.toString();
+    }
+
+    private static void placeMetrics(
+            Collection<Metric> metrics,
+            SemanticModel model,
+            Set<String> selectedDatasetKeys,
+            Map<String, List<Metric>> metricsByDataset,
+            List<Metric> compositeMetrics,
+            List<Metric> orphanMetrics) {
+        for (Metric metric : metrics) {
+            MetricCaliber caliber = defaultCaliber(model, metric);
+            String dsKey = caliber == null ? null : caliber.dataset();
+            if (dsKey != null && !dsKey.isBlank() && metricsByDataset.containsKey(dsKey)) {
+                metricsByDataset.get(dsKey).add(metric);
+                continue;
+            }
+            if (selectedDatasetKeys.isEmpty()) {
+                orphanMetrics.add(metric);
+                continue;
+            }
+            List<String> backing =
+                    model.datasetsOf(metric.key()).stream()
+                            .filter(metricsByDataset::containsKey)
+                            .distinct()
+                            .toList();
+            if (backing.size() == 1) {
+                metricsByDataset.get(backing.getFirst()).add(metric);
+            } else if (!backing.isEmpty() || (dsKey == null || dsKey.isBlank())) {
+                compositeMetrics.add(metric);
+            }
+        }
     }
 
     /** 判断字段或维度是否为自由文本备注类（不应在全库做盲目子串实体猜词）。 */
