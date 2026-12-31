@@ -1,0 +1,16 @@
+name: 准备 Maven
+description: 安装 JDK 并预取当前 Wrapper 指定的 Maven 发行包
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+        cache: maven
+    - uses: actions/cache@v4
+      with:
+        path: ~/.m2/wrapper/dists
+        key: mvnw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/.mvn/wrapper/maven-wrapper.properties', 'backend/mvnw') }}
+    - shell: bash
+      run: bash scripts/prepare-maven.sh
