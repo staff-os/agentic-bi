@@ -68,14 +68,19 @@ public final class EntityLookup {
         if (unread.isEmpty() && !qualified(question, hits, rest)) {
             return new Found(model, null);
         }
-        Map<String, EntityNames> names =
-                names(question, hits, unread, model, datasets, scope, turn);
+        Map<String, EntityNames> names = names(hits, unread, model, datasets, scope, turn);
         if (names.isEmpty()) {
             return new Found(model, null);
         }
         Map<String, Map<String, Set<String>>> found = new LinkedHashMap<>();
         for (Word word :
-                words(question, unread, hits, names, sources(hits, model, datasets, scope, turn))) {
+                words(
+                        question,
+                        unread,
+                        hits,
+                        names,
+                        shortMatchNames(question, names, model),
+                        sources(hits, model, datasets, scope, turn))) {
             ParseOutcome.Clarify ask = ambiguous(word, model);
             if (ask != null) {
                 return new Found(model, ask);
@@ -130,7 +135,6 @@ public final class EntityLookup {
     private record LookupTarget(Dataset ds, String dimension) {}
 
     private Map<String, EntityNames> names(
-            String question,
             List<SemanticSearch.Hit> hits,
             List<Leftover.Word> unread,
             SemanticModel model,
@@ -138,19 +142,14 @@ public final class EntityLookup {
             Scope scope,
             Turn turn) {
         List<LookupTarget> targets = new ArrayList<>();
-        String lowerQuestion = question.toLowerCase(Locale.ROOT);
         for (Dataset ds : sources(hits, model, datasets, scope, turn)) {
             for (var field : ds.fields()) {
                 String key = field.dimension();
                 Dimension d = key == null ? null : model.dimension(key).orElse(null);
-                // 已维护取值的维度以维护内容为准；自由文本备注列仅在问题明确点名该列时才参与查找。
+                // 已维护取值的维度以维护内容为准。
                 if (d == null
                         || !d.values().isEmpty()
                         || !SemanticSearch.visible(model, d.domain(), scope)) {
-                    continue;
-                }
-                if (IntentCatalogContext.isFreeTextNote(d.key(), d.name())
-                        && !explicitlyMentionsDimension(lowerQuestion, d)) {
                     continue;
                 }
                 targets.add(new LookupTarget(ds, d.key()));
@@ -172,6 +171,23 @@ public final class EntityLookup {
                 String name = model.dimension(key).map(Dimension::name).orElse("");
                 out.put(key, new EntityNames(name, List.copyOf(found)));
             }
+        });
+        return out;
+    }
+
+    /** 自由文本备注列允许完整取值精确命中，但未点名该列时不参与前缀/简称模糊匹配。 */
+    private static Map<String, EntityNames> shortMatchNames(
+            String question, Map<String, EntityNames> names, SemanticModel model) {
+        String lower = question.toLowerCase(Locale.ROOT);
+        Map<String, EntityNames> out = new LinkedHashMap<>();
+        names.forEach((key, entity) -> {
+            Dimension d = model.dimension(key).orElse(null);
+            if (d != null
+                    && IntentCatalogContext.isFreeTextNote(d.key(), d.name())
+                    && !explicitlyMentionsDimension(lower, d)) {
+                return;
+            }
+            out.put(key, entity);
         });
         return out;
     }
@@ -311,6 +327,7 @@ public final class EntityLookup {
             List<Leftover.Word> unread,
             List<SemanticSearch.Hit> hits,
             Map<String, EntityNames> names,
+            Map<String, EntityNames> shortNames,
             List<Dataset> sources) {
         List<Word> out = new ArrayList<>();
         StringBuilder left = new StringBuilder(" ".repeat(question.length()));
@@ -333,9 +350,11 @@ public final class EntityLookup {
             int next = i + 1;
             for (int to = Math.min(end, i + MAX_WORD); to - i >= 2; to--) {
                 Word word =
-                        whole(question, i, to) ? shortened(question.substring(i, to), names) : null;
+                        whole(question, i, to)
+                                ? shortened(question.substring(i, to), shortNames)
+                                : null;
                 if (word != null) {
-                    Word longer = extended(question, i, to, names);
+                    Word longer = extended(question, i, to, shortNames);
                     if (longer != null) {
                         word = longer;
                         to = i + longer.text().length();
