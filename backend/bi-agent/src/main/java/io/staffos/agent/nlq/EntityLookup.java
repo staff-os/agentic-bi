@@ -35,7 +35,7 @@ public final class EntityLookup {
     private static final int MAX_CHOICES = 6;
     private static final int MAX_WORD = 30;
     private static final Pattern UNREAD_WORD =
-            Pattern.compile(".*(?:\\p{IsHan}{2}|[A-Za-z][A-Za-z0-9级类型档等]|[0-9]{4}).*");
+            Pattern.compile("\\p{IsHan}|.*(?:\\p{IsHan}{2}|[A-Za-z][A-Za-z0-9级类型档等]|[0-9]{4}).*");
     private static final Pattern EXCLUDE_SUFFIX =
             Pattern.compile("(?:扣除|去掉|剔除|排除|不计入|不包含?)[^，,。；;]{1,30}的(部分|记录)[？?。]?$");
     private static final Pattern HAN_ONLY = Pattern.compile("\\p{IsHan}+");
@@ -245,6 +245,9 @@ public final class EntityLookup {
         Set<String> parts = new LinkedHashSet<>();
         for (Leftover.Word w : unread) {
             String text = w.text();
+            if (text.length() == 1) {
+                parts.add(text);
+            }
             for (int from = 0; from < text.length(); from++) {
                 for (int to = from + 2; to <= Math.min(text.length(), from + MAX_WORD); to++) {
                     parts.add(text.substring(from, to));
@@ -295,6 +298,7 @@ public final class EntityLookup {
         StringBuilder left = new StringBuilder(" ".repeat(question.length()));
         unread.forEach(w -> left.replace(w.at(), w.at() + w.text().length(), w.text()));
         full(question, names, hits, left, out);
+        single(question, unread, names, left, out);
         // 先保留完整取值。明确排除一组记录时，句尾的集合说明不能再作为另一个取值的简称。
         var suffix = EXCLUDE_SUFFIX.matcher(question);
         if (suffix.find()) {
@@ -367,6 +371,35 @@ public final class EntityLookup {
                         out.add(new Word(e.getKey(), e.getValue(), false));
                     }
                 });
+    }
+
+    /** 单字取值只认独立成词的位置，连同相邻的虚词一起记下，避免命中其他词里的同一个字。 */
+    private static void single(
+            String question,
+            List<Leftover.Word> unread,
+            Map<String, EntityNames> names,
+            StringBuilder left,
+            List<Word> out) {
+        for (Leftover.Word w : unread) {
+            if (w.text().length() != 1) {
+                continue;
+            }
+            List<Match> matches = new ArrayList<>();
+            names.forEach((dimension, entity) ->
+                    entity.exact(w.text()).forEach(v -> matches.add(new Match(dimension, v))));
+            String said = matches.isEmpty() ? null : bounded(question, w.at());
+            if (said != null) {
+                out.add(new Word(said, matches, false));
+                Conditions.blank(left, w.at(), w.at() + 1);
+            }
+        }
+    }
+
+    private static @Nullable String bounded(String question, int at) {
+        if (at + 1 < question.length() && "的呢、".indexOf(question.charAt(at + 1)) >= 0) {
+            return question.substring(at, at + 2);
+        }
+        return at > 0 && question.charAt(at - 1) == '看' ? question.substring(at - 1, at + 1) : null;
     }
 
     /** 「东院区」比已识别的「院区」更完整。 */
