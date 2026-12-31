@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
 import io.staffos.language.Vocabulary;
+import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
@@ -64,7 +65,7 @@ record UnitDivision(List<Hit> hits, Ratio ratio) {
             below = phrase.find() ? m : null;
             said = phrase;
         }
-        if (below == null || said == null || priced(above, below, cost, model)) {
+        if (below == null || said == null || priced(above, below, cost, model, scope)) {
             return null;
         }
         int at = said.start();
@@ -131,13 +132,14 @@ record UnitDivision(List<Hit> hits, Ratio ratio) {
                 .collect(Collectors.joining("|"));
     }
 
-    /** 已有「元/吨」这类单价指标时，可能问的是单价，不替用户决定。 */
+    /** 已有「元/吨」这类单价指标时，可能问的是单价，不替用户决定。用户查不了的指标不算。 */
     private static boolean priced(
-            Hit above, Metric below, MetricCaliber cost, SemanticModel model) {
+            Hit above, Metric below, MetricCaliber cost, SemanticModel model, Scope scope) {
         String money = Ratio.unit(above.key(), model);
         String basis = UnitRateRequirement.canonical(below.unit());
         return model.metrics().stream()
                 .filter(m -> !m.key().equals(above.key()) && !m.key().equals(below.key()))
+                .filter(m -> SemanticSearch.queryable(model, m, scope))
                 .filter(m ->
                         model.caliber(Objects.toString(m.defaultCaliber(), ""))
                                 .filter(c -> cost.dataset().equals(c.dataset()))
@@ -149,6 +151,7 @@ record UnitDivision(List<Hit> hits, Ratio ratio) {
                                 && UnitRateRequirement.canonical(u[1]).equals(basis));
     }
 
+    /** 库存、余额也按 SUM 聚合，但一段时间只取期末值，不能与期间合计相除。 */
     private static @Nullable MetricCaliber sum(String metric, SemanticModel model) {
         Metric m = model.metric(metric).orElse(null);
         if (m == null || m.unit().isBlank() || m.unit().matches(".*[/／%％].*")) {
@@ -156,7 +159,11 @@ record UnitDivision(List<Hit> hits, Ratio ratio) {
         }
         MetricCaliber c = model.caliber(Objects.toString(m.defaultCaliber(), "")).orElse(null);
         var aggregation = c == null ? null : c.aggregation();
-        return aggregation != null && aggregation.fn() == AggFunction.SUM ? c : null;
+        return aggregation != null
+                        && aggregation.fn() == AggFunction.SUM
+                        && c.additivity() == Additivity.ADDITIVE
+                ? c
+                : null;
     }
 
     private static boolean sameRows(MetricCaliber a, @Nullable MetricCaliber b) {
