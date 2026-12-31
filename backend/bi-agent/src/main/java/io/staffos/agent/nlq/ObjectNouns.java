@@ -121,7 +121,9 @@ final class ObjectNouns {
         return out;
     }
 
-    /** 「按剧团常驻城市」是按城市分组，剧团只说明这是谁的城市。两个字段要来自同一张关联表，「按门店品类」仍是两层。 */
+    /**
+     * 「按剧团常驻城市」是按城市分组，剧团只说明这是谁的城市。两个字段要来自同一张关联表，「按门店品类」仍是两层。别处还单独要求按剧团分组时保留剧团。
+     */
     static Set<String> owners(
             String question, List<Hit> hits, List<String> metrics, SemanticModel model) {
         Set<String> out = new LinkedHashSet<>();
@@ -140,12 +142,39 @@ final class ObjectNouns {
                                         Pattern.CASE_INSENSITIVE)
                                 .matcher(question)
                                 .find()
-                        && related(owner.key(), of.key(), metrics, model)) {
+                        && related(owner.key(), of.key(), metrics, model)
+                        && !asked(question, owner, hits)) {
                     out.add(owner.key());
                 }
             }
         }
         return out;
+    }
+
+    /** 「按车队驻地城市和车队」除了修饰城市，还单独要求按车队分组。「车队数」「车队类型」是别的字段，不算。 */
+    private static boolean asked(String question, Hit owner, List<Hit> hits) {
+        String name = owner.matchedText();
+        String rest = question;
+        for (Hit h : hits) {
+            String text = h.matchedText();
+            boolean longerName = text.startsWith(name);
+            if (h.key().equals(owner.key()) || !longerName && h.kind() != Kind.DIMENSION) {
+                continue;
+            }
+            String longer =
+                    longerName
+                            ? Pattern.quote(text)
+                            : Pattern.quote(name) + "的?" + Pattern.quote(text);
+            rest = Pattern.compile(longer, Pattern.CASE_INSENSITIVE).matcher(rest).replaceAll("#");
+        }
+        return !GroupingTerms.excluded(question, name)
+                && Pattern.compile(
+                                "(?:按照?|各个?|每一?个?|不同|分|和|与|及|跟|、)\\s*"
+                                        + Pattern.quote(name)
+                                        + "(?!数)",
+                                Pattern.CASE_INSENSITIVE)
+                        .matcher(rest)
+                        .find();
     }
 
     private static boolean related(
