@@ -338,11 +338,21 @@ public class AgentConfig {
                                                 mode.name(),
                                                 "result",
                                                 result.name())
+                                        .increment(),
+                        (aspect, status) ->
+                                meters.counter(
+                                                "bi.question.requirement",
+                                                "mode",
+                                                mode.name(),
+                                                "aspect",
+                                                aspect.name(),
+                                                "status",
+                                                status.name())
                                         .increment());
         service.languageObserver((lang, result) ->
                 meters.counter("bi.question.multilingual", "mode", lang, "result", result)
                         .increment());
-        service.queryChecks(mode, check.observer());
+        service.queryChecks(check);
         return check;
     }
 

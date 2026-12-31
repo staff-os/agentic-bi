@@ -6,7 +6,13 @@ import type { BiWorld } from '../support/world.ts'
 
 const root = '/api/v1/ontology'
 const settings = root + '/explore/pilots'
-type Modes = { revision: number; language: string; multiFact: boolean; temporal: boolean }
+type Modes = {
+  revision: number
+  language: string
+  multiFact: boolean
+  temporal: boolean
+  businessChatMode: string
+}
 
 async function prepare(world: BiWorld, update = false) {
   const admin = await signedIn('ada')
@@ -113,11 +119,14 @@ After({ tags: '@query-pilots' }, async function (this: BiWorld) {
   const actor = await signedIn('ada')
   try {
     const current = await send<Modes>(actor.api, actor.token, 'get', settings)
-    if (current.revision === previous.revision + 1)
+    if (current.revision === previous.revision + 1) {
       await send(actor.api, actor.token, 'put', settings, {
         ...previous,
         revision: current.revision,
       })
+      const restored = await send<Modes>(actor.api, actor.token, 'get', settings)
+      expect(restored).toEqual({ ...previous, revision: current.revision + 1 })
+    }
   } finally {
     await actor.api.dispose()
   }

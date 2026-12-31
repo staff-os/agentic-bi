@@ -8,6 +8,7 @@ import io.staffos.agent.nlq.Turn;
 import io.staffos.app.diagnostics.Diagnostics;
 import io.staffos.app.intelligence.AnswerEvidence;
 import io.staffos.app.intelligence.BusinessExplorer;
+import io.staffos.app.intelligence.BusinessTurnService;
 import io.staffos.app.store.QuestionFiles;
 import io.staffos.app.store.SessionSearch;
 import io.staffos.common.Scope;
@@ -77,11 +78,16 @@ public class SessionController {
     private final SessionReports reports;
     private final AnswerEvidence evidence;
     private final BusinessExplorer explorer;
+    private final BusinessTurnService business;
     private final QuestionFiles files;
 
     /** 会话只读服务，原始事件仍须经权限复核。 */
     @org.springframework.stereotype.Component
-    public record Readers(SessionSearch search, SessionReports reports, AnswerEvidence evidence) {}
+    public record Readers(
+            SessionSearch search,
+            SessionReports reports,
+            AnswerEvidence evidence,
+            BusinessTurnService business) {}
 
     public SessionController(
             AgentService agent,
@@ -96,6 +102,7 @@ public class SessionController {
         this.files = files;
         this.explorer = explorer;
         this.evidence = readers.evidence();
+        this.business = readers.business();
         this.models = models;
         this.search = readers.search();
         this.reports = readers.reports();
@@ -126,7 +133,8 @@ public class SessionController {
             @Nullable Boolean fresh,
             @Valid @Nullable Choice choice,
             @Nullable @Size(max = 3) List<@NotBlank @Size(max = 64) String> datasets,
-            @Nullable @Size(max = 64) String modelId) {}
+            @Nullable @Size(max = 64) String modelId,
+            @Nullable Integer businessCardsVersion) {}
 
     /**
      * Changes to a session.
@@ -180,6 +188,7 @@ public class SessionController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteSession(@PathVariable String id) {
         agent.deleteSession(id, CurrentScope.get());
+        business.clear(id);
         evolution.forget(id, CurrentScope.get());
         return ResponseEntity.noContent().build();
     }
@@ -202,11 +211,14 @@ public class SessionController {
                                 : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
                         datasets,
                         modelId);
-        try (var pending = agent.reserveAsk(id, msg.text(), scope, how)) {
+        var route = business.route();
+        try (var pending =
+                agent.businessRouter().reserveAsk(id, msg.text(), scope, how, route::dispatch)) {
             models.validateSelection(scope, modelId);
             if (file == null
                     && c == null
                     && explorer.explain(id, msg.text(), scope, how.datasets())) {
+                business.clear(id);
                 return ResponseEntity.accepted()
                         .body(
                                 Map.of(
@@ -229,8 +241,15 @@ public class SessionController {
             } else {
                 file.run(validate);
             }
+            if (file == null
+                    && c == null
+                    && Integer.valueOf(1).equals(msg.businessCardsVersion())) {
+                route.inspect(id, scope, msg.text(), how.datasets(), how.fresh());
+            }
             List<SettlementCard> cards =
-                    file == null ? evolution.observe(id, msg.text(), scope) : List.of();
+                    file == null && !route.business()
+                            ? evolution.observe(id, msg.text(), scope)
+                            : List.of();
             for (SettlementCard card : cards) {
                 events.append(id, "settlement_proposed", Map.of("card", card));
             }
@@ -238,6 +257,9 @@ public class SessionController {
                     executor.execute(
                             io.staffos.common.OperationContext.wrap(() -> {
                                 try {
+                                    if (!route.business()) {
+                                        business.clear(id);
+                                    }
                                     if (file == null) {
                                         task.run();
                                     } else {
@@ -260,14 +282,45 @@ public class SessionController {
         }
     }
 
+    private SessionEvent visible(SessionEvent e, Scope scope) {
+        return business.visible(evidence.visible(agent.visibleEvent(e, scope), scope), scope);
+    }
+
+    @Audited("business.action")
+    @PostMapping("/{id}/business-actions")
+    public ResponseEntity<Map<String, Object>> businessAction(
+            @PathVariable String id, @RequestBody BusinessTurnService.Action action) {
+        var scope = CurrentScope.get();
+        var ready = new java.util.concurrent.atomic.AtomicReference<Runnable>();
+        try (var pending = agent.businessRouter().reserveTurn(id, scope, () -> ready.get().run())) {
+            ready.set(
+                    business.action(
+                            id,
+                            scope,
+                            action,
+                            r ->
+                                    scope.hasRole(Access.SQL_EXPLORER)
+                                            ? r
+                                            : QueryController.masked(r)));
+            pending.submit(executor);
+            return ResponseEntity.accepted()
+                    .body(
+                            Map.of(
+                                    "operationId",
+                                    Diagnostics.currentId(),
+                                    "accepted",
+                                    true,
+                                    "settlementCards",
+                                    0));
+        }
+    }
+
     @GetMapping("/{id}/history")
     public List<SessionEvent> history(
             @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
         Scope scope = CurrentScope.get();
         agent.session(id, scope);
-        return events.after(id, after).stream()
-                .map(e -> evidence.visible(agent.visibleEvent(e, scope), scope))
-                .toList();
+        return events.after(id, after).stream().map(e -> visible(e, scope)).toList();
     }
 
     /** A report of the conversation as a Markdown file; SQL only for those allowed to see it. */
@@ -305,8 +358,7 @@ public class SessionController {
                         Math.max(0, from),
                         diagnostics::gap,
                         e -> {
-                            if (output.event(
-                                    evidence.visible(agent.visibleEvent(e, scope), scope))) {
+                            if (output.event(visible(e, scope))) {
                                 diagnostics.sent(e, from > 0);
                             }
                         });

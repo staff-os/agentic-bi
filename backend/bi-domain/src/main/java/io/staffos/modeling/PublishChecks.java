@@ -24,10 +24,9 @@ final class PublishChecks {
     static void joinIssues(JoinSpec j, JoinCheck c, List<Issue> issues) {
         String target = "join:" + j.alias();
         if (j.evidence() != null) {
-            String risk = RelationFinder.quality(c);
+            String risk = c.error() == null ? RelationFinder.quality(c) : c.error();
             if (risk != null) {
-                issues.add(
-                        Issue.error(target, "自动关联未通过复核：" + (c.error() == null ? risk : c.error())));
+                issues.add(Issue.error(target, "自动关联未通过复核：" + risk));
             }
             return;
         }

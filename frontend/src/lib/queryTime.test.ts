@@ -26,6 +26,7 @@ describe('实际统计范围', () => {
     const actual = { ...query, time: { range: { relative: 'this_month' } } }
     expect(effectiveQuery({ effectiveQuery: actual, query })).toBe(actual)
     expect(effectiveQuery({ query })).toBe(query)
+    expect(effectiveQuery({ source: 'ontology', query, effectiveQuery: actual })).toBeUndefined()
     expect(effectiveQuery(undefined)).toBeUndefined()
   })
   it('来源行说明默认依据和实际日期，堆叠提示只保留其他警告', () => {

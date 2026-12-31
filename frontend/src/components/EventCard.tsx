@@ -28,6 +28,8 @@ import { ApiError, api } from '../lib/api'
 import { MeaningCorrection } from './MeaningCorrection'
 import { specialMeasure } from '../lib/dashboard'
 import { canAlertOn } from '../lib/alertFromAnswer'
+import { BusinessChoiceCard } from './chat/BusinessChoiceCard'
+import type { BusinessControls } from '../lib/business'
 import { effectiveQuery, resultTime } from '../lib/queryTime'
 import {
   answerExtras,
@@ -755,6 +757,7 @@ function AnswerCard({
 
 /** One event of the conversation. Plans are rendered with their latest node states. */
 export function EventCard({
+  business,
   event,
   planNodes,
   planConfirmed,
@@ -772,6 +775,7 @@ export function EventCard({
   datasetNames = new Map(),
 }: {
   event: SessionEvent
+  business?: BusinessControls
   /** Dataset names by key, for an answer's data source line. */
   datasetNames?: ReadonlyMap<string, string>
   planNodes: Record<string, TaskNode[]>
@@ -842,6 +846,9 @@ export function EventCard({
           )}
         </section>
       )
+    case 'business_clarification':
+    case 'business_preview':
+      return <BusinessChoiceCard event={event} controls={business} onRevise={onRevise} />
     case 'clarification':
       if (!clarifyOptions(p).length) {
         return (

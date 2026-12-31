@@ -21,7 +21,7 @@
 | quality | 新鲜度 过期数据 质量 覆盖率 | sam 企业→数据集→数据更新 | 核对实际更新时间及覆盖范围，缺失不当作健康 | freshness/data-freshness freshness/quality-coverage |
 | planning | 整库建模 批量建模 候选草稿 | sam 企业→数据集→整库建模 | 核对建议审批、恢复及草稿范围 | modeling/modeling-plans |
 | pilots | 多语言问数 对象查询 问数试点 | ada 配置试点，alice 提问 | 核对已发布别名和确认前禁止取数 | modeling/query-pilots |
-| modeling | 建模 业务对象 计算字段 口径切换 SQL 数据集目录 发布指标 | sam 企业→数据集→字段与指标→发布→询问 | 校验血缘、关联、时间口径，未发布项不可用 | modeling/auto-model modeling/business-object modeling/calculated-fields modeling/dataset-catalog modeling/dataset-modeling modeling/date-switch modeling/sql-rules |
+| modeling | 建模 业务对象 计算字段 口径切换 SQL 数据集目录 发布指标 关联复验 | sam 企业→数据集→字段与指标→发布→询问，ada 发布检查→全量核验→复验已发布关联 | 校验血缘、关联、时间口径，未发布项不可用，未确认不得全量扫描 | modeling/auto-model modeling/business-object modeling/calculated-fields modeling/dataset-catalog modeling/dataset-modeling modeling/date-switch modeling/sql-rules |
 | metrics | 指标目录 数据血缘 影响分析 指标管理 口径治理 审批 | sam 企业→指标目录或数据血缘，alice 提报 | 追踪上下游、确认人和版本，驳回不能生效，展示评审意见 | metrics/catalog metrics/impact metrics/lineage-center metrics/metric-management governance/caliber-settlement workbench/field-lineage |
 | goals | 经营目标 目标进度 目标版本 | alice 或 ada 企业→经营目标→版本和进度 | 核对实际值、口径和已发布版本，草稿不影响现有进度 | goals/progress goals/versions |
 | access | 数据权限 租户权限 越权 行权限 列权限 脱敏 | ada 企业→数据权限，guest 我的数据→问数 | guest 能查订单不能查 GMV，比较授权行与掩码，拒绝信息不泄露字段 | permission/data-permissions chat/metric-access |

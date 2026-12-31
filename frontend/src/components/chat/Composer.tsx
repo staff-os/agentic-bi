@@ -2,9 +2,19 @@ import { Button } from '@heroui/react'
 import { isQuestionFile, type QuestionFile } from '../../lib/questionFiles'
 import { FileAttachment, FilePrompt } from './FileAttachment'
 import type { useFileAttachment } from './useFileAttachment'
-import { BiSelect } from '../ui'
+import { ActionMenu, BiSelect } from '../ui'
 import { defaultLabel, type ModelOptions } from '../../lib/models'
-import { AtSign, Database, Paperclip, History, Search, SendHorizontal, X } from 'lucide-react'
+import {
+  Ellipsis,
+  SlidersHorizontal,
+  AtSign,
+  Database,
+  Paperclip,
+  History,
+  Search,
+  SendHorizontal,
+  X,
+} from 'lucide-react'
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import {
   dropMention,
@@ -29,6 +39,7 @@ export function Composer({
   onModelChange,
   onRefreshModels,
   onBusiness,
+  businessChat,
   attachment,
   file,
   fileNotice,
@@ -50,6 +61,7 @@ export function Composer({
   onModelChange: (id: string) => void
   onRefreshModels: () => void
   onBusiness?: () => void
+  businessChat?: boolean
   attachment: ReturnType<typeof useFileAttachment>
   file?: QuestionFile
   fileNotice?: string
@@ -409,16 +421,29 @@ export function Composer({
               <History size={14} aria-hidden="true" />
             </button>
           </div>
-          {!usingFile && onBusiness && (
-            <button
-              type="button"
-              className="bi-link-btn text-xs"
-              onClick={onBusiness}
-              disabled={busy}
-            >
-              对象问数
-            </button>
-          )}
+          {!usingFile &&
+            onBusiness &&
+            (businessChat ? (
+              <div className="shrink-0 [&_.menu]:top-auto [&_.menu]:right-auto [&_.menu]:bottom-full [&_.menu]:left-1/2 [&_.menu]:mb-1.5 [&_.menu]:-translate-x-1/2">
+                <ActionMenu
+                  iconOnly
+                  label="更多"
+                  isDisabled={busy}
+                  actions={[{ label: '高级查询', icon: SlidersHorizontal, onSelect: onBusiness }]}
+                >
+                  <Ellipsis className="size-4" aria-hidden="true" />
+                </ActionMenu>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="bi-link-btn text-xs"
+                onClick={onBusiness}
+                disabled={busy}
+              >
+                对象问数
+              </button>
+            ))}
           {usingFile ? (
             <span className="hidden truncate text-xs text-muted @min-[300px]:inline">
               本地规则引擎

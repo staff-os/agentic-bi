@@ -13,6 +13,7 @@ import {
   type ValueOption,
   type Prepared,
 } from '../../lib/business'
+import { BusinessPreview } from './BusinessChoiceCard'
 import { KINDS, TIME_MODES } from '../../lib/ontology'
 import { BiDialog, BiSelect } from '../ui'
 import { Field } from '../Field'
@@ -161,7 +162,7 @@ export default function BusinessDialog({
   }
   return (
     <BiDialog
-      title="对象问数"
+      title={pilots?.businessChatMode === 'ACTIVE' ? '高级查询' : '对象问数'}
       busy={busy}
       wide
       onClose={close}
@@ -190,12 +191,7 @@ export default function BusinessDialog({
     >
       {preview ? (
         <div className="flex flex-col gap-3 text-sm">
-          <h3 className="font-semibold">{preview.title}</h3>
-          <ul>
-            {preview.descriptions.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
+          <BusinessPreview title={preview.title} descriptions={preview.descriptions} />
           {!writing && value && <p>筛选取值：{values?.find((v) => v.id === value)?.label}</p>}
           <p className="text-muted">
             条件只在本会话内有效，五分钟后需要重新确认。
@@ -204,7 +200,7 @@ export default function BusinessDialog({
         </div>
       ) : (
         <>
-          {(pilots?.multiFact || pilots?.temporal) && (
+          {pilots?.businessChatMode !== 'ACTIVE' && (pilots?.multiFact || pilots?.temporal) && (
             <div className="bi-choice-group mb-4" role="radiogroup" aria-label="对象问数方式">
               <label className="bi-choice">
                 <input

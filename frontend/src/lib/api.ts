@@ -103,6 +103,7 @@ import type {
   JoinSuggestion,
   Options,
   PublishResult,
+  RelationAudit,
   SqlCheckResult,
   Validation,
 } from './dataset'
@@ -522,7 +523,7 @@ export const api = {
       `/api/v1/sessions/${sessionId}/messages`,
       {
         method: 'POST',
-        body: JSON.stringify(messageBody(text, opts)),
+        body: JSON.stringify({ ...messageBody(text, opts), businessCardsVersion: 1 }),
       },
     ),
   questions: {
@@ -1125,8 +1126,12 @@ function datasetApi() {
     trial: (key: string, draft: DatasetSpec, metric: string) =>
       post<QueryResult>(`${one(key)}/metrics/${encodeURIComponent(metric)}/trial`, draft),
     validate: (key: string, draft?: DatasetSpec) => post<Validation>(`${one(key)}/validate`, draft),
-    publish: (key: string, version: number) =>
-      post<PublishResult>(`${one(key)}/publish?version=${version}`),
+    validateFull: (key: string, version: number) =>
+      post<Validation>(`${one(key)}/validate?version=${version}&full=true`),
+    auditPublished: (key: string, version: number) =>
+      post<RelationAudit[]>(`${one(key)}/relation-audit?version=${version}`),
+    publish: (key: string, version: number, full = false) =>
+      post<PublishResult>(`${one(key)}/publish?version=${version}${full ? '&full=true' : ''}`),
     activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
   }
 }

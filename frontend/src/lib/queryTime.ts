@@ -3,6 +3,8 @@ import type { QueryResult, SessionEvent } from './types'
 
 /** 保留用户原始问题，只有跨入口复用时优先读取引擎实际采用的查询。 */
 export function effectiveQuery(payload: SessionEvent['payload'] | undefined) {
+  // 对象计划依赖专用语义视图，普通查询无法重放其归属条件。
+  if (payload?.source === 'ontology') return undefined
   return (payload?.effectiveQuery ?? payload?.query) as SemanticQuery | undefined
 }
 

@@ -22,7 +22,8 @@ public enum RequestGroup {
     static RequestGroup of(String method, String route) {
         if ("POST".equals(method)) {
             return switch (route) {
-                case "/api/v1/sessions/{id}/messages" -> QUESTION;
+                case "/api/v1/sessions/{id}/messages", "/api/v1/sessions/{id}/business-actions" ->
+                        QUESTION;
                 case "/api/v1/diagnostics/operations/{id}/receipt" -> RECEIPT;
                 default -> GENERAL;
             };

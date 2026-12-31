@@ -26,6 +26,8 @@
 
 ## 3. 构建与验证门禁
 
+修改[问数准确性三项核验](docs/design/nlq-accuracy-p0.md)时，联跑 NumberAuditTest、PaymentAuditTest、BindingAuditTest、QuestionEvidenceTest、QuestionCheckTest、BusinessPlanCheckTest、BusinessTurnApiTest、QuestionEvaluationTest、JoinAuditTest、RelationAuditTest、RelationAuditApiTest、AutoModelerTest、ApiContractTest、@relation-audit 与 @business-chat。对照 OFF、SHADOW、ACTIVE 的逐题结果，缺参考、截断或未覆盖不得计为数字正确。对话对象确认区分统计范围和归属时点。普通目录不主动全量扫库，自动关联超出有限核验范围须由管理员显式授权复验，发布时重新检查。
+
 修改[问数请求限流](docs/design/question-limits.md)时，联跑 GovernanceTest、RateLimitInterceptorTest、RequestLimitApiTest、QuestionGateTest、AgentApiTest、SessionStreamTest、api.test.ts、useModelOptions.test.tsx 和 @question-conflict。核对同账号跨会话共享额度、不同租户隔离、读历史与提问互不占用、回执和事件流分别计数。429 后只允许事件流自动重连，不能自动重发写请求。修改文件口径展示时核对 lineage.test.ts、@chat-upload、@field-lineage，确认切回旧回答仍展示该轮的口径。
 
 无人值守工单按 [bi-unattended](.agents/skills/bi-unattended/SKILL.md) 处理。默认一次 drain 后退出，模型只提出本地候选。执行器变更须跑 python -B -m unittest discover -s scripts/bi_worker，真实构建限定在测试环境。
@@ -43,6 +45,8 @@
 修改[整库模型推断与实体对齐](docs/design/semantic-inference.md)时，回归 SemanticInferenceTest、SemanticModelingApiTest、EntityEvidenceTest、ColumnEvidenceTest、SharedDimensionsTest、ModelingPlanApiTest、ModelUsageFailureTest、BusinessMeasuresTest、QuestionEvaluationTest、@modeling-plans、@auto-model、@query-pilots、@models 和 @operation-desk。模型回归用回环替身，独立验收的合成材料和结果放仓库外。核对公开字段范围、关闭零调用、观察不写入、反查失败、原名冲突、复合键配对、角色歧义、发布前凭证失效。确认与恢复不得再次请求生成别名。
 
 修改[问数 P0](docs/design/nlq-p0-delivery.md)时按范围追加 BindingAuditTest、EvaluationDiagnosisTest、ProfileBindingTest、OntologyEnrichmentApiTest、AutoModelApiTest、QuestionCheckTest、CatalogRequestTest 与 PlanVerifierTest。对照 OFF、SHADOW、ACTIVE 和 `-Dbi.eval.nlu=true` 的结果。核查示例与画像的来源、字段绑定和权限。未覆盖或缺参考轮次不得标为正确，独立盲测材料和逐题成绩放在仓库外。
+
+修改[对话中的对象问数](docs/design/unified-business-questions.md)时，联跑 BusinessRoutingTest、BusinessTurnApiTest、QuestionGateTest、AgentApiTest、SessionStreamTest、QuestionPilotTest、OntologyApiTest、HistoricalPostgresTest、ApiContractTest、QuestionEvaluationTest、BusinessChoiceCard.test.tsx、workspace.test.ts、@business-chat、@query-pilots 和 @question-conflict。验证三种模式、旧客户端、范围切换、补充条件、重复确认和撤票。确认前不得执行结果查询，统计时间与观察时点分开核对。
 
 修改[问数 P2](docs/design/nlq-p2-delivery.md)时联跑 MultilingualQueriesTest、GroupingTermsTest、FollowUpTest、TableWordingTest、SemanticQueryContextPackerTest、QuestionPilotTest、RelationBindingTest、HistoricalPostgresTest、OntologyApiTest、ApiContractTest、QuestionEvaluationTest、business.test.ts、@query-pilots 与 @business-object。分开核对多语言关闭、观察和生效，确认前不得取数。每个事实的授权、时间、身份与关系凭证分别验证。跨事实核对缺侧、空值、零分母及切换时点。真实驱动仅使用专用隔离库。自动建模与人工确认模型分开评分，首测和工程复测分开报告。
 

@@ -1,0 +1,50 @@
+---
+dataSources:
+  - {key: ledger, dialect: h2, description: 门店支付工程回归库}
+domains:
+  - {key: retail, name: 零售, owner: operations, visibleRoles: []}
+rowPolicies:
+  - {dimension: company, attribute: company}
+dimensions:
+  - {key: company, name: 组织, domain: retail, type: normal}
+  - {key: store_key, name: 门店, domain: retail, type: normal}
+datasets:
+  - key: payments
+    name: 门店支付
+    domain: retail
+    type: star
+    grain: 一笔支付
+    dataSource: ledger
+    baseTable: paid
+    baseAlias: p
+    joins:
+      - {table: shops, alias: s, on: p.org = s.org AND p.shop = s.shop, cardinality: many_to_one}
+    timeField: paid_on
+    freshnessSla: T+1 06:00
+    fields:
+      - {key: paid_on, expr: p.paid_on, dataType: date, semanticType: time, sensitivity: 0, description: 支付日期}
+      - {key: company, expr: p.org, dataType: varchar, semanticType: dimension, sensitivity: 0, dimension: company, description: 组织}
+      - {key: store_key, expr: s.store_key, dataType: varchar, semanticType: dimension, sensitivity: 0, dimension: store_key, description: 门店}
+      - {key: paid_amount, expr: p.amount, dataType: decimal, semanticType: measure, sensitivity: 1, description: 实收金额（元）}
+metrics:
+  - key: paid_total
+    name: 实收金额
+    description: 原始实收合计
+    domain: retail
+    type: atomic
+    unit: 元
+    format: currency
+    polarity: higher_better
+    defaultCaliber: paid_total@v1
+    owner: operations
+calibers:
+  - id: paid_total@v1
+    metric: paid_total
+    version: 1
+    dataset: payments
+    aggregation: {fn: sum, field: paid_amount}
+    timeField: paid_on
+    additivity: additive
+    scenario: 已支付交易
+    status: active
+    approver: operations

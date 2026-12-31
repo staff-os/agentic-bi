@@ -9,6 +9,7 @@ import io.staffos.app.intelligence.BusinessQuery.Selection;
 import io.staffos.common.BiException;
 import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
+import io.staffos.query.time.ResolvedTime.Period;
 import io.staffos.query.time.Today;
 import io.staffos.semantic.model.OntologyAsset.Ref;
 import io.staffos.semantic.model.SemanticModel;
@@ -33,24 +34,40 @@ final class ObjectQuestion {
     private @Nullable String observed;
     private @Nullable String grain;
     private String text;
+    private @Nullable Ref target;
+    private @Nullable String sourceName;
+    private final Set<String> possibleGroups = new LinkedHashSet<>();
+    private final Set<Measure> possibleMeasures = new LinkedHashSet<>();
 
-    private record Word(String label, @Nullable Measure measure, @Nullable String group) {}
+    private record Word(
+            String label, @Nullable Measure measure, @Nullable String group, @Nullable Ref target) {
+        Word(String label, @Nullable Measure measure, @Nullable String group) {
+            this(label, measure, group, null);
+        }
+    }
 
-    private ObjectQuestion(String raw, Browse catalog, SemanticModel model, Today clock) {
+    /** 本轮按原文读取的条件。仅当缺项可显式补齐时保留草稿。 */
+    record Reading(
+            List<Measure> measures,
+            List<String> groups,
+            @Nullable String grain,
+            @Nullable String calculation,
+            @Nullable String mode,
+            @Nullable String observed,
+            @Nullable Period interval,
+            @Nullable Ref target) {}
+
+    private ObjectQuestion(String raw, Browse catalog, Today clock) {
         this.clock = clock;
         this.catalog = catalog;
         if (raw.chars().anyMatch(Character::isISOControl)) {
             throw unclear();
         }
-        text =
-                ObjectGrammar.CALENDAR
-                        .matcher(normalize(raw).replaceFirst("[?。]$", ""))
-                        .replaceAll(m ->
-                                LocalDate.of(
-                                                Integer.parseInt(m.group(1)),
-                                                Integer.parseInt(m.group(2)),
-                                                Integer.parseInt(m.group(3)))
-                                        .toString());
+        text = calendar(raw);
+    }
+
+    ObjectQuestion(String raw, Browse catalog, SemanticModel model, Today clock) {
+        this(raw, catalog, clock);
         Set<String> dimensions = new LinkedHashSet<>();
         for (var card : catalog.objects()) {
             for (var m : card.metrics()) {
@@ -85,6 +102,17 @@ final class ObjectQuestion {
         words.sort(Comparator.comparingInt((Word w) -> w.label().length()).reversed());
     }
 
+    static String calendar(String raw) {
+        return ObjectGrammar.CALENDAR
+                .matcher(normalize(raw).replaceFirst("[?。]$", ""))
+                .replaceAll(m ->
+                        LocalDate.of(
+                                        Integer.parseInt(m.group(1)),
+                                        Integer.parseInt(m.group(2)),
+                                        Integer.parseInt(m.group(3)))
+                                .toString());
+    }
+
     private static String normalize(String s) {
         return Vocabulary.normalize(s);
     }
@@ -104,27 +132,8 @@ final class ObjectQuestion {
     }
 
     private Selection bind(String session, List<String> datasets) {
-        var explicit = ObjectGrammar.RANGE.matcher(text);
-        TimeRange window = null;
-        if (explicit.find()) {
-            window =
-                    TimeRange.absolute(
-                            LocalDate.parse(explicit.group(1)), LocalDate.parse(explicit.group(2)));
-            text = explicit.replaceFirst(" ");
-        }
-        attribution();
-        if (window == null) {
-            window = period();
-        }
-        var interval = clock.period(window);
-        var unit = ObjectGrammar.GRAIN.matcher(text);
-        if (unit.find()) {
-            grain = ObjectGrammar.grain(unit.group());
-            text = unit.replaceFirst(" ");
-        }
-        var structure = readWords();
-        String calc = ObjectGrammar.operation(structure, mode != null);
-        var links = paths();
+        var reading = read(false);
+        var interval = java.util.Objects.requireNonNull(reading.interval());
         return new Selection(
                 session,
                 datasets,
@@ -136,9 +145,191 @@ final class ObjectQuestion {
                 observed,
                 interval.start(),
                 interval.end(),
-                links,
-                calc,
+                paths(),
+                reading.calculation(),
                 grain);
+    }
+
+    Reading read(boolean conversation) {
+        TimeRange window = range();
+        if (conversation) {
+            qualifiedAssignment();
+        }
+        if (mode == null) {
+            attribution();
+        }
+        if (window == null) {
+            window = period();
+        }
+        if (window == null && !conversation) {
+            throw invalid("TIME_ROLE_REQUIRED", "请明确本次统计时间，例如上月或一个完整起止区间");
+        }
+        var interval = window == null ? null : clock.period(window);
+        var unit = ObjectGrammar.GRAIN.matcher(text);
+        if (unit.find()) {
+            grain = ObjectGrammar.grain(unit.group());
+            text = unit.replaceFirst(" ");
+        }
+        if (conversation) {
+            addTargetNames();
+        }
+        var structure = readWords(conversation);
+        String calc = ObjectGrammar.operation(structure, mode != null);
+        if (conversation && measures.size() != 1) {
+            throw unclear();
+        }
+        if (sourceName != null) {
+            possibleMeasures.removeIf(m ->
+                    catalog.objects().stream()
+                            .noneMatch(card ->
+                                    card.ref().equals(m.asset())
+                                            && names(card, m.metric()).contains(sourceName)));
+        }
+        return new Reading(
+                List.copyOf(possibleMeasures),
+                List.copyOf(possibleGroups),
+                grain,
+                calc,
+                mode,
+                observed,
+                interval,
+                target);
+    }
+
+    private @Nullable TimeRange range() {
+        var explicit = ObjectGrammar.RANGE.matcher(text);
+        if (!explicit.find()) {
+            return null;
+        }
+        var range =
+                TimeRange.absolute(
+                        LocalDate.parse(explicit.group(1)), LocalDate.parse(explicit.group(2)));
+        text = explicit.replaceFirst(" ");
+        return range;
+    }
+
+    static @Nullable Period supplement(String input, Today clock) {
+        var question = new ObjectQuestion(input, new Browse(List.of(), List.of()), clock);
+        var range = question.range();
+        if (range == null) {
+            range = question.period();
+        }
+        return range != null && question.text.isBlank() ? clock.period(range) : null;
+    }
+
+    /** 来源或目标限定词必须命中同一条已发布关系，不能把任意业务名当成语气词。 */
+    private void addTargetNames() {
+        var additions = new ArrayList<Word>();
+        for (var card : catalog.objects()) {
+            var name = normalize(card.label());
+            if (name.isEmpty() || !text.contains(name)) {
+                continue;
+            }
+            for (var word : words) {
+                if (word.group() == null || !text.contains(word.label())) {
+                    continue;
+                }
+                for (String role : ObjectGrammar.roles()) {
+                    String qualified = name + role + word.label();
+                    if (text.contains(qualified)) {
+                        additions.add(new Word(qualified, null, word.group(), card.ref()));
+                    }
+                }
+            }
+        }
+        if (!additions.isEmpty()) {
+            words.addAll(additions);
+            words.sort(Comparator.comparingInt((Word w) -> w.label().length()).reversed());
+        }
+    }
+
+    private void qualifiedAssignment() {
+        var current = ObjectGrammar.CURRENT.matcher(text);
+        var specified = ObjectGrammar.SPECIFIED.matcher(text);
+        if (current.find()) {
+            mode = "AS_OF";
+            observed = clock.today().toString();
+            text = current.replaceFirst(" ");
+            return;
+        }
+        if (specified.find()) {
+            mode = "AS_OF";
+            text = specified.replaceFirst(" ");
+            return;
+        }
+        if (!ObjectGrammar.EVENT.matcher(text).find()
+                && !ObjectGrammar.DAY_CUE.matcher(text).find()) {
+            return;
+        }
+        var names =
+                catalog.objects().stream()
+                        .flatMap(card -> names(card, null).stream())
+                        .filter(text::contains)
+                        .distinct()
+                        .sorted(Comparator.comparingInt(String::length).reversed())
+                        .toList();
+        for (String name : names) {
+            var event = ObjectGrammar.sourceEvent(name).matcher(text);
+            if (event.find()) {
+                sourceName = name;
+                mode = "AT_EVENT";
+                text = event.replaceFirst(" ");
+                return;
+            }
+        }
+        var sameDay = ObjectGrammar.SAME_DAY.matcher(text);
+        if (sameDay.find()) {
+            mode = "AT_EVENT";
+            text = sameDay.replaceFirst(" ");
+        }
+    }
+
+    static List<String> names(BusinessExplorer.ObjectCard card, @Nullable String key) {
+        return Stream.concat(
+                        Stream.of(card.label()),
+                        card.metrics().stream()
+                                .filter(t -> key == null || key.equals(t.key()))
+                                .map(BusinessExplorer.Term::name)
+                                .flatMap(name ->
+                                        Stream.of(
+                                                name,
+                                                ObjectGrammar.LABEL_END
+                                                        .matcher(name)
+                                                        .replaceFirst(""))))
+                .map(ObjectQuestion::normalize)
+                .filter(n -> !n.isBlank())
+                .distinct()
+                .toList();
+    }
+
+    boolean mentionsPair() {
+        var assets = new LinkedHashSet<Ref>();
+        var groups = new LinkedHashSet<String>();
+        for (var word : words) {
+            if (occurs(word.label())) {
+                var measure = word.measure();
+                var group = word.group();
+                if (measure != null) {
+                    assets.add(measure.asset());
+                } else if (group != null) {
+                    groups.add(group);
+                }
+            }
+        }
+        return catalog.paths().stream()
+                .filter(path -> "AT_EVENT".equals(path.mode()) || "AS_OF".equals(path.mode()))
+                .anyMatch(path ->
+                        assets.contains(path.source())
+                                && path.groups().stream().anyMatch(g -> groups.contains(g.key())));
+    }
+
+    private boolean occurs(String label) {
+        for (int i = text.indexOf(label); i >= 0; i = text.indexOf(label, i + 1)) {
+            if (!Vocabulary.inside(text, i) && !Vocabulary.inside(text, i + label.length())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void attribution() {
@@ -158,7 +349,7 @@ final class ObjectQuestion {
         }
     }
 
-    private TimeRange period() {
+    private @Nullable TimeRange period() {
         var day = ObjectGrammar.SINGLE.matcher(text);
         if (day.find()) {
             var date = LocalDate.parse(day.group());
@@ -167,7 +358,7 @@ final class ObjectQuestion {
         }
         var period = ObjectGrammar.RELATIVE.matcher(text);
         if (!period.find()) {
-            throw invalid("TIME_ROLE_REQUIRED", "请明确本次统计时间，例如上月或一个完整起止区间");
+            return null;
         }
         String key = ObjectGrammar.period(period.group());
         text = period.replaceFirst(" ");
@@ -178,7 +369,7 @@ final class ObjectQuestion {
         return TimeRange.relative(key, null);
     }
 
-    private String readWords() {
+    private String readWords(boolean conversation) {
         var shape = new StringBuilder();
         for (int i = 0; i < text.length(); ) {
             Word best = null;
@@ -192,10 +383,14 @@ final class ObjectQuestion {
                         || Vocabulary.inside(text, end)) {
                     continue;
                 }
-                if (best != null
-                        && (!java.util.Objects.equals(best.measure(), w.measure())
-                                || !java.util.Objects.equals(best.group(), w.group()))) {
+                if (best != null && !compatible(best, w, conversation)) {
                     throw unclear();
+                }
+                if (w.measure() != null) {
+                    possibleMeasures.add(w.measure());
+                }
+                if (w.group() != null) {
+                    possibleGroups.add(w.group());
                 }
                 best = w;
             }
@@ -212,6 +407,7 @@ final class ObjectQuestion {
                     throw unclear();
                 }
                 dimension = best.group();
+                target = best.target();
                 shape.append(ObjectGrammar.GROUP);
             }
         }
@@ -219,6 +415,14 @@ final class ObjectQuestion {
             throw unclear();
         }
         return shape.toString();
+    }
+
+    /** 弹窗保持严格唯一。对话只允许相同位置、同一语义角色的候选进入澄清。 */
+    private static boolean compatible(Word a, Word b, boolean conversation) {
+        return a.equals(b)
+                || (conversation
+                        && (a.measure() == null) == (b.measure() == null)
+                        && java.util.Objects.equals(a.target(), b.target()));
     }
 
     private List<Ref> paths() {
