@@ -106,26 +106,29 @@ final class IntentFilterBinder {
         if (!hasPrev || bound.either()) {
             return bound;
         }
+        if (prev.extra().either() && !bound.filters().isEmpty()) {
+            throw new VerificationException("上一轮包含 OR 组合条件，请显式提供完整筛选逻辑与全部成员条件");
+        }
         Map<String, List<String>> filters = new LinkedHashMap<>(bound.filters());
         Map<String, List<String>> excluded = new LinkedHashMap<>(bound.excluded());
         List<Extra.RowLimit> rowLimits = new ArrayList<>(bound.rowLimits());
-        boolean inheritedOnly = filters.isEmpty() && excluded.isEmpty() && rowLimits.isEmpty();
         inheritMemberMap(prev.filters(), filters, excluded, target, model, scope);
         inheritMemberMap(prev.excluded(), excluded, filters, target, model, scope);
-        if (rowLimits.isEmpty() && !target.crossFact() && !prev.extra().rows().isEmpty()) {
+        if (!target.crossFact() && !prev.extra().rows().isEmpty()) {
             Dataset primary = target.datasets().getFirst();
+            Set<String> overridden =
+                    rowLimits.stream().map(Extra.RowLimit::field).collect(Collectors.toSet());
             for (Extra.RowLimit r : prev.extra().rows()) {
-                if (primary.field(r.field()).isPresent()) {
+                if (!overridden.contains(r.field()) && primary.field(r.field()).isPresent()) {
                     rowLimits.add(r);
                 }
             }
         }
         boolean either =
-                inheritedOnly
-                        && prev.extra().either()
+                prev.extra().either()
+                        && bound.filters().isEmpty()
                         && filters.size() == 2
-                        && excluded.isEmpty()
-                        && rowLimits.isEmpty();
+                        && filters.keySet().equals(prev.filters().keySet());
         return new BoundFilters(filters, excluded, rowLimits, either, null);
     }
 

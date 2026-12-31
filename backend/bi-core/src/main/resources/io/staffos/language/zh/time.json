@@ -18,6 +18,8 @@
   "grain.day": ["按天", "按日", "每天", "每日", "逐日"],
   "grain.week": ["按周", "每周", "逐周"],
   "grain.month": ["按月", "每月", "逐月"],
+  "grain.quarter": ["按季", "按季度", "每季", "每季度", "逐季", "各季度"],
+  "grain.year": ["按年", "每年", "逐年", "各年"],
   "compare.yoy": ["同比"],
   "compare.previous": ["环比"],
   "date.start": ["从"],

@@ -355,8 +355,24 @@ class SemanticIntentParsingTest {
     }
 
     @Test
-    void stripsSpuriousTimeGrainWhenQuestionOnlyNamesAPeriod() {
-        var llm =
+    void rejectsSpuriousTimeGrainAndPreservesQuarterlyAndTrendGrains() {
+        SemanticModel model = F.semantics.current();
+        assertRejectedByVerifier(
+                model,
+                "本月按渠道统计GMV合计",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "dimensions": ["channel"],
+                    "time": {"explicit": true, "range": "this_month", "grain": "month"}
+                  }
+                }
+                """,
+                "请省略 time.grain");
+        var trendLlm =
                 new LlmQuestionParser(
                         (s, u) ->
                                 """
@@ -372,12 +388,32 @@ class SemanticIntentParsingTest {
                                 """,
                         F.queries,
                         rules);
-        var plain =
-                (ParseOutcome.Understood) llm.parse("本月按渠道统计GMV合计", F.semantics.current(), alice);
-        assertThat(plain.frame().grain()).isNull();
-        var trend =
-                (ParseOutcome.Understood) llm.parse("本月按月查看各渠道GMV趋势", F.semantics.current(), alice);
+        var trend = (ParseOutcome.Understood) trendLlm.parse("本月按月查看各渠道GMV趋势", model, alice);
         assertThat(trend.frame().grain()).isEqualTo("month");
+
+        var quarterLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "time": {
+                                      "explicit": true,
+                                      "start": "2026-01-01",
+                                      "end": "2026-12-31",
+                                      "grain": "quarter"
+                                    }
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var quarterly = (ParseOutcome.Understood) quarterLlm.parse("2026年按季度统计GMV", model, alice);
+        assertThat(quarterly.source()).isEqualTo("model");
+        assertThat(quarterly.frame().grain()).isEqualTo("quarter");
     }
 
     @Test
@@ -686,6 +722,64 @@ class SemanticIntentParsingTest {
         assertThat(kept.frame().metrics()).containsExactly("order_cnt");
         assertThat(kept.frame().filters().get("area")).containsExactly("华东");
         assertThat(kept.frame().range()).isEqualTo("this_month");
+
+        // 继承上一轮 OR 组合条件并叠加独立数值条件，保留 either=true
+        var prevOr =
+                new QuestionFrame(
+                        List.of("gmv"),
+                        List.of(),
+                        java.util.Map.of("area", List.of("华东"), "channel", List.of("直播")),
+                        java.util.Map.of(),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        new io.staffos.agent.nlq.Extra(
+                                true,
+                                List.of(
+                                        new io.staffos.agent.nlq.Extra.RowLimit(
+                                                "pay_amount",
+                                                "支付金额",
+                                                "",
+                                                "gt",
+                                                new BigDecimal("500"),
+                                                "CNY")),
+                                null,
+                                null,
+                                null,
+                                null));
+        var addNumericLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "row_filters": [{"field": "order_cnt", "op": "gt", "value": 2}]
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var mergedOr =
+                (ParseOutcome.Understood)
+                        addNumericLlm.parse("再加上订单数大于2的条件", model, alice, new Turn(prevOr, null));
+        assertThat(mergedOr.source()).isEqualTo("model");
+        assertThat(mergedOr.frame().extra().either()).isTrue();
+        assertThat(mergedOr.frame().filters()).containsKeys("area", "channel");
+        assertThat(mergedOr.frame().extra().rows())
+                .extracting(io.staffos.agent.nlq.Extra.RowLimit::field)
+                .containsExactlyInAnyOrder("pay_amount", "order_cnt");
 
         var intersectLlm =
                 new LlmQuestionParser(

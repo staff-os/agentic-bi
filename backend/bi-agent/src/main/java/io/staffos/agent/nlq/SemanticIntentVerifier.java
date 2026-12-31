@@ -64,9 +64,7 @@ final class SemanticIntentVerifier {
                     "(?iu)" + TIME_WORDS.rxGroup("period") + "|" + TIME_WORDS.rxGroup("rolling"));
     private static final Pattern GRAIN_CUE =
             Pattern.compile(
-                    "(?iu)"
-                            + TIME_WORDS.rxGroup("grain")
-                            + "|趋势|走势|曲线|逐[日天周月季年]|(?:trend|over\\s+time|per\\s+(?:day|week|month|quarter|year))");
+                    "(?iu)" + TIME_WORDS.rxGroup("grain") + "|趋势|走势|曲线|(?:trend|over\\s+time)");
     private static final Pattern MONTH_CUE = monthCuePattern();
 
     private SemanticIntentVerifier() {}
@@ -509,10 +507,10 @@ final class SemanticIntentVerifier {
         }
         TimeRangeValues range = parseTimeRange(time, turn, followUp, mentionedTime);
         String grain = validatedEnum(time.grain(), GRAINS, "不支持的时间粒度: ");
-        if (grain != null && !hasGrainCue(question)) {
+        if (grain != null && !hasGrainCue(question, day)) {
             QuestionFrame prev = turn.previous();
             if (!followUp || prev == null || !grain.equals(prev.grain())) {
-                grain = null;
+                throw new VerificationException("原问题未要求按时间粒度分期或看趋势，请省略 time.grain");
             }
         }
         String compare = validatedEnum(time.compare(), COMPARES, "不支持的对比方式: ");
@@ -629,8 +627,9 @@ final class SemanticIntentVerifier {
                 || PERIOD_CUE.matcher(question).find();
     }
 
-    static boolean hasGrainCue(String question) {
-        return GRAIN_CUE.matcher(question).find();
+    static boolean hasGrainCue(String question, Day day) {
+        return TimePhrases.grain(question, TimePhrases.range(question, day)) != null
+                || GRAIN_CUE.matcher(question).find();
     }
 
     private record DerivedPlan(@Nullable String calc, Extra.@Nullable Streak streak) {}
