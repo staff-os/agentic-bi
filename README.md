@@ -328,6 +328,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
+分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。首次在工作树运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。构建和浏览器回归在授权测试机的独立目录运行，审查和合并仍沿用原门禁。
+
 使用 [`$bi-unattended`](docs/design/bi-unattended.md) 按需执行本地队列、独立复核和巡检。队列只准备候选，不写远端。
 
 在 Codex 中用 [`$bi-agent-eval`](docs/design/bi-agent-eval.md) 对比诊断规则和独立答卷，复查历史退化。用 `node e2e/agent-eval/cli.mjs replay e2e/agent-eval/regression . ../eval-run` 执行离线回放。

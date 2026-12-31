@@ -6,6 +6,7 @@ Cucumber scenarios with Playwright as the browser layer.
 
 - Install once: `npm install` and `npm run e2e:install`
 - Deterministic suite (builds the web app and jar if missing, starts the jar in the `e2e` profile on port `18080` by default): `npm run e2e`
+- 用 `npm run e2e -- --tags "@dialogue"` 或 `node scripts/run-cucumber.ts -- --tags "@dialogue"` 运行专项。需要显示浏览器时将 `--headed` 放在脚本分隔符之前。修改参数解析后运行 `npm run check:scenarios`，核对实际执行的场景。
 - Smoke only: `npm run e2e:smoke`
 - Accessibility scan (opt-in, not a merge gate): `npm run e2e:accessibility`
 - Against a running server (e.g. local dev backend on `8080`): `E2E_REUSE_SERVER=1 E2E_BASE_URL=http://localhost:8080 npm run e2e`

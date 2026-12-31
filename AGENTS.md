@@ -26,6 +26,10 @@
 
 ## 3. 构建与验证门禁
 
+**推送与建 PR 自动预检**。按[预检手册](docs/design/pre-pr.md)在当前工作树首次运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。仅向授权测试机发送已审阅的本项目提交。提交候选后执行 `node scripts/pre-pr.mjs --auto`，普通推送由 pre-push 核验版本，缺有效报告自动执行。获准建 PR 时统一用 `node scripts/pre-pr.mjs --create "标题" 仓库外正文文件`。修复、变基或主线更新后重新预检。不得跳过钩子、直接创建 PR 或拿快速检查、旧报告放行。保留下面各专项要求，未覆盖的另跑。
+
+可空访问器先取局部变量再判空使用，按业务约定区分必填值与空集合。后端必须覆盖 SpotBugs、契约、SQL 快照和 Docker 测试。接口变化先审阅差异，不得自动接受快照。对话改动核对无模型兜底、访客权限、限定范围、上下文指代、纯列表和主题推荐。修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、版本变化和分片并集。
+
 修改[问数准确性三项核验](docs/design/nlq-accuracy-p0.md)时，联跑 NumberAuditTest、PaymentAuditTest、BindingAuditTest、QuestionEvidenceTest、QuestionCheckTest、BusinessPlanCheckTest、BusinessTurnApiTest、QuestionEvaluationTest、JoinAuditTest、RelationAuditTest、RelationAuditApiTest、AutoModelerTest、ApiContractTest、@relation-audit 与 @business-chat。对照 OFF、SHADOW、ACTIVE 的逐题结果，缺参考、截断或未覆盖不得计为数字正确。对话对象确认区分统计范围和归属时点。普通目录不主动全量扫库，自动关联超出有限核验范围须由管理员显式授权复验，发布时重新检查。
 
 修改[问数请求限流](docs/design/question-limits.md)时，联跑 GovernanceTest、RateLimitInterceptorTest、RequestLimitApiTest、QuestionGateTest、AgentApiTest、SessionStreamTest、api.test.ts、useModelOptions.test.tsx 和 @question-conflict。核对同账号跨会话共享额度、不同租户隔离、读历史与提问互不占用、回执和事件流分别计数。429 后只允许事件流自动重连，不能自动重发写请求。修改文件口径展示时核对 lineage.test.ts、@chat-upload、@field-lineage，确认切回旧回答仍展示该轮的口径。
