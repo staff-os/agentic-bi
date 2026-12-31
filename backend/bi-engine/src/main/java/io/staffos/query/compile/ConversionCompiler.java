@@ -238,6 +238,13 @@ public final class ConversionCompiler {
                 new Sql()
                         .add(" WHERE ")
                         .add(TimeColumn.inPeriod(timeField, timeField.expr(), period, dialect));
+        var agg = cal.aggregation();
+        if (agg != null && !agg.field().isBlank() && !"*".equals(agg.field())) {
+            DatasetField aggField = ds.field(agg.field()).orElseThrow();
+            permissions.requireField(ds, aggField, scope);
+            aliases.addAll(aggField.uses());
+            where.add(" AND " + aggField.expr() + " IS NOT NULL");
+        }
         for (var ff : cal.filters()) {
             DatasetField df = ds.field(ff.field()).orElseThrow();
             aliases.addAll(df.uses());
@@ -336,8 +343,8 @@ public final class ConversionCompiler {
             throw new BiException(ErrorCode.INVALID_QUERY, "指标 " + m.key() + " 没有生效口径");
         }
         MetricCaliber c = model.caliber(m.defaultCaliber()).orElseThrow();
-        if (c.isComposite() || c.isConversion()) {
-            throw new BiException(ErrorCode.INVALID_QUERY, "转化指标只能引用原子指标：" + m.key());
+        if (c.isComposite() || c.isConversion() || c.isRatio() || c.aggregation() == null) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "转化指标只能引用单一原子指标：" + m.key());
         }
         return c;
     }

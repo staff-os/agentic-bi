@@ -349,6 +349,7 @@ class NonAdditiveAndConversionTest {
         assertThat(compiled.sql())
                 .contains("WITH bi_base AS (")
                 .contains("bi_conv AS (")
+                .contains("IS NOT NULL")
                 .contains("COUNT(DISTINCT c.bi_conv_key)")
                 .contains("NULLIF(CAST(COUNT(DISTINCT b.bi_conv_key)")
                 .contains("DATEADD(DAY, 7, b.bi_conv_ts)");

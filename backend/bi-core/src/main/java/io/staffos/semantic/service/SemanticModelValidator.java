@@ -195,6 +195,10 @@ public final class SemanticModelValidator {
         }
         var conversion = c.conversion();
         if (conversion != null) {
+            if (c.metric().equals(conversion.baseMetric())
+                    || c.metric().equals(conversion.conversionMetric())) {
+                problems.add(what + ": conversion metric cannot reference itself");
+            }
             if (model.metric(conversion.baseMetric()).isEmpty()) {
                 problems.add(what + ": base metric " + conversion.baseMetric() + " does not exist");
             }
