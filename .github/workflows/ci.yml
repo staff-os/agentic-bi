@@ -47,6 +47,10 @@ jobs:
           fetch-depth: 0
       - name: Text hygiene (LF and EOF newline)
         run: node scripts/check-text-hygiene.mjs
+      - name: 核对协作指南体积、领域文档与引用
+        run: |
+          node --test scripts/check-agents.test.mjs
+          node scripts/check-agents.mjs
       - name: 核对审查门禁的版本和来源校验
         run: node --test scripts/codex-review.test.mjs
       - name: 验证 PR 预检与 Maven 下载失败处理

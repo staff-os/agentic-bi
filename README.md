@@ -171,6 +171,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 | `frontend` | — | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（浅色石墨极简 / 深海曜石 / StaffOS `blue-nssa` 三主题，支持移动端阅读） |
 | `e2e` | — | Cucumber + Playwright 端到端回归与 axe WCAG 2.1 AA 无障碍 + 几何布局不变量扫描 |
 | `docs/api` | — | 已评审的 OpenAPI 3.1 契约快照 |
+| `docs/regression` | — | 按领域划分的开发约束与回归清单，入口为 [AGENTS.md](AGENTS.md) |
 
 ---
 

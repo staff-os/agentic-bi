@@ -63,7 +63,7 @@ function snapshot(expectedHead) {
   return { head, base, paths, host: checkHost(config('bi.preprHost')) }
 }
 
-export const guards = ['文本', '增量违规', '交付脚本', '下载重试测试', 'YAML', '拼写', '密钥扫描', 'Actions']
+export const guards = ['文本', '协作指南', '增量违规', '交付脚本', '下载重试测试', 'YAML', '拼写', '密钥扫描', 'Actions']
 
 export function matches(report, snapshot) {
   if (report?.passed !== true || !['auto', 'full'].includes(report.mode) ||
@@ -175,8 +175,8 @@ export function main([command = '--auto', ...args]) {
   }
   if (command === '--create' && args.length === 2) return create(...args)
   if (command === '--quick' && !args.length) {
-    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/no-new-violations.mjs', 'origin/main'],
-      ['--test', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs']]) {
+    for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/no-new-violations.mjs', 'origin/main'],
+      ['--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs']]) {
       execFileSync(process.execPath, task, { stdio: 'inherit' })
     }
     return console.log('快速检查完成，不能作为 PR 放行凭证')

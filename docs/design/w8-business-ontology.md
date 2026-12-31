@@ -232,4 +232,4 @@ DRAFT → VALIDATING → REVIEWABLE → SUBMITTED → APPROVED → PUBLISHED。�
 | 问数与召回 | 重名区分字段无权、当前与历史两义、限定数据集、残留条件、影子保持原答 | EntityNamesTest、DatasetChoiceTest、PinnedDatasetTest、QuestionEvaluationTest、GraphAssistTest、@dataset-choice、@dialogue |
 | 发布与恢复 | 旧证据、评估后撤权、自审、并发提交、索引失败、回滚新提案、无样本 | ImpactApiTest、ImpactPathsTest、HintGovernanceApiTest、LearningApiTest、ApiContractTest、@impact、@hint-governance、@learning |
 
-新增浏览器场景建议为 @business-object、@historical-region、@ontology-release。落地按 [AGENTS.md](../../AGENTS.md) 追加完整门禁，使用隔离数据和本地替身。旧语义未启用新能力时 SQL、绑定顺序、权限、回放、回答和默认开关均须保持兼容。真实数据库、跨节点和企业材料验收仍待执行。
+新增浏览器场景建议为 @business-object、@historical-region、@ontology-release。落地按 [AGENTS.md](../../AGENTS.md) 和[建模回归规则](../regression/modeling.md)追加完整门禁，使用隔离数据和本地替身。旧语义未启用新能力时 SQL、绑定顺序、权限、回放、回答和默认开关均须保持兼容。真实数据库、跨节点和企业材料验收仍待执行。
