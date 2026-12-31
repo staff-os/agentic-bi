@@ -456,6 +456,95 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "OR 筛选");
+        assertRejectedByVerifier(
+                model,
+                "按渠道看本月GMV环比从低到高排序",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "dimensions": ["channel"],
+                    "time": {"explicit": true, "range": "this_month", "compare": "mom"},
+                    "order_by": [{"field": "gmv_mom", "desc": false}]
+                  }
+                }
+                """,
+                "必须同时指定 limit");
+    }
+
+    @Test
+    void preservesUnchangedFollowUpFiltersAndIntersectsRepeatedAndFilters() {
+        SemanticModel model = F.semantics.current();
+        var prev =
+                ((ParseOutcome.Understood) rules.parse("本月华东按渠道汇总GMV和订单数", model, alice)).frame();
+        var followUpLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"]
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var kept =
+                (ParseOutcome.Understood)
+                        followUpLlm.parse("看后一个，其他条件不变", model, alice, new Turn(prev, null));
+        assertThat(kept.source()).isEqualTo("model");
+        assertThat(kept.frame().metrics()).containsExactly("order_cnt");
+        assertThat(kept.frame().filters().get("area")).containsExactly("华东");
+        assertThat(kept.frame().range()).isEqualTo("this_month");
+
+        var intersectLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "filter_logic": "AND",
+                                    "row_filters": [
+                                      {"field": "channel", "op": "in", "value": ["直播", "搜索"]},
+                                      {"field": "channel", "op": "in", "value": ["直播", "线下"]}
+                                    ]
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var intersected =
+                (ParseOutcome.Understood) intersectLlm.parse("直播和搜索且直播和线下的GMV", model, alice);
+        assertThat(intersected.source()).isEqualTo("model");
+        assertThat(intersected.frame().filters().get("channel")).containsExactly("直播");
+
+        assertRejectedByVerifier(
+                model,
+                "同时是直播和搜索的GMV",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "filter_logic": "AND",
+                    "row_filters": [
+                      {"field": "channel", "op": "eq", "value": "直播"},
+                      {"field": "channel", "op": "eq", "value": "搜索"}
+                    ]
+                  }
+                }
+                """,
+                "没有交集");
     }
 
     private void assertRejectedByVerifier(

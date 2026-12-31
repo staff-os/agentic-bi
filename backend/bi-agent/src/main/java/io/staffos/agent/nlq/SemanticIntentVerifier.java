@@ -122,6 +122,9 @@ final class SemanticIntentVerifier {
         if (boundFilters.ambiguity() != null) {
             return boundFilters.ambiguity();
         }
+        boundFilters =
+                IntentFilterBinder.inheritFollowUp(
+                        question, boundFilters, turn, intent.followUp(), target, model, scope);
         ResolvedTimeIntent time =
                 verifyTime(question, spec.time(), turn, intent.followUp(), scope, queries);
         String calc = verifyCalc(spec.derived(), metricKeys);
@@ -259,16 +262,16 @@ final class SemanticIntentVerifier {
             model.metric(cand)
                     .filter(m -> SemanticSearch.queryable(model, m, scope))
                     .map(Metric::name)
-                    .ifPresent(name -> addUnique(names, name));
+                    .ifPresent(name -> IntentFilterBinder.addUnique(names, name));
             model.metrics().stream()
                     .filter(m -> SemanticSearch.queryable(model, m, scope))
                     .filter(m -> m.name().equalsIgnoreCase(cand))
                     .map(Metric::name)
-                    .forEach(name -> addUnique(names, name));
+                    .forEach(name -> IntentFilterBinder.addUnique(names, name));
             model.dimension(cand)
                     .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
                     .map(Dimension::name)
-                    .ifPresent(name -> addUnique(names, name));
+                    .ifPresent(name -> IntentFilterBinder.addUnique(names, name));
         }
         return names;
     }
@@ -723,7 +726,7 @@ final class SemanticIntentVerifier {
         Metric targetMetric = findMetricInList(h.field(), metrics);
         if (targetMetric != null) {
             BigDecimal scaled =
-                    convertUnitIfPresent(
+                    IntentFilterBinder.convertUnitIfPresent(
                             h.value(), h.unit(), Objects.toString(targetMetric.unit(), ""));
             return new Threshold(targetMetric.key(), h.op(), scaled);
         }
@@ -770,6 +773,9 @@ final class SemanticIntentVerifier {
             }
             verifyRankingTarget(primary.field(), by, metricKeys, calc);
             return new OrderPlan(limit, !primary.desc(), by, null);
+        }
+        if (by != null) {
+            throw new VerificationException("按对比变化列 " + primary.field() + " 排序必须同时指定 limit");
         }
         boolean canSortWithoutLimit =
                 metricOrder
@@ -832,25 +838,6 @@ final class SemanticIntentVerifier {
             }
         }
         return null;
-    }
-
-    static BigDecimal convertUnitIfPresent(
-            BigDecimal value, @Nullable String fromUnit, String toUnit) {
-        if (fromUnit == null || fromUnit.isBlank() || toUnit.isBlank()) {
-            return value;
-        }
-        BigDecimal converted = MetricQuantity.convert(value, fromUnit, toUnit);
-        if (converted == null) {
-            throw new VerificationException(
-                    "单位不兼容：条件单位「" + fromUnit + "」与字段单位「" + toUnit + "」无法换算");
-        }
-        return converted;
-    }
-
-    static void addUnique(List<String> list, @Nullable String value) {
-        if (value != null && !value.isBlank() && !list.contains(value)) {
-            list.add(value);
-        }
     }
 
     private static Pattern monthCuePattern() {

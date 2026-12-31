@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -27,6 +28,10 @@ final class IntentFilterBinder {
     private static final int SENSITIVE_LEVEL = 2;
     private static final Set<String> MEMBER_OPS = Set.of("eq", "ne", "in", "not_in");
     private static final Set<String> NUMERIC_OPS = Set.of("gt", "gte", "lt", "lte", "eq", "ne");
+    private static final Pattern DROP_FILTER_CUE =
+            Pattern.compile(
+                    "(?:去掉|取消|移除|不限|清除|remove\\s+filter|clear\\s+filter|without\\s+filter)",
+                    Pattern.CASE_INSENSITIVE);
 
     private IntentFilterBinder() {}
 
@@ -67,7 +72,8 @@ final class IntentFilterBinder {
         Map<String, List<String>> filters = new LinkedHashMap<>();
         Map<String, List<String>> excluded = new LinkedHashMap<>();
         List<Extra.RowLimit> rowLimits = new ArrayList<>();
-        TargetCtx ctx = new TargetCtx(target, metrics, model, scope, queries);
+        boolean isOr = "OR".equals(spec.filterLogic());
+        TargetCtx ctx = new TargetCtx(target, metrics, model, scope, queries, isOr);
         for (SemanticIntent.RowFilter rf : spec.rowFilters()) {
             ParseOutcome.Clarify ambiguity =
                     bindOne(question, rf, ctx, filters, excluded, rowLimits);
@@ -75,11 +81,70 @@ final class IntentFilterBinder {
                 return new BoundFilters(filters, excluded, rowLimits, false, ambiguity);
             }
         }
-        boolean isOr = "OR".equals(spec.filterLogic());
         if (isOr && (!excluded.isEmpty() || !rowLimits.isEmpty() || filters.size() != 2)) {
             throw new VerificationException("OR 筛选仅支持连接两个不同维度的正向成员条件，不能混用排除或单行数值条件");
         }
         return new BoundFilters(filters, excluded, rowLimits, isOr, null);
+    }
+
+    static BoundFilters inheritFollowUp(
+            String question,
+            BoundFilters bound,
+            Turn turn,
+            boolean followUp,
+            TargetDatasets target,
+            SemanticModel model,
+            Scope scope) {
+        QuestionFrame prev = turn.previous();
+        if (!followUp || prev == null || DROP_FILTER_CUE.matcher(question).find()) {
+            return bound;
+        }
+        boolean hasPrev =
+                !prev.filters().isEmpty()
+                        || !prev.excluded().isEmpty()
+                        || !prev.extra().rows().isEmpty();
+        if (!hasPrev || bound.either()) {
+            return bound;
+        }
+        Map<String, List<String>> filters = new LinkedHashMap<>(bound.filters());
+        Map<String, List<String>> excluded = new LinkedHashMap<>(bound.excluded());
+        List<Extra.RowLimit> rowLimits = new ArrayList<>(bound.rowLimits());
+        boolean inheritedOnly = filters.isEmpty() && excluded.isEmpty() && rowLimits.isEmpty();
+        inheritMemberMap(prev.filters(), filters, excluded, target, model, scope);
+        inheritMemberMap(prev.excluded(), excluded, filters, target, model, scope);
+        if (rowLimits.isEmpty() && !target.crossFact() && !prev.extra().rows().isEmpty()) {
+            Dataset primary = target.datasets().getFirst();
+            for (Extra.RowLimit r : prev.extra().rows()) {
+                if (primary.field(r.field()).isPresent()) {
+                    rowLimits.add(r);
+                }
+            }
+        }
+        boolean either =
+                inheritedOnly
+                        && prev.extra().either()
+                        && filters.size() == 2
+                        && excluded.isEmpty()
+                        && rowLimits.isEmpty();
+        return new BoundFilters(filters, excluded, rowLimits, either, null);
+    }
+
+    private static void inheritMemberMap(
+            Map<String, List<String>> source,
+            Map<String, List<String>> dest,
+            Map<String, List<String>> opposite,
+            TargetDatasets target,
+            SemanticModel model,
+            Scope scope) {
+        for (var entry : source.entrySet()) {
+            String dimKey = entry.getKey();
+            if (dest.containsKey(dimKey) || opposite.containsKey(dimKey)) {
+                continue;
+            }
+            if (tryResolveDimension(dimKey, target.datasets(), model, scope) != null) {
+                dest.put(dimKey, new ArrayList<>(entry.getValue()));
+            }
+        }
     }
 
     private record TargetCtx(
@@ -87,7 +152,8 @@ final class IntentFilterBinder {
             List<Metric> metrics,
             SemanticModel model,
             Scope scope,
-            QueryService queries) {}
+            QueryService queries,
+            boolean isOr) {}
 
     private static ParseOutcome.@Nullable Clarify bindOne(
             String question,
@@ -152,12 +218,20 @@ final class IntentFilterBinder {
             if (ambiguity != null) {
                 return ambiguity.withOriginal(question);
             }
-            SemanticIntentVerifier.addUnique(canonical, resolved.canonical());
+            addUnique(canonical, resolved.canonical());
         }
         boolean negative = "ne".equals(rf.op()) || "not_in".equals(rf.op());
+        if (!negative && !ctx.isOr() && filters.containsKey(dim.key())) {
+            List<String> existing = filters.get(dim.key());
+            existing.retainAll(canonical);
+            if (existing.isEmpty()) {
+                throw new VerificationException("维度 " + dim.name() + " 的多个 AND 条件没有交集，存在冲突");
+            }
+            return null;
+        }
         Map<String, List<String>> dest = negative ? excluded : filters;
         List<String> existing = dest.computeIfAbsent(dim.key(), k -> new ArrayList<>());
-        canonical.forEach(v -> SemanticIntentVerifier.addUnique(existing, v));
+        canonical.forEach(v -> addUnique(existing, v));
         return null;
     }
 
@@ -177,8 +251,7 @@ final class IntentFilterBinder {
         }
         BigDecimal value = parseFilterNumber(rf.value());
         String targetUnit = metricUnitForField(ctx.metrics(), ctx.model(), field.key());
-        BigDecimal scaled =
-                SemanticIntentVerifier.convertUnitIfPresent(value, rf.unit(), targetUnit);
+        BigDecimal scaled = convertUnitIfPresent(value, rf.unit(), targetUnit);
         rowLimits.add(
                 new Extra.RowLimit(
                         field.key(),
@@ -399,6 +472,25 @@ final class IntentFilterBinder {
             return new BigDecimal(text);
         } catch (NumberFormatException ex) {
             throw new VerificationException("数值筛选条件的值不是有效数字: " + text);
+        }
+    }
+
+    static BigDecimal convertUnitIfPresent(
+            BigDecimal value, @Nullable String fromUnit, String toUnit) {
+        if (fromUnit == null || fromUnit.isBlank() || toUnit.isBlank()) {
+            return value;
+        }
+        BigDecimal converted = MetricQuantity.convert(value, fromUnit, toUnit);
+        if (converted == null) {
+            throw new VerificationException(
+                    "单位不兼容：条件单位「" + fromUnit + "」与字段单位「" + toUnit + "」无法换算");
+        }
+        return converted;
+    }
+
+    static void addUnique(List<String> list, @Nullable String value) {
+        if (value != null && !value.isBlank() && !list.contains(value)) {
+            list.add(value);
         }
     }
 }
