@@ -57,10 +57,16 @@ export function latestChecks(nodes) {
 
 /** 流程本身，所有外部操作由 io 提供，便于用替身验证每个分支。 */
 export async function deliver(io, { merge, limit = 90 * MINUTE, interval = MINUTE / 2 }) {
+  // 合并后的核对中断过时直接续查，不能再提交一次已合并的候选。
+  const finished = await io.finished()
+  if (finished) return verify(io, finished, interval)
+  if (await io.behind()) {
+    io.log('分支落后于主线，先同步再预检')
+    await io.sync()
+  }
   let sha = await io.submit()
   const number = await io.open()
   let since = io.now()
-  let asked = false
   let requested = ''
   const deadline = since + limit
   let failures = 0
@@ -97,17 +103,18 @@ export async function deliver(io, { merge, limit = 90 * MINUTE, interval = MINUT
       await io.sync()
       sha = await io.submit()
       since = io.now()
-      asked = false
       continue
     }
     if (io.now() > deadline) throw new Attention('等待超时，仍未完成：' + pr.checks.filter(c => c.state === 'pending').map(c => c.name).join('、'))
-    // 新提交通常自动复审。十分钟仍没有开始时只申请一次。
-    if (!asked && pr.reviewStarted === false && io.now() - since > 10 * MINUTE) {
-      asked = true
-      await io.askReview(number)
-    }
+    // 新提交通常自动复审。十分钟仍没有开始时申请，同一提交只申请一次，重新执行也不重复。
+    if (pr.reviewStarted === false && io.now() - since > 10 * MINUTE && !await io.reviewAsked(sha)) await io.askReview(number, sha)
     await io.sleep(interval)
   }
+  return verify(io, number, interval)
+}
+
+/** 合并后核对主线检查和镜像发布。 */
+async function verify(io, number, interval) {
   const commit = await io.mergeCommit(number)
   const until = async (what, done) => {
     const end = io.now() + 40 * MINUTE
@@ -124,7 +131,7 @@ export async function deliver(io, { merge, limit = 90 * MINUTE, interval = MINUT
     return true
   })
   await until('镜像发布', () => io.published(commit))
-  return { number, sha, merged: true, commit }
+  return { number, merged: true, commit }
 }
 
 export function live(title, body) {
@@ -141,10 +148,22 @@ export function live(title, body) {
     reviewThreads(first:100){nodes{isResolved path line comments(first:1){nodes{url}}}}
     commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{
       ... on CheckRun{name conclusion startedAt detailsUrl} ... on StatusContext{context state createdAt targetUrl}}}}}}}}}}`
+  // 记在分支配置里，换工作树或重新执行仍有效，删除分支时一并清除。
+  const asked = 'branch.' + branch + '.codexReviewAsked'
   return {
     now: Date.now,
     sleep,
     log: message => console.log('[交付] ' + message),
+    finished() {
+      const head = git('rev-parse', 'HEAD')
+      const prs = JSON.parse(gh('pr', 'list', '-R', repo, '--head', branch, '--base', 'main', '--state', 'merged', '--limit', '100',
+        '--json', 'number,headRefOid,isCrossRepository'))
+      return prs.find(pr => pr.headRefOid === head && !pr.isCrossRepository)?.number ?? 0
+    },
+    behind() {
+      git('fetch', '--no-tags', 'origin', 'main')
+      return git('rev-list', '--count', 'HEAD..origin/main') !== '0'
+    },
     submit() {
       const { head } = gate('auto', true)
       run('git', ['push', '-u', 'origin', branch], { stdio: 'inherit' })
@@ -174,6 +193,8 @@ export function live(title, body) {
       }
     },
     sync() {
+      // 有未提交修改时合并可能夹带或中途失败，与预检一样要求工作树干净。
+      if (git('status', '--porcelain', '--untracked-files=normal')) throw new Error('工作树有未提交修改，请先整理候选提交')
       git('fetch', '--no-tags', 'origin', 'main')
       try { git('merge', '--no-edit', 'origin/main') } catch {
         git('merge', '--abort')
@@ -181,7 +202,13 @@ export function live(title, body) {
       }
     },
     merge: (number, sha) => run('gh', ['pr', 'merge', String(number), '-R', repo, '--squash', '--match-head-commit', sha], { stdio: 'inherit' }),
-    askReview: number => gh('pr', 'comment', String(number), '-R', repo, '--body', '@codex review'),
+    reviewAsked(sha) {
+      try { return git('config', '--get', asked) === sha } catch { return false }
+    },
+    askReview(number, sha) {
+      gh('pr', 'comment', String(number), '-R', repo, '--body', '@codex review')
+      git('config', asked, sha)
+    },
     mergeCommit: number => gh('pr', 'view', String(number), '-R', repo, '--json', 'mergeCommit', '--jq', '.mergeCommit.oid'),
     mainCheck(commit) {
       const runs = JSON.parse(gh('run', 'list', '-R', repo, '--workflow', 'ci.yml', '--event', 'push', '--branch', 'main', '--commit', commit,

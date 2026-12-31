@@ -26,7 +26,7 @@
 
 ## 自动交付
 
-修改 `scripts/deliver.mjs` 时运行 `node --test scripts/deliver.test.mjs`，并对一个开放和一个已合并的 PR 只读核对 `live().read()` 的结果。必需检查没有上报、审查对应旧提交、合并状态未知都只能继续等待，不能当作通过。
+修改 `scripts/deliver.mjs` 时运行 `node --test scripts/deliver.test.mjs`，并对一个开放和一个已合并的 PR 只读核对 `live().read()` 的结果。覆盖起步时已落后、合并后中断再执行、同一提交重复申请复审三种情况。必需检查没有上报、审查对应旧提交、合并状态未知都只能继续等待，不能当作通过。
 
 ## 预检、钩子与 Maven 预取
 

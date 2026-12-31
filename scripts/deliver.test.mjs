@@ -38,18 +38,21 @@ test('重跑后以最近一次检查为准，取消算失败', () => {
 /** 依次返回给定快照，最后一个重复使用，并记录所有写操作。 */
 function fake(snapshots, after = {}) {
   const calls = []
-  let now = 0, reads = 0, head = A
+  let now = 0, reads = 0, head = A, reviewed = ''
   return {
     calls,
     now: () => now,
     sleep: async ms => { now += ms },
     log: () => {},
+    finished: async () => 0,
+    behind: async () => false,
     submit: async () => { calls.push('submit'); return head },
     open: async () => 7,
     read: async () => snapshots[Math.min(reads++, snapshots.length - 1)],
     sync: async () => { calls.push('sync'); head = B },
     merge: async (_, sha) => { calls.push('merge ' + sha[0]) },
-    askReview: async () => { calls.push('ask') },
+    reviewAsked: async sha => reviewed === sha,
+    askReview: async (_, sha) => { calls.push('ask'); reviewed = sha },
     mergeCommit: async () => 'c'.repeat(40),
     mainCheck: async () => ({ status: 'completed', conclusion: 'success', url: '' }),
     published: async () => true,
@@ -92,11 +95,31 @@ test('落后时同步、重新预检，再合并新提交', async () => {
   assert.deepEqual(io.calls, ['submit', 'sync', 'submit', 'merge b'])
 })
 
+test('起步时已落后先同步再预检', async () => {
+  const io = fake([{ ...ok, head: B }], { behind: async () => true })
+  assert.equal((await deliver(io, {})).sha, B)
+  assert.deepEqual(io.calls, ['sync', 'submit'])
+})
+
+test('已合并的候选再次执行时只续查合并后结果，不再提交或建 PR', async () => {
+  const never = async () => assert.fail('不应执行')
+  const resume = { finished: async () => 7, behind: never, submit: never, open: never, read: never }
+  const io = fake([], resume)
+  const result = await deliver(io, {})
+  assert.equal(result.merged, true)
+  assert.equal(result.number, 7)
+  assert.deepEqual(io.calls, [])
+  await assert.rejects(deliver(fake([], { ...resume, published: async () => false }), {}), /没有等到镜像发布/)
+})
+
 test('审查没有开始时只申请一次，已开始则不打扰', async () => {
   const idle = { ...ok, review: 'pending', reviewStarted: false }
   const io = fake([idle])
   await assert.rejects(deliver(io, { merge: true }), Attention)
   assert.deepEqual(io.calls, ['submit', 'ask'])
+  // 中断后重新执行，同一提交不再申请。
+  await assert.rejects(deliver(io, { merge: true }), Attention)
+  assert.deepEqual(io.calls, ['submit', 'ask', 'submit'])
   const running = fake([{ ...idle, reviewStarted: true }])
   await assert.rejects(deliver(running, { merge: true }), /等待超时/)
   assert.deepEqual(running.calls, ['submit'])
