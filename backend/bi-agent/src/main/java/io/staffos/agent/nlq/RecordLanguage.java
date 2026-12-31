@@ -94,6 +94,22 @@ final class RecordLanguage {
         return base;
     }
 
+    /** 「报名单」是「报名单数」所数的记录，正式名称和同义词都可以这样省略。 */
+    static boolean recordName(Metric count, String name) {
+        return count.name().replaceFirst("数$", "").equals(name)
+                || name.length() >= 2 && count.synonyms().contains(name + "数");
+    }
+
+    /** 「走专线」「用转账」里的动作字不属于取值名称。 */
+    static List<String> carried(Set<String> options) {
+        return options.stream()
+                .flatMap(o ->
+                        Vocabulary.of("requirements").terms("value.carrier").stream()
+                                .filter(c -> o.startsWith(c) && o.length() > c.length() + 1)
+                                .map(c -> o.substring(c.length())))
+                .toList();
+    }
+
     static List<String> nouns(Metric count) {
         var names = new LinkedHashSet<String>();
         for (String label : names(count)) {

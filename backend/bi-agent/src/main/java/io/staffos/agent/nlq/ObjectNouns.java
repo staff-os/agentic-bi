@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
 import io.staffos.language.Vocabulary;
+import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -14,6 +15,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** 「广东客户的运费」里的客户说明的是筛选对象，不是要按客户拆开。只处理由「客户名称」得来的说法「客户」。 */
 final class ObjectNouns {
@@ -117,6 +119,59 @@ final class ObjectNouns {
             }
         }
         return out;
+    }
+
+    /** 「按剧团常驻城市」是按城市分组，剧团只说明这是谁的城市。两个字段要来自同一张关联表，「按门店品类」仍是两层。 */
+    static Set<String> owners(
+            String question, List<Hit> hits, List<String> metrics, SemanticModel model) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Hit owner : hits) {
+            if (!object(owner, model)) {
+                continue;
+            }
+            for (Hit of : hits) {
+                if (of.kind() == Kind.DIMENSION
+                        && !object(of, model)
+                        && Pattern.compile(
+                                        "按照?"
+                                                + Pattern.quote(owner.matchedText())
+                                                + "的?"
+                                                + Pattern.quote(of.matchedText()),
+                                        Pattern.CASE_INSENSITIVE)
+                                .matcher(question)
+                                .find()
+                        && related(owner.key(), of.key(), metrics, model)) {
+                    out.add(owner.key());
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean related(
+            String owner, String of, List<String> metrics, SemanticModel model) {
+        List<Dataset> sources =
+                metrics.stream()
+                        .flatMap(m -> model.datasetsOf(m).stream())
+                        .distinct()
+                        .flatMap(k -> model.dataset(k).stream())
+                        .toList();
+        return !sources.isEmpty()
+                && sources.stream()
+                        .allMatch(ds -> {
+                            String table = joined(ds, owner);
+                            return table != null && table.equals(joined(ds, of));
+                        });
+    }
+
+    /** 字段来自哪张关联表。来自主表或算式时返回 null。 */
+    private static @Nullable String joined(Dataset ds, String dimension) {
+        return ds.fieldForDimension(dimension)
+                .map(f -> f.expr())
+                .filter(e -> e.matches("\\w+\\.\\w+"))
+                .map(e -> e.substring(0, e.indexOf('.')))
+                .filter(alias -> !alias.equals(ds.baseAlias()))
+                .orElse(null);
     }
 
     /** 紧挨着筛选值、只起修饰作用的维度。 */

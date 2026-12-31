@@ -32,6 +32,46 @@ insert into scrap_intake select x, dateadd('DAY', -mod(x, 40), date '2026-12-14'
 insert into power_reading select x, dateadd('DAY', -mod(x, 40), date '2026-12-14'), array['一车间','二车间'][mod(x, 2) + 1],
   1 + mod(x, 4), 1 + mod(x, 3), 100 + x * 5, 60 + x * 4 from system_range(1, 80) as n(x);
 insert into grain_delivery select x, dateadd('DAY', -mod(x, 40), date '2026-12-14'), 3 + mod(x, 5), 2 + mod(x, 5), 50 + x from system_range(1, 60) as n(x);
+create table depot (
+  depot_id int primary key comment '车队编号',
+  depot_name varchar(20) comment '车队名称',
+  home_city varchar(20) comment '驻地城市'
+);
+comment on table depot is '车队资料';
+create table tire_change (
+  change_id int primary key comment '换胎单号',
+  change_date date comment '换胎日期',
+  depot_id int comment '车队编号',
+  tire_kind varchar(20) comment '轮胎类别',
+  change_fee decimal(12,2) comment '换胎费（元）',
+  foreign key (depot_id) references depot(depot_id)
+);
+comment on table tire_change is '车队换胎单';
+create table lamp_check (
+  check_id int primary key comment '检测单号',
+  check_date date comment '检测日期',
+  lamp_type varchar(20) comment '灯具类别',
+  lamp_count int comment '灯具检测数量（台）',
+  check_fee decimal(12,2) comment '灯具检测费（元）',
+  note varchar(40) comment '备注'
+);
+comment on table lamp_check is '剧场灯具检测单';
+create table mixed_order (
+  order_id int primary key comment '订单号',
+  order_date date comment '订单日期',
+  goods_kind varchar(20) comment '货品类别',
+  order_amount decimal(12,2) comment '订单金额（元）'
+);
+comment on table mixed_order is '线上线下订单';
+insert into depot values (1,'飞驰','宁波'),(2,'远航','宁波'),(3,'安达','嘉兴');
+insert into tire_change select x, dateadd('DAY', -mod(x, 40), date '2026-12-14'), 1 + mod(x, 3), array['雪地胎','四季胎'][mod(x, 2) + 1],
+  50 + x * 2 from system_range(1, 80) as n(x);
+insert into lamp_check select x, dateadd('DAY', -mod(x, 40), date '2026-12-14'), array['追光灯','面光灯'][mod(x, 2) + 1],
+  1 + mod(x, 5), 30 + x * 2, array['剧场加急','常规'][mod(x, 2) + 1] from system_range(1, 80) as n(x);
+insert into mixed_order select x, dateadd('DAY', -mod(x, 40), date '2026-12-14'), array['文具','玩具'][mod(x, 2) + 1], 20 + x * 3 from system_range(1, 80) as n(x);
 create schema gold;
 create view gold.scrap as select * from public.scrap_intake where intake_date between date '2026-12-01' and date '2026-12-31';
 create view gold.power as select * from public.power_reading where reading_date between date '2026-12-01' and date '2026-12-31';
+create view gold.tire as select t.*, d.depot_name, d.home_city from public.tire_change t join public.depot d on d.depot_id = t.depot_id
+  where t.change_date between date '2026-12-01' and date '2026-12-31';
+create view gold.lamp as select * from public.lamp_check where check_date between date '2026-12-01' and date '2026-12-31';
