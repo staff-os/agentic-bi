@@ -167,7 +167,7 @@ public class LogicalViewService {
         }
         semantics.update(b -> {
             for (LogicalView view : toSave) {
-                b.putLogicalView(view).own(Owned.LOGICAL_VIEW, view.key(), scope.tenant());
+                put(b, view, scope.tenant());
             }
             return b;
         });
@@ -210,8 +210,7 @@ public class LogicalViewService {
                         view.owner(),
                         view.revision())
                 .update();
-        semantics.update(
-                b -> b.putLogicalView(view).own(Owned.LOGICAL_VIEW, view.key(), scope.tenant()));
+        semantics.update(b -> put(b, view, scope.tenant()));
         return view;
     }
 
@@ -271,8 +270,7 @@ public class LogicalViewService {
         if (rows == 0) {
             throw new BiException(ErrorCode.CONFLICT, "逻辑视图版本冲突，请刷新后重试");
         }
-        semantics.update(b ->
-                b.putLogicalView(updated).own(Owned.LOGICAL_VIEW, updated.key(), scope.tenant()));
+        semantics.update(b -> put(b, updated, scope.tenant()));
         return updated;
     }
 
@@ -297,6 +295,15 @@ public class LogicalViewService {
                 .params(scope.tenant(), key)
                 .update();
         semantics.update(b -> b.removeLogicalView(key));
+    }
+
+    /** 在快照的更新锁内再核对一次归属。前面的检查可能读到旧快照，不能据此覆盖其他租户的视图。 */
+    private static SemanticModel.Builder put(
+            SemanticModel.Builder b, LogicalView view, String tenant) {
+        if (b.logicalViewTaken(view.key(), tenant)) {
+            throw new BiException(ErrorCode.CONFLICT, "逻辑视图标识已存在或已被占用：" + view.key());
+        }
+        return b.putLogicalView(view).own(Owned.LOGICAL_VIEW, view.key(), tenant);
     }
 
     private static void validate(LogicalViewRequest req, SemanticModel current) {

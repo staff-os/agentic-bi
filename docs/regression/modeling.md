@@ -24,7 +24,7 @@
 
 ## 语义工作台
 
-修改语义工作台、逻辑视图面板或语义包面板时，回归 SemanticWorkbench.test.tsx、WorkbenchApiTest、LogicalViewAndYamlApiTest、SemanticYamlCodecTest、SemanticDeduplicatorTest 和 @semantic-workbench。加载或检查失败时说明原因并可重试，不得显示为零、空列表或检查通过。没有治理权限时只能查看和导出。语义包导入只让逻辑视图生效，数据集、指标和业务对象的变更仍走草稿与评审。
+修改语义工作台、逻辑视图面板或语义包面板时，回归 SemanticWorkbench.test.tsx、WorkbenchApiTest、LogicalViewAndYamlApiTest、LogicalViewOwnershipTest、LogicalViewQueryTest、SemanticYamlCodecTest、SemanticDeduplicatorTest 和 @semantic-workbench。加载或检查失败时说明原因并可重试，不得显示为零、空列表或检查通过。没有治理权限时只能查看和导出。逻辑视图标识在发布快照时再核对归属，不得覆盖其他租户的同名视图。语义包导入只让逻辑视图生效，数据集、指标和业务对象的变更仍走草稿与评审。
 
 ## 指标目录
 

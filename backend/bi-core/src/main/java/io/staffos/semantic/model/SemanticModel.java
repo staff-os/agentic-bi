@@ -602,6 +602,12 @@ public final class SemanticModel {
             return this;
         }
 
+        /** 标识是否已被不属于该租户的逻辑视图占用，归属不明的也算占用。 */
+        public boolean logicalViewTaken(String key, String tenant) {
+            return logicalViews.containsKey(key)
+                    && !tenant.equals(owners.get(Owned.LOGICAL_VIEW.id(key)));
+        }
+
         public Builder removeLogicalView(String key) {
             logicalViews.remove(key);
             own(Owned.LOGICAL_VIEW, key, null);
