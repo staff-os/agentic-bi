@@ -169,4 +169,4 @@
 | QualityDecision | 一人失败一人正常、不可判定不恢复、手动和定时一致、自动分析失败仍送原告警 | AlertAnalysisTest、AlertIncidentTest、AlertReplayTest、MonitorReadinessTest、OperationsTest、ReportRecipientApiTest、@alert-analysis、@report-recipient、@operations |
 | Reconciliation | 等额对调、空与零、大数差一分、重复和脱敏键、正好上限与上限加一、并发撤权、任务抢占 | MetricApiTest、TenantIsolationTest、ApiContractTest、ArchitectureTest、@metric-access，新增 @reconciliation 与 @answer-quality |
 
-落地时同时执行 [AGENTS.md](../../AGENTS.md) 对应的完整门禁，更新 OpenAPI、前端类型、设计系统和操作说明。表中包含后续阶段验证计划。另见[独立 SQL 样例](w7-w8-design.md#3-共同验收数据)。
+落地时同时执行 [AGENTS.md](../../AGENTS.md) 和[建模回归规则](../regression/modeling.md)对应的完整门禁，更新 OpenAPI、前端类型、设计系统和操作说明。表中包含后续阶段验证计划。另见[独立 SQL 样例](w7-w8-design.md#3-共同验收数据)。

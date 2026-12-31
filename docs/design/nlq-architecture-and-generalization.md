@@ -400,4 +400,4 @@ Import-Csv bi-app/target/question-eval/nlu.tsv -Delimiter "`t" | Group-Object st
 
 报告在 `backend/bi-app/target/question-eval/`，再次运行会覆盖。对照 `rules.md`、`rules.tsv`、`rules-diagnosis.md`、`nlu.tsv`、`ontology.md`、`tenant-active.md`、`tenant-restored.md` 和第 3 节列出的各套报告。本次没有新业务首测、生产负载验证、真实管理员计时、浏览器验收或上线操作。
 
-后续实现时按修改范围追加[仓库回归清单](../../AGENTS.md)，尤其是 `@auto-model`、`@business-object`、`@dataset-choice`、`@clarification-edit`、`@query-reuse`、`@field-lineage` 和 `@metric-access`。实验材料与盲测方法见[真实业务盲测](business-blind-validation.md)和[完整任务评测](generalization-validation-delivery.md)。
+后续实现时按修改范围追加[领域回归清单](../regression/)，尤其是 `@auto-model`、`@business-object`、`@dataset-choice`、`@clarification-edit`、`@query-reuse`、`@field-lineage` 和 `@metric-access`。实验材料与盲测方法见[真实业务盲测](business-blind-validation.md)和[完整任务评测](generalization-validation-delivery.md)。

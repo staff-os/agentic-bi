@@ -163,8 +163,9 @@ async function run(base, head, mode) {
   const npm = (dir, target) => step(dir + ' ' + target, 'npm', target === 'ci' ? ['ci'] : ['run', target], dir)
   async function guards() {
     await node('文本', 'scripts/check-text-hygiene.mjs')
+    await node('协作指南', 'scripts/check-agents.mjs')
     await node('增量违规', 'scripts/no-new-violations.mjs', base)
-    await node('交付脚本', '--test', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs')
+    await node('交付脚本', '--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs')
     await step('下载重试测试', 'bash', ['scripts/prepare-maven.test.sh'])
     await step('YAML', 'yamllint', ['-c', 'config/lint/.yamllint.yml', '.'])
     const skip = readFileSync('config/lint/.codespell.skip', 'utf8').split(/\r?\n/).filter(v => !/^\s*(#|$)/.test(v))
