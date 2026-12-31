@@ -15,8 +15,9 @@ export function LogicalViewsPanel({
   domains: DomainCard[]
   onChanged: () => void
 }) {
-  const [views, setViews] = useState<LogicalView[]>([])
-  const [loading, setLoading] = useState(true)
+  // 为 null 时列表尚未取到，不能当成没有视图
+  const [views, setViews] = useState<LogicalView[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [key, setKey] = useState('')
@@ -29,31 +30,19 @@ export function LogicalViewsPanel({
   const [deleting, setDeleting] = useState<LogicalView | null>(null)
 
   const reload = () => {
-    setLoading(true)
-    api.logicalViews.list().then(
-      (list) => {
-        setViews(list)
-        setLoading(false)
-      },
-      (e: Error) => {
-        setError(e.message)
-        setLoading(false)
-      },
-    )
+    setViews(null)
+    setLoadError(null)
+    api.logicalViews.list().then(setViews, (e: Error) => setLoadError(e.message))
   }
 
   useEffect(() => {
     let active = true
     api.logicalViews.list().then(
       (list) => {
-        if (!active) return
-        setViews(list)
-        setLoading(false)
+        if (active) setViews(list)
       },
       (e: Error) => {
-        if (!active) return
-        setError(e.message)
-        setLoading(false)
+        if (active) setLoadError(e.message)
       },
     )
     return () => {
@@ -115,7 +104,7 @@ export function LogicalViewsPanel({
         <div className="flex items-center gap-2">
           <Table2 className="h-4 w-4 text-[var(--bi-teal)]" aria-hidden="true" />
           <h3 className="m-0 text-sm font-medium text-foreground">
-            独立逻辑视图（<span className="bi-num">{views.length}</span>）
+            独立逻辑视图{views && <span className="bi-num">（{views.length}）</span>}
           </h3>
         </div>
         {isSteward && (
@@ -234,7 +223,16 @@ export function LogicalViewsPanel({
         </div>
       )}
 
-      {loading ? (
+      {loadError ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="error m-0 text-xs">
+            逻辑视图加载失败：{loadError}
+          </p>
+          <Button type="button" size="sm" variant="secondary" onPress={reload}>
+            重新加载
+          </Button>
+        </div>
+      ) : views === null ? (
         <p className="m-0 text-xs text-muted">加载逻辑视图…</p>
       ) : views.length === 0 ? (
         <p className="m-0 text-xs text-muted">
