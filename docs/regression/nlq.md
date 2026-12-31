@@ -44,7 +44,7 @@
 
 ## 实体、比例、连续变化与自动选数据集
 
-修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、SingleCharacterTest、LeftoverTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。自动选数据集（`DatasetPicker`、`DatasetChoices`）另跑 DatasetChoiceTest、DatasetChoiceApiTest、TenantIsolationTest、datasetChoice.test.ts 和 @dataset-choice：错误执行必须为 0，影子模式须保留原回复，`datasets/holdout.txt` 与 `school.sql` 已冻结。限定一份数据的问数另跑 PinnedDatasetTest 和 TabularQuestionTest，`tables/holdout.txt` 与 `library.sql` 已冻结。单表识别的结果只有在 `TableFollowUp` 能完整还原条件时才可追问。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](../design/unfamiliar-business.md)。
+修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、SingleCharacterTest、LeftoverTest、UnitDivisionTest、UnitOperandTest、PilotFallbackTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。自动选数据集（`DatasetPicker`、`DatasetChoices`）另跑 DatasetChoiceTest、DatasetChoiceApiTest、TenantIsolationTest、datasetChoice.test.ts 和 @dataset-choice：错误执行必须为 0，影子模式须保留原回复，`datasets/holdout.txt` 与 `school.sql` 已冻结。限定一份数据的问数另跑 PinnedDatasetTest 和 TabularQuestionTest，`tables/holdout.txt` 与 `library.sql` 已冻结。单表识别的结果只有在 `TableFollowUp` 能完整还原条件时才可追问。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](../design/unfamiliar-business.md)。
 
 ## 单表识别
 

@@ -47,6 +47,25 @@ class BusinessNamesTest {
                         new ColumnComment.Code("2", "已退款"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"结算方式（1现金 2转账 3月结）", "结算方式:1现金,2转账,3月结", "结算方式 1现金2转账3月结"})
+    void readsCodesWrittenWithoutASeparator(String remarks) {
+        var c = ColumnComment.of(remarks);
+        assertThat(c.name()).isEqualTo("结算方式");
+        assertThat(c.codes())
+                .containsExactly(
+                        new ColumnComment.Code("1", "现金"),
+                        new ColumnComment.Code("2", "转账"),
+                        new ColumnComment.Code("3", "月结"));
+    }
+
+    /** 数量、日期和不连续的序号都不是取值。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"规格（1箱 2件）", "账期（30天 60天）", "班次（1早班 3晚班）", "楼层（2楼 3楼）", "结算方式（1现金）"})
+    void quantitiesAreNotCodes(String remarks) {
+        assertThat(ColumnComment.of(remarks).codes()).isEmpty();
+    }
+
     @Test
     void blankCommentsSayNothing() {
         assertThat(ColumnComment.of(null).name()).isEmpty();
