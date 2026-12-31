@@ -544,6 +544,37 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "单个排序字段");
+        assertRejectedByVerifier(
+                model,
+                "上月GMV是多少",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"]
+                  }
+                }
+                """,
+                "必须提供对应的 time 字段");
+        assertRejectedByVerifier(
+                model,
+                "本月各渠道GMV与订单数比率并按GMV环比排前两名",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv", "order_cnt"],
+                    "dimensions": ["channel"],
+                    "time": {"explicit": true, "range": "this_month", "compare": "mom"},
+                    "derived": [{"name": "metric_ratio", "expr": "ratio(gmv,order_cnt)"}],
+                    "order_by": [{"field": "gmv_mom", "desc": true}],
+                    "limit": 2
+                  }
+                }
+                """,
+                "排序字段 gmv_mom");
     }
 
     @Test

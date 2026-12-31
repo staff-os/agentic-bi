@@ -551,7 +551,7 @@ final class IntentFilterBinder {
         if (limit == null && grain != null && "period".equals(primary.field()) && !primary.desc()) {
             return new OrderPlan(null, false, null, null);
         }
-        String by = resolveOrderByChange(primary.field(), compare, metricKeys, derived);
+        String by = resolveOrderByChange(primary.field(), compare, metricKeys, derived, calc);
         boolean metricOrder =
                 by != null
                         || metricKeys.contains(primary.field())
@@ -619,19 +619,23 @@ final class IntentFilterBinder {
             String field,
             @Nullable String compare,
             List<String> metricKeys,
-            List<SemanticIntent.DerivedIntent> derived) {
+            List<SemanticIntent.DerivedIntent> derived,
+            @Nullable String calc) {
         if (compare == null) {
             return null;
         }
         String first = metricKeys.getFirst();
-        if (field.equals(first + "_delta")
+        boolean ratio = QuestionFrame.RATIO.equals(calc);
+        String base = ratio ? QuestionFrame.RATIO_COLUMN : first;
+        if (!ratio
+                && field.equals(first + "_delta")
                 && derived.stream().anyMatch(d -> d.name().equals(first + "_delta"))) {
             return QuestionFrame.AMOUNT;
         }
-        if (field.equals(first + "_" + compare)) {
+        if (field.equals(base + "_" + compare)) {
             return Threshold.CHANGE;
         }
-        if (field.equals(first + "_" + compare + "_diff")) {
+        if (field.equals(base + "_" + compare + "_diff")) {
             return Threshold.POINTS;
         }
         return null;

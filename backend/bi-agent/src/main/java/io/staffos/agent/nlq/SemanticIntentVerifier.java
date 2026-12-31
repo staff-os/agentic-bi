@@ -524,11 +524,11 @@ final class SemanticIntentVerifier {
 
     private static ResolvedTimeIntent inheritPreviousTime(
             @Nullable QuestionFrame prev, boolean followUp, boolean mentionedTime) {
+        if (mentionedTime) {
+            throw new VerificationException("原问题明确提及了时间范围，必须提供对应的 time 字段");
+        }
         if (!followUp || prev == null) {
             return new ResolvedTimeIntent(null, null, null, null, null, null, null);
-        }
-        if (mentionedTime) {
-            throw new VerificationException("追问提及了时间条件，必须明确提供 time 字段");
         }
         return new ResolvedTimeIntent(
                 prev.dates(),
@@ -543,6 +543,9 @@ final class SemanticIntentVerifier {
     private static TimeRangeValues parseTimeRange(
             SemanticIntent.TimeIntent time, Turn turn, boolean followUp, boolean mentionedTime) {
         boolean hasRange = time.range() != null || time.start() != null || time.end() != null;
+        if (!hasRange && mentionedTime) {
+            throw new VerificationException("原问题明确提及了时间范围，time 中必须提供 range 或 start/end");
+        }
         if (hasRange && turn.previous() == null && !mentionedTime) {
             throw new VerificationException("原问题未指定时间范围，不得自行补充 time.range");
         }
