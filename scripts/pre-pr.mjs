@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process'
-import { closeSync, constants, accessSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, accessSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { plan, requireTests } from './pre-pr-run.mjs'
@@ -52,15 +52,114 @@ export function shouldCheck(input, head) {
   return branch
 }
 
-function snapshot(expectedHead) {
+export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene)|e2e\/(?:scripts|support|package|cucumber|test-env)|config\/lint\/|\.gitleaks\.toml)/
+
+export function evaluateDrift(mainPaths, branchPaths, hasConflict) {
+  if (hasConflict) return { ok: false, reason: '与最新 origin/main 存在合并冲突' }
+  if (mainPaths.some(path => GATE_DRIFT_PATHS.test(path))) {
+    return { ok: false, reason: 'origin/main 变更了预检或门禁配置' }
+  }
+  const touched = new Set(branchPaths)
+  const overlap = mainPaths.find(path => touched.has(path))
+  if (overlap) return { ok: false, reason: 'origin/main 同时修改了文件 ' + overlap }
+  return { ok: true, reason: '' }
+}
+
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+function withLocalLock(name, fn) {
+  const common = resolve(git('rev-parse', '--git-common-dir'))
+  const lock = join(common, name)
+  const deadline = Date.now() + 30_000
+  while (true) {
+    try {
+      const fd = openSync(lock, 'wx')
+      try {
+        writeFileSync(fd, `${process.pid}\n${Date.now()}\n`)
+      } finally {
+        closeSync(fd)
+      }
+      break
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 60_000) {
+          rmSync(lock, { force: true })
+          continue
+        }
+      } catch {
+        continue
+      }
+      if (Date.now() >= deadline) throw new Error('等待本地 Git 同步锁超时，请稍后重试')
+      sleep(100)
+    }
+  }
+  try {
+    return fn()
+  } finally {
+    rmSync(lock, { force: true })
+  }
+}
+
+function fetchMain() {
+  withLocalLock('bi-pre-pr-fetch.lock', () => {
+    git('fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main')
+  })
+  return git('rev-parse', 'refs/remotes/origin/main')
+}
+
+function isAncestor(ancestor, descendant) {
+  return spawnSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], { stdio: 'ignore' }).status === 0
+}
+
+function diffPaths(from, to) {
+  return git('diff', '--no-renames', '--name-only', '-z', from, to).split('\0').filter(Boolean)
+}
+
+function hasMergeConflict(base, currentBase, head) {
+  const merged = spawnSync('git', ['merge-tree', '--write-tree', currentBase, head], { stdio: 'ignore' })
+  if (merged.error) throw merged.error
+  if (merged.status === 0) return false
+  if (merged.status === 1) return true
+  if (merged.status !== 128 && merged.status !== 129) return null
+  // Git < 2.38 不支持 merge-tree --write-tree，改用隔离临时索引做无工作树三方合并校验。
+  const temp = mkdtempSync(join(tmpdir(), 'bi-pre-pr-idx-'))
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: join(temp, 'index') }
+    const read = spawnSync('git', ['read-tree', '-m', '-i', base, currentBase, head], { env, stdio: 'ignore' })
+    if (read.error) throw read.error
+    if (read.status !== 0) return true
+    const unmerged = spawnSync('git', ['ls-files', '-u'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    if (unmerged.error) throw unmerged.error
+    if (unmerged.status !== 0) return null
+    return Boolean(unmerged.stdout.trim())
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+function checkDrift(base, currentBase, head, branchPaths) {
+  if (base === currentBase) return { ok: true, reason: '' }
+  if (!isAncestor(base, currentBase)) return { ok: false, reason: 'origin/main 发生非快进变更' }
+  if (git('merge-base', currentBase, head) !== base) {
+    return { ok: false, reason: 'origin/main 与当前分支的分叉基线已变化' }
+  }
+  const mainPaths = diffPaths(base, currentBase)
+  const conflict = hasMergeConflict(base, currentBase, head)
+  if (conflict === null) {
+    return { ok: false, reason: '无法校验与最新 origin/main 的合并结果' }
+  }
+  return evaluateDrift(mainPaths, branchPaths, conflict)
+}
+
+function localState(expectedHead) {
   if (git('status', '--porcelain', '--untracked-files=normal')) throw new Error('工作树有未提交修改，请先整理候选提交')
-  git('fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main')
-  const base = git('rev-parse', 'refs/remotes/origin/main')
+  const main = fetchMain()
   const head = git('rev-parse', 'HEAD')
   if (expectedHead && head !== expectedHead) throw new Error('推送期间 HEAD 已变化，请重新推送')
-  if (git('merge-base', base, head) !== base) throw new Error('请先同步最新 origin/main 并重新验证')
-  const paths = git('diff', '--no-renames', '--name-only', '-z', base, head).split('\0').filter(Boolean)
-  return { head, base, paths, host: checkHost(config('bi.preprHost')) }
+  return { head, main, host: checkHost(config('bi.preprHost')) }
 }
 
 export const guards = ['文本', '协作指南', '增量违规', '交付脚本', '下载重试测试', 'YAML', '拼写', '密钥扫描', 'Actions']
@@ -89,6 +188,25 @@ export function matches(report, snapshot) {
   return required.every(name => report.steps.some(step => step.label === name))
 }
 
+export function remoteCommand(base, head, mode) {
+  if (!/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(head) || !['auto', 'full'].includes(mode)) {
+    throw new Error('无效的远端预检参数')
+  }
+  return [
+    'set -eu', 'umask 077',
+    'if [ -f "$HOME/.config/bi-pre-pr/env" ]; then . "$HOME/.config/bi-pre-pr/env" >&2; fi',
+    'd=$(mktemp -d)', 'trap \'rm -rf -- "$d"\' EXIT',
+    'cd "$d"', 'cat > source.bundle',
+    'command -v flock >/dev/null || { echo "[预检] 测试机缺少 flock，无法串行排队" >&2; exit 1; }',
+    'lock="${BI_PRE_PR_LOCK:-$HOME/.cache/bi-pre-pr.lock}"',
+    'mkdir -p "$(dirname "$lock")"',
+    'exec 9>>"$lock"',
+    'if ! flock -n 9; then echo "[预检] 测试机已有其他预检运行，正在排队等待…" >&2; if [ -n "${BI_PRE_PR_LOCK_TIMEOUT:-}" ]; then flock -w "$BI_PRE_PR_LOCK_TIMEOUT" 9 || { echo "[预检] 等待测试机预检锁超时" >&2; exit 1; }; else flock 9; fi; fi',
+    'git clone -q source.bundle repo', 'cd repo',
+    'node scripts/pre-pr-run.mjs ' + [base, head, mode].join(' '),
+  ].join('; ')
+}
+
 function remote({ host, head, base }, mode) {
   // 只打包当前提交可达的源码历史。测试机不需要开发者的 GitHub 令牌。
   const temp = mkdtempSync(join(tmpdir(), 'bi-pre-pr-'))
@@ -97,13 +215,7 @@ function remote({ host, head, base }, mode) {
     git('bundle', 'create', bundle, 'HEAD')
     const fd = openSync(bundle, 'r')
     try {
-      const command = [
-        'set -eu', 'umask 077',
-        'if [ -f "$HOME/.config/bi-pre-pr/env" ]; then . "$HOME/.config/bi-pre-pr/env" >&2; fi',
-        'd=$(mktemp -d)', 'trap \'rm -rf -- "$d"\' EXIT',
-        'cd "$d"', 'cat > source.bundle', 'git clone -q source.bundle repo', 'cd repo',
-        'node scripts/pre-pr-run.mjs ' + [base, head, mode].join(' '),
-      ].join('; ')
+      const command = remoteCommand(base, head, mode)
       const result = spawnSync('ssh', ['-T', '-o', 'BatchMode=yes', host, command], {
         encoding: 'utf8', stdio: [fd, 'pipe', 'inherit'], maxBuffer: 8 * 1024 * 1024,
       })
@@ -116,16 +228,43 @@ function remote({ host, head, base }, mode) {
   } finally { rmSync(temp, { recursive: true, force: true }) }
 }
 
+function reusableReport(saved, state) {
+  if (!saved || saved.passed !== true || saved.head !== state.head || saved.host !== state.host ||
+    !/^[0-9a-f]{40}$/.test(saved.base ?? '') || !isAncestor(saved.base, state.head)) {
+    return { ok: false, reason: '' }
+  }
+  const paths = diffPaths(saved.base, state.head)
+  if (!matches(saved, { head: state.head, base: saved.base, paths, host: state.host })) {
+    return { ok: false, reason: '' }
+  }
+  const drift = checkDrift(saved.base, state.main, state.head, paths)
+  if (!drift.ok) return { ok: false, reason: drift.reason }
+  return { ok: true, drifted: saved.base !== state.main, base: saved.base, currentBase: state.main, paths }
+}
+
 function gate(mode, reuse, expectedHead) {
-  const candidate = snapshot(expectedHead)
+  const state = localState(expectedHead)
   const dir = join(git('rev-parse', '--absolute-git-dir'), 'pre-pr')
   mkdirSync(dir, { recursive: true })
   const latest = join(dir, 'latest.json')
-  if (reuse && existsSync(latest) && matches(JSON.parse(readFileSync(latest, 'utf8')), candidate)) {
-    console.log('已核对本次预检 ' + latest)
-    return candidate
+  let reuseReject = ''
+  if (reuse && existsSync(latest)) {
+    const check = reusableReport(JSON.parse(readFileSync(latest, 'utf8')), state)
+    if (check.ok) {
+      console.log('已核对本次预检 ' + latest)
+      if (check.drifted) {
+        console.log('[预检] origin/main 已从 ' + check.base.slice(0, 8) + ' 无冲突推进至 ' +
+          check.currentBase.slice(0, 8) + '，沿用本次通过结果；合并前仍由 GitHub 同步主线与 CI 把关')
+      }
+      return { head: state.head, base: check.base, currentBase: check.currentBase, paths: check.paths, host: state.host }
+    }
+    reuseReject = check.reason
   }
-  const filename = join(dir, candidate.head + '-' + Date.now() + '.json')
+  if (git('merge-base', state.main, state.head) !== state.main) {
+    throw new Error(reuseReject ? reuseReject + '，请先同步最新 origin/main 并重新验证' : '请先同步最新 origin/main 并重新验证')
+  }
+  const candidate = { head: state.head, base: state.main, paths: diffPaths(state.main, state.head), host: state.host }
+  const filename = join(dir, candidate.head + '-' + Date.now() + '-' + process.pid + '.json')
   const save = data => {
     writeFileSync(filename, JSON.stringify(data, null, 2) + '\n')
     writeFileSync(filename + '.tmp', readFileSync(filename))
@@ -134,17 +273,30 @@ function gate(mode, reuse, expectedHead) {
   console.log('预检报告 ' + filename)
   save({ ...candidate, mode, passed: false })
   let report
+  let currentBase = candidate.base
   try {
     report = remote(candidate, mode)
     if (!matches(report, candidate)) throw new Error(report.error || '缺少有效通过证据')
-    if (!matches(report, snapshot())) throw new Error('候选、主线或测试机发生变化，请重跑')
+    const after = localState(expectedHead)
+    if (after.head !== candidate.head || after.host !== candidate.host) {
+      throw new Error('候选或测试机发生变化，请重跑')
+    }
+    currentBase = after.main
+    if (after.main !== candidate.base) {
+      const drift = checkDrift(candidate.base, after.main, candidate.head, candidate.paths)
+      if (!drift.ok) throw new Error('预检期间 ' + drift.reason + '，请先同步最新 origin/main 并重新验证')
+    }
   } catch (error) {
     save({ ...candidate, ...report, mode, passed: false, error: error.message })
     throw error
   }
   save(report)
-  console.log('预检通过 ' + candidate.head + '，基线 ' + candidate.base)
-  return candidate
+  if (currentBase !== candidate.base) {
+    console.log('预检通过 ' + candidate.head + '，基线 ' + candidate.base + '（主线已无冲突推进至 ' + currentBase + '）')
+  } else {
+    console.log('预检通过 ' + candidate.head + '，基线 ' + candidate.base)
+  }
+  return { ...candidate, currentBase }
 }
 
 function create(title, file) {
@@ -153,13 +305,23 @@ function create(title, file) {
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim()
   if (gh('api', 'user', '--jq', '.login') !== 'staff-os') throw new Error('GitHub 身份不符')
   const body = readFileSync(file, 'utf8')
-  const { head, base } = gate('auto', true)
+  const { head, base, currentBase, paths } = gate('auto', true)
   const sha = name => gh('api', 'repos/' + repo + '/git/ref/heads/' + name.split('/').map(encodeURIComponent).join('/'), '--jq', '.object.sha')
-  if (git('branch', '--show-current') !== branch || sha(branch) !== head || sha('main') !== base) throw new Error('远端分支或主线版本不符')
+  if (git('branch', '--show-current') !== branch || sha(branch) !== head) throw new Error('远端分支或主线版本不符')
+  let remoteMain = sha('main')
+  if (remoteMain !== currentBase) {
+    const fetchedMain = fetchMain()
+    if (remoteMain !== fetchedMain) throw new Error('远端分支或主线版本不符')
+    const drift = checkDrift(base, fetchedMain, head, paths)
+    if (!drift.ok) throw new Error('远端主线已推进（' + drift.reason + '），请先同步最新 origin/main 并重新验证')
+    remoteMain = fetchedMain
+  }
   const existing = gh('pr', 'list', '-R', repo, '--head', branch, '--base', 'main', '--json', 'url,isCrossRepository',
     '--jq', 'map(select(.isCrossRepository == false))[0].url // empty')
   if (existing) return console.log('复用现有 PR ' + existing)
-  const evidence = '\n\n预检通过。候选 `' + head + '`，基线 `' + base + '`。\n'
+  const evidence = remoteMain === base
+    ? '\n\n预检通过。候选 `' + head + '`，基线 `' + base + '`。\n'
+    : '\n\n预检通过。候选 `' + head + '`，基线 `' + base + '`（创建 PR 时主线已无冲突推进至 `' + remoteMain + '`）。\n'
   execFileSync('gh', ['pr', 'create', '-R', repo, '--head', branch, '--base', 'main', '--title', title, '--body-file', '-'],
     { input: body + evidence, stdio: ['pipe', 'inherit', 'inherit'] })
 }

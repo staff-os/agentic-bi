@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { execFileSync, fork, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { guards, matches, shouldCheck } from './pre-pr.mjs'
-import { pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
+import { evaluateDrift, guards, matches, remoteCommand, shouldCheck } from './pre-pr.mjs'
+import { allocatePorts, pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), zero = '0'.repeat(40)
 
@@ -207,6 +208,42 @@ test('真实 Git 基线无效与新增豁免必须失败', t => {
   assert.equal(run('HEAD').status, 1)
 })
 
+test('动态端口分配不重复、避开已占用并在返回前释放探测句柄', async () => {
+  const used = new Set()
+  const batches = await Promise.all([allocatePorts(4, used), allocatePorts(4, used)])
+  const all = batches.flat()
+  assert.equal(all.length, 8)
+  assert.equal(new Set(all).size, 8)
+  assert.equal(used.size, 8)
+  for (const port of all) {
+    const server = createServer()
+    server.listen(port, '127.0.0.1')
+    await once(server, 'listening')
+    await new Promise((resolve, reject) => server.close(err => (err ? reject(err) : resolve())))
+  }
+  for (const bad of [0, -1, 1.5, NaN]) await assert.rejects(allocatePorts(bad))
+})
+
+test('远端预检命令包含 flock 排队并拒绝非法参数', () => {
+  const cmd = remoteCommand(base, head, 'auto')
+  assert.match(cmd, /command -v flock/)
+  assert.match(cmd, /flock -n 9/)
+  assert.match(cmd, /BI_PRE_PR_LOCK/)
+  assert.match(cmd, /BI_PRE_PR_LOCK_TIMEOUT/)
+  assert.match(cmd, new RegExp('node scripts/pre-pr-run\\.mjs ' + base + ' ' + head + ' auto$'))
+  assert.throws(() => remoteCommand('bad', head, 'auto'))
+  assert.throws(() => remoteCommand(base, head, 'quick'))
+})
+
+test('主线漂移判定：无冲突且不重叠允许沿用，冲突、同文件或门禁变更必须重跑', () => {
+  assert.deepEqual(evaluateDrift(['backend/a.java'], ['backend/b.java'], false), { ok: true, reason: '' })
+  assert.equal(evaluateDrift(['backend/a.java'], ['backend/b.java'], true).ok, false)
+  assert.equal(evaluateDrift(['backend/a.java'], ['backend/a.java'], false).ok, false)
+  for (const gateFile of ['.github/workflows/ci.yml', 'scripts/pre-pr.mjs', 'scripts/no-new-violations.mjs', 'e2e/support/test-server.ts']) {
+    assert.equal(evaluateDrift([gateFile], ['README.md'], false).ok, false)
+  }
+})
+
 test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦截及版本失效', { skip: process.platform === 'win32' }, t => {
   const { git, dir, options } = fixture(t)
   const origin = join(dir, '.git/origin')
@@ -220,19 +257,49 @@ test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦�
   stub('ssh', 'cat >/dev/null; echo offline >&2; exit 1')
   stub('gh', 'case "$*" in "api user"*) echo staff-os;; "api "*main*) git rev-parse origin/main;; "api "*) git rev-parse origin/codex/test;; "pr create"*) cat >.git/created;; esac')
   cli('--install', 'test')
-  git('commit', '--allow-empty', '-qm', '候选')
+  writeFileSync(join(dir, 'topic.txt'), 'v1\n')
+  git('add', 'topic.txt')
+  git('commit', '-qm', '候选')
   const push = () => git('push', 'origin', 'HEAD:refs/heads/codex/test')
   const create = () => cli('--create', '标题', 'scripts/pre-pr.mjs')
   assert.throws(push)
   assert.throws(create)
   assert.equal(git('ls-remote', 'origin', 'refs/heads/codex/test'), '')
   assert.ok(!existsSync(join(dir, '.git/created')))
-  const response = { ...success, base: git('rev-parse', 'origin/main'), head: git('rev-parse', 'HEAD') }
+  const base0 = git('rev-parse', 'origin/main')
+  const head1 = git('rev-parse', 'HEAD')
+  const response = { ...success, base: base0, head: head1, paths: ['topic.txt'], plan: plan(['topic.txt'], 'auto') }
   stub('ssh', `cat >/dev/null; echo '${JSON.stringify(response)}'`)
   push()
   stub('ssh', 'exit 1')
   create()
-  assert.ok(readFileSync(join(dir, '.git/created'), 'utf8').includes(git('rev-parse', 'HEAD')))
+  assert.ok(readFileSync(join(dir, '.git/created'), 'utf8').includes(head1))
+
+  // origin/main 无冲突且未改动同文件/门禁推进时，已通过的预检报告可沿用。
+  const other = mkdtempSync(join(tmpdir(), 'bi-main-drift-'))
+  t.after(() => rmSync(other, { recursive: true, force: true }))
+  const otherOpts = { ...options, cwd: other }
+  const ogit = (...args) => execFileSync('git', args, otherOpts).trim()
+  ogit('clone', '-q', '-b', 'main', origin, '.')
+  ogit('config', 'user.name', 'preflight-test')
+  ogit('config', 'user.email', 'preflight@example.invalid')
+  writeFileSync(join(other, 'unrelated.txt'), 'main update\n')
+  ogit('add', 'unrelated.txt')
+  ogit('commit', '-qm', '无关主线更新')
+  ogit('push', '-q', 'origin', 'main')
+  rmSync(join(dir, '.git/created'), { force: true })
+  create()
+  const createdAfterDrift = readFileSync(join(dir, '.git/created'), 'utf8')
+  assert.ok(createdAfterDrift.includes(head1))
+  assert.ok(createdAfterDrift.includes(base0))
+
+  // origin/main 触及同一文件时必须拒绝沿用并要求同步主线。
+  writeFileSync(join(other, 'topic.txt'), 'conflict\n')
+  ogit('add', 'topic.txt')
+  ogit('commit', '-qm', '同文件主线更新')
+  ogit('push', '-q', 'origin', 'main')
+  assert.throws(create)
+
   writeFileSync(join(dir, 'dirty'), 'x')
   assert.throws(create)
   rmSync(join(dir, 'dirty'))
@@ -241,4 +308,36 @@ test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦�
   assert.throws(create)
   git('--git-dir=' + origin, 'update-ref', 'refs/heads/main', git('rev-parse', 'origin/codex/test'))
   assert.throws(create)
+})
+
+test('测试机 flock 串行排队，第二路等待首路释放后继续', { skip: process.platform === 'win32' }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bi-flock-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const lock = join(dir, 'pre-pr.lock')
+  const trace = join(dir, 'trace.log')
+  const snippet = (id, hold) => [
+    'set -eu',
+    'command -v flock >/dev/null',
+    `lock=${JSON.stringify(lock)}`,
+    'exec 9>>"$lock"',
+    'if ! flock -n 9; then echo "[预检] 测试机已有其他预检运行，正在排队等待…" >&2; flock 9; fi',
+    `echo start-${id} >> ${JSON.stringify(trace)}`,
+    `sleep ${hold}`,
+    `echo end-${id} >> ${JSON.stringify(trace)}`,
+  ].join('; ')
+  const { spawn } = await import('node:child_process')
+  const runShell = (id, hold) => new Promise((resolve, reject) => {
+    const child = spawn('sh', ['-c', snippet(id, hold)], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let err = ''
+    child.stderr.on('data', chunk => { err += chunk })
+    child.once('error', reject)
+    child.once('close', code => (code === 0 ? resolve(err) : reject(new Error(err || 'exit ' + code))))
+  })
+  const first = runShell('1', '0.4')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const second = runShell('2', '0.1')
+  const [, err2] = await Promise.all([first, second])
+  assert.match(err2, /正在排队等待/)
+  const lines = readFileSync(trace, 'utf8').trim().split(/\r?\n/)
+  assert.deepEqual(lines, ['start-1', 'end-1', 'start-2', 'end-2'])
 })
