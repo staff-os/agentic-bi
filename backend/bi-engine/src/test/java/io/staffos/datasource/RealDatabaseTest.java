@@ -28,10 +28,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Tag("docker")
 @Testcontainers(disabledWithoutDocker = true)
 class RealDatabaseTest {
-    @Container static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4");
+    // 数据目录放内存，避免机械盘拖慢初始化。容器仍按次新建并销毁。
+    @Container
+    static final MySQLContainer MYSQL =
+            new MySQLContainer("mysql:8.4").withTmpFs(Map.of("/var/lib/mysql", "rw"));
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+    static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer("postgres:17-alpine")
+                    .withTmpFs(Map.of("/var/lib/postgresql/data", "rw"));
 
     private DataSourceService service;
 

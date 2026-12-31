@@ -33,16 +33,19 @@ class DirectSourcesTest {
     private static final String READER_PASSWORD = "Reader-pw-2026";
 
     // 大内存宿主机上按临时直连库的需要分配内存，避免为宿主机全部可用内存初始化缓冲池。
+    // 数据目录放内存，避免机械盘拖慢初始化。镜像以 mssql 用户（10001）运行，挂载时需指定属主。
     @Container
     static final MSSQLServerContainer SQLSERVER =
             new MSSQLServerContainer("mcr.microsoft.com/mssql/server:2022-latest")
                     .acceptLicense()
-                    .withEnv("MSSQL_MEMORY_LIMIT_MB", "4096");
+                    .withEnv("MSSQL_MEMORY_LIMIT_MB", "4096")
+                    .withTmpFs(Map.of("/var/opt/mssql", "rw,uid=10001,gid=0,mode=0770"));
 
     @Container
     static final ClickHouseContainer CLICKHOUSE =
             new ClickHouseContainer("clickhouse/clickhouse-server:24.8")
-                    .withEnv("CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT", "1");
+                    .withEnv("CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT", "1")
+                    .withTmpFs(Map.of("/var/lib/clickhouse", "rw"));
 
     private DataSourceService service;
 
