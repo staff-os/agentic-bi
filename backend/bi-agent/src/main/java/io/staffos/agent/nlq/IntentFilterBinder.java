@@ -29,6 +29,10 @@ final class IntentFilterBinder {
     private static final Set<String> MEMBER_OPS = Set.of("eq", "ne", "in", "not_in");
     private static final Set<String> NUMERIC_OPS = Set.of("gt", "gte", "lt", "lte", "eq", "ne");
     private static final Pattern DROP_FILTER_CUE = Pattern.compile("(?:去掉|取消|移除|不限)");
+    private static final Pattern DROP_HAVING_CUE =
+            Pattern.compile("(?:去掉|取消|移除|不限)[^，,。；;]{0,12}(?:门槛|限制|阈值|约束)");
+    private static final Pattern DROP_ORDER_CUE =
+            Pattern.compile("(?:去掉|取消|移除|不限)[^，,。；;]{0,12}(?:排名|前几|限制|约束)|全部");
 
     private IntentFilterBinder() {}
 
@@ -86,6 +90,14 @@ final class IntentFilterBinder {
 
     static boolean hasDropCue(String question) {
         return DROP_FILTER_CUE.matcher(question).find();
+    }
+
+    static boolean hasHavingDropCue(String question) {
+        return DROP_HAVING_CUE.matcher(question).find();
+    }
+
+    static boolean hasOrderDropCue(String question) {
+        return DROP_ORDER_CUE.matcher(question).find();
     }
 
     static BoundFilters inheritFollowUp(
@@ -548,8 +560,7 @@ final class IntentFilterBinder {
                 || prev == null
                 || !spec.orderBy().isEmpty()
                 || spec.limit() != null
-                || hasDropCue(question)
-                || question.contains("全部")) {
+                || hasOrderDropCue(question)) {
             return order;
         }
         if (ctx.dimKeys().isEmpty() && ctx.grain() == null) {

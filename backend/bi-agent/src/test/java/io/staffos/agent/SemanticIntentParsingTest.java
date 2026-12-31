@@ -1262,6 +1262,91 @@ class SemanticIntentParsingTest {
                         new io.staffos.query.protocol.TimeSpec.Span(
                                 java.time.LocalDate.of(2025, 10, 1),
                                 java.time.LocalDate.of(2025, 10, 8)));
+
+        // 追问显式切换日历类型（工作日 -> 休息日）时，模型重复旧值 days=workday 必须被拦截修复
+        var prevWorkday =
+                new QuestionFrame(
+                        List.of("gmv", "order_cnt"),
+                        List.of(),
+                        java.util.Map.of("channel", List.of("直播")),
+                        java.util.Map.of(),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        "month",
+                        "yoy",
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        new io.staffos.agent.nlq.Extra(
+                                false, List.of(), null, null, "workday", null, null));
+        AtomicInteger calendarCalls = new AtomicInteger();
+        AtomicReference<String> calendarRepair = new AtomicReference<>();
+        var staleCalendarLlm =
+                new LlmQuestionParser(
+                        (s, u) -> {
+                            if (calendarCalls.incrementAndGet() == 2) {
+                                calendarRepair.set(u);
+                            }
+                            return """
+                            {
+                              "status": "EXECUTABLE",
+                              "follow_up": true,
+                              "intent": {
+                                "dataset": "ds_trade",
+                                "metrics": ["order_cnt"],
+                                "time": {
+                                  "explicit": false,
+                                  "range": "this_month",
+                                  "grain": "month",
+                                  "compare": "yoy",
+                                  "days": "workday"
+                                }
+                              }
+                            }
+                            """;
+                        },
+                        holidayFixture.queries,
+                        holidayRules);
+        staleCalendarLlm.parse(
+                "看后一个，改看休息日",
+                holidayFixture.semantics.current(),
+                DemoModel.steward("sam"),
+                new Turn(prevWorkday, null));
+        assertThat(calendarCalls.get()).isEqualTo(2);
+        assertThat(calendarRepair.get()).contains("日历口径(offday)不一致");
+
+        // 追问移除非时间条件（渠道筛选）时，必须继续保留前轮的 grain、compare 与 days
+        var dropChannelLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "time": {"explicit": false, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        holidayFixture.queries,
+                        holidayRules);
+        var keptTimeOnFilterDrop =
+                (ParseOutcome.Understood)
+                        dropChannelLlm.parse(
+                                "看后一个，去掉刚才那个范围筛选",
+                                holidayFixture.semantics.current(),
+                                DemoModel.steward("sam"),
+                                new Turn(prevWorkday, null));
+        assertThat(keptTimeOnFilterDrop.source()).isEqualTo("model");
+        assertThat(keptTimeOnFilterDrop.frame().grain()).isEqualTo("month");
+        assertThat(keptTimeOnFilterDrop.frame().compare()).isEqualTo("yoy");
+        assertThat(keptTimeOnFilterDrop.frame().extra().days()).isEqualTo("workday");
     }
 
     private void assertRejectedByVerifier(

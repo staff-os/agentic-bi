@@ -679,7 +679,7 @@ final class SemanticIntentVerifier {
         if (!followUp
                 || prev == null
                 || prev.thresholds().isEmpty()
-                || IntentFilterBinder.hasDropCue(question)
+                || IntentFilterBinder.hasHavingDropCue(question)
                 || (dimKeys.isEmpty() && time.grain() == null)) {
             return thresholds;
         }

@@ -52,7 +52,10 @@ final class IntentTimeVerifier {
             Pattern.compile("(?iu)" + TIME_WORDS.rxGroup("compare"));
     private static final Pattern TREND_CUE = Pattern.compile("(?iu)趋势|走势|曲线|trend|over\\s+time");
     private static final Pattern MONTH_CUE = monthCuePattern();
-    private static final Pattern DROP_TIME_CUE = Pattern.compile("(?:去掉|取消|不限|不要)");
+    private static final Pattern DROP_GRAIN =
+            Pattern.compile("(?:去掉|取消|不看|不按)[^，,。；;]{0,6}(?:趋势|走势|分期|[日天周月季年])");
+    private static final Pattern DROP_COMPARE =
+            Pattern.compile("(?:去掉|取消|不看|不要)[^，,。；;]{0,6}(?:同期|同比|环比|对比)");
     private static final Pattern EN_WORKDAY = Pattern.compile("(?i)\\b(?:workday|weekday)s?\\b");
     private static final Pattern EN_OFFDAY = Pattern.compile("(?i)\\b(?:weekend|offday)s?\\b");
     private static final Pattern EN_HOLIDAY = Pattern.compile("(?i)\\bholidays?\\b");
@@ -86,15 +89,9 @@ final class IntentTimeVerifier {
                 time == null
                         ? handleOmittedRange(prev, followUp, mentionedTime, true)
                         : parseTimeRange(askedRange, day, time, turn, followUp, mentionedTime);
-        boolean keepPrev = followUp && prev != null && !DROP_TIME_CUE.matcher(question).find();
         String grain =
                 resolveGrain(
-                        question,
-                        askedRange,
-                        time == null ? null : time.grain(),
-                        prev,
-                        followUp,
-                        keepPrev);
+                        question, askedRange, time == null ? null : time.grain(), prev, followUp);
         String compare =
                 resolveCompare(
                         question,
@@ -102,11 +99,8 @@ final class IntentTimeVerifier {
                         day,
                         time == null ? null : time.compare(),
                         prev,
-                        followUp,
-                        keepPrev);
-        String days =
-                resolveDays(
-                        question, day, time == null ? null : time.days(), prev, followUp, keepPrev);
+                        followUp);
+        String days = resolveDays(question, day, time == null ? null : time.days(), prev, followUp);
         String cutoff = resolveCutoff(askedRange, range.dates(), prev, followUp, mentionedTime);
         return new ResolvedTimeIntent(
                 range.dates(), range.relative(), range.n(), grain, compare, days, cutoff);
@@ -117,16 +111,20 @@ final class IntentTimeVerifier {
             TimePhrases.@Nullable Range askedRange,
             @Nullable String rawGrain,
             @Nullable QuestionFrame prev,
-            boolean followUp,
-            boolean keepPrev) {
+            boolean followUp) {
         String grain = validatedEnum(rawGrain, GRAINS, "不支持的时间粒度: ");
-        String explicitGrain = explicitGrain(question, askedRange);
+        boolean dropped = DROP_GRAIN.matcher(question).find();
+        String explicitGrain = dropped ? null : explicitGrain(question, askedRange);
         if (grain == null) {
-            if (explicitGrain != null) {
+            String prevGrain = followUp && prev != null && !dropped ? prev.grain() : null;
+            if (explicitGrain != null && !explicitGrain.equals(prevGrain)) {
                 throw new VerificationException(
                         "原问题明确要求按 " + explicitGrain + " 粒度统计，请提供 time.grain");
             }
-            return keepPrev && prev != null ? prev.grain() : null;
+            return prevGrain;
+        }
+        if (dropped) {
+            throw new VerificationException("原问题已取消按时间分期或趋势统计，请省略 time.grain");
         }
         if (explicitGrain != null && !explicitGrain.equals(grain)) {
             throw new VerificationException(
@@ -146,15 +144,17 @@ final class IntentTimeVerifier {
             Day day,
             @Nullable String rawCompare,
             @Nullable QuestionFrame prev,
-            boolean followUp,
-            boolean keepPrev) {
+            boolean followUp) {
         String compare = validatedEnum(rawCompare, COMPARES, "不支持的对比方式: ");
-        boolean dropped = isCompareDropped(question);
+        boolean dropped = DROP_COMPARE.matcher(question).find();
         TimePhrases.Range effectiveRange = effectiveRange(askedRange, prev, followUp);
         String expected = dropped ? null : explicitCompare(question, effectiveRange, day);
         boolean hasWord = !dropped && (expected != null || COMPARE_WORD.matcher(question).find());
         if (compare == null) {
-            return handleOmittedCompare(expected, hasWord, dropped, keepPrev, prev);
+            return handleOmittedCompare(expected, hasWord, dropped, followUp, prev);
+        }
+        if (dropped) {
+            throw new VerificationException("原问题已取消同期对比，请省略 time.compare");
         }
         if (followUp && prev != null && compare.equals(prev.compare()) && expected == null) {
             return compare;
@@ -173,9 +173,9 @@ final class IntentTimeVerifier {
             @Nullable String expected,
             boolean hasWord,
             boolean dropped,
-            boolean keepPrev,
+            boolean followUp,
             @Nullable QuestionFrame prev) {
-        String prevCompare = !dropped && keepPrev && prev != null ? prev.compare() : null;
+        String prevCompare = !dropped && followUp && prev != null ? prev.compare() : null;
         if (expected != null && !expected.equals(prevCompare)) {
             throw new VerificationException("原问题明确要求 " + expected + " 同期对比，请提供 time.compare");
         }
@@ -183,12 +183,6 @@ final class IntentTimeVerifier {
             throw new VerificationException("原问题明确要求同期对比，请提供 time.compare");
         }
         return prevCompare;
-    }
-
-    private static boolean isCompareDropped(String question) {
-        return DROP_TIME_CUE.matcher(question).find()
-                || question.contains("不看同比")
-                || question.contains("不看环比");
     }
 
     private static TimePhrases.@Nullable Range effectiveRange(
@@ -220,22 +214,25 @@ final class IntentTimeVerifier {
             Day day,
             @Nullable String rawDays,
             @Nullable QuestionFrame prev,
-            boolean followUp,
-            boolean keepPrev) {
+            boolean followUp) {
         String days = validatedEnum(rawDays, DAY_KINDS, "不支持的日历类型: ");
-        String asked = askedDayKind(question, day);
         boolean everyDay = HolidayPhrases.EVERY_DAY.matcher(question).find();
+        String asked = everyDay ? null : askedDayKind(question, day);
         if (days == null) {
-            String prevDays = keepPrev && prev != null && !everyDay ? prev.extra().days() : null;
-            if (asked != null && !everyDay && !asked.equals(prevDays)) {
+            String prevDays = followUp && prev != null && !everyDay ? prev.extra().days() : null;
+            if (asked != null && !asked.equals(prevDays)) {
                 throw new VerificationException("原问题明确要求按 " + asked + " 日历口径统计，请提供 time.days");
             }
             return prevDays;
         }
-        if (followUp && prev != null && days.equals(prev.extra().days())) {
-            return days;
+        if (everyDay) {
+            throw new VerificationException("原问题已取消日历类型限制，请省略 time.days");
         }
-        if (asked == null || !asked.equals(days)) {
+        if (asked != null && !asked.equals(days)) {
+            throw new VerificationException(
+                    "time.days(" + days + ") 与原问题要求的日历口径(" + asked + ")不一致");
+        }
+        if (asked == null && (!followUp || prev == null || !days.equals(prev.extra().days()))) {
             throw new VerificationException("原问题未指定日历类型 " + days + "，请省略 time.days");
         }
         return days;
