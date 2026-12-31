@@ -113,6 +113,49 @@ class SemanticDeduplicatorTest {
                                         "dt",
                                         null)))
                 .isEmpty();
+
+        // 5. Omitting timeField resolves dataset default timeField instead of matching other times
+        SemanticModel withPayTime =
+                model.toBuilder()
+                        .putCaliber(
+                                new MetricCaliber(
+                                        "gmv@v1",
+                                        "gmv",
+                                        1,
+                                        "orders",
+                                        new Aggregation(AggFunction.SUM, "amount"),
+                                        null,
+                                        null,
+                                        List.of(new FieldFilter("status", "eq", List.of("PAID"))),
+                                        "pay_dt",
+                                        Additivity.ADDITIVE,
+                                        "按支付时间",
+                                        null,
+                                        null,
+                                        CaliberStatus.ACTIVE,
+                                        "sam",
+                                        null,
+                                        null,
+                                        null,
+                                        null))
+                        .build();
+        var omittedTime =
+                SemanticDeduplicator.check(
+                        withPayTime,
+                        STEWARD,
+                        new CheckRequest(
+                                null,
+                                "订单金额",
+                                List.of(),
+                                "orders",
+                                new Aggregation(AggFunction.SUM, "amount"),
+                                null,
+                                null,
+                                List.of(new FieldFilter("status", "eq", List.of("PAID"))),
+                                null,
+                                null));
+        assertThat(omittedTime).hasSize(1);
+        assertThat(omittedTime.getFirst().matchType()).isEqualTo(MatchType.SIMILAR_CALIBER);
     }
 
     private static SemanticModel sampleModel() {

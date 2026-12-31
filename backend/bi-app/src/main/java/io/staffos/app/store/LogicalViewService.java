@@ -282,6 +282,17 @@ public class LogicalViewService {
         if (current.logicalView(key).isEmpty()) {
             throw new BiException(ErrorCode.NOT_FOUND, "逻辑视图不存在：" + key);
         }
+        List<String> consumers =
+                current.datasets().stream()
+                        .filter(ds ->
+                                key.equals(ds.baseTable())
+                                        || ds.joins().stream().anyMatch(j -> key.equals(j.table())))
+                        .map(io.staffos.semantic.model.Dataset::key)
+                        .toList();
+        if (!consumers.isEmpty()) {
+            throw new BiException(
+                    ErrorCode.CONFLICT, "逻辑视图正被数据集引用，请先解除引用后再删除：" + String.join("、", consumers));
+        }
         jdbc.sql("DELETE FROM logical_view WHERE tenant = ? AND view_key = ?")
                 .params(scope.tenant(), key)
                 .update();

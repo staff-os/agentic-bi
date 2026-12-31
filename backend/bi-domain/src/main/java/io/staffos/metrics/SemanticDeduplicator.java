@@ -2,6 +2,7 @@ package io.staffos.metrics;
 
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Aggregation;
+import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
@@ -85,6 +86,13 @@ public final class SemanticDeduplicator {
                         : Set.copyOf(MetricExpression.metrics(candidateExpr));
         List<FieldFilter> reqFilters = req.filters();
         String candidateFilterSig = filterSignature(reqFilters == null ? List.of() : reqFilters);
+        String reqDataset = req.dataset();
+        String defaultTime =
+                reqDataset == null || reqDataset.isBlank()
+                        ? null
+                        : model.dataset(reqDataset).map(Dataset::timeField).orElse(null);
+        Candidate cand =
+                new Candidate(req, candidateExpr, candidateDeps, candidateFilterSig, defaultTime);
 
         for (Metric m : model.metrics()) {
             if (!exclude.isEmpty() && m.key().equalsIgnoreCase(exclude)) {
@@ -99,9 +107,7 @@ public final class SemanticDeduplicator {
                             : model.caliber(m.defaultCaliber()).orElse(null);
             String summary = c == null ? m.description() : CaliberText.describe(c, model);
 
-            DuplicateMatch caliberHit =
-                    matchCaliber(
-                            m, c, summary, req, candidateExpr, candidateDeps, candidateFilterSig);
+            DuplicateMatch caliberHit = matchCaliber(m, c, summary, cand);
             if (caliberHit != null) {
                 hits.add(caliberHit);
                 continue;
@@ -130,21 +136,23 @@ public final class SemanticDeduplicator {
                 : List.copyOf(hits);
     }
 
-    private static @Nullable DuplicateMatch matchCaliber(
-            Metric m,
-            @Nullable MetricCaliber c,
-            String summary,
+    private record Candidate(
             CheckRequest req,
-            String candidateExpr,
-            Set<String> candidateDeps,
-            String candidateFilterSig) {
+            String expr,
+            Set<String> deps,
+            String filterSig,
+            @Nullable String defaultTime) {}
+
+    private static @Nullable DuplicateMatch matchCaliber(
+            Metric m, @Nullable MetricCaliber c, String summary, Candidate cand) {
         if (c == null) {
             return null;
         }
+        CheckRequest req = cand.req();
         // Composite metric comparison
-        if (!candidateExpr.isEmpty() && c.isComposite()) {
+        if (!cand.expr().isEmpty() && c.isComposite()) {
             String existingExpr = normalizeExpr(c.expression());
-            if (candidateExpr.equals(existingExpr)) {
+            if (cand.expr().equals(existingExpr)) {
                 return new DuplicateMatch(
                         m.key(),
                         m.name(),
@@ -156,7 +164,7 @@ public final class SemanticDeduplicator {
                         Suggestion.REUSE_EXISTING);
             }
             Set<String> existingDeps = Set.copyOf(MetricExpression.metrics(existingExpr));
-            if (!candidateDeps.isEmpty() && candidateDeps.equals(existingDeps)) {
+            if (!cand.deps().isEmpty() && cand.deps().equals(existingDeps)) {
                 return new DuplicateMatch(
                         m.key(),
                         m.name(),
@@ -181,12 +189,8 @@ public final class SemanticDeduplicator {
         if (!sameCore) {
             return null;
         }
-        boolean sameFilters = candidateFilterSig.equals(filterSignature(c.filters()));
-        String reqTimeField = req.timeField();
-        boolean sameTime =
-                reqTimeField == null
-                        || reqTimeField.isBlank()
-                        || reqTimeField.equals(c.timeField());
+        boolean sameFilters = cand.filterSig().equals(filterSignature(c.filters()));
+        boolean sameTime = sameTimeField(req.timeField(), c.timeField(), cand.defaultTime());
         if (sameFilters && sameTime) {
             if (c.nonAdditive() != null
                     || c.isConversion()
@@ -220,6 +224,23 @@ public final class SemanticDeduplicator {
                 "与已有指标共用同一数据集与度量计算，仅过滤条件或时间字段不同，建议核对是否新增口径版本",
                 summary,
                 Suggestion.NEW_CALIBER_VERSION);
+    }
+
+    private static boolean sameTimeField(
+            @Nullable String reqTimeField,
+            @Nullable String caliberTimeField,
+            @Nullable String defaultTime) {
+        String candidateTime =
+                reqTimeField != null && !reqTimeField.isBlank()
+                        ? reqTimeField.strip()
+                        : defaultTime;
+        String existingTime =
+                caliberTimeField != null && !caliberTimeField.isBlank()
+                        ? caliberTimeField
+                        : defaultTime;
+        return candidateTime != null
+                && !candidateTime.isBlank()
+                && candidateTime.equals(existingTime);
     }
 
     private static boolean sameCoreMeasure(CheckRequest req, MetricCaliber c) {
