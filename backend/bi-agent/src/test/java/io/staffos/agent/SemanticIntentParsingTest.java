@@ -1439,6 +1439,72 @@ class SemanticIntentParsingTest {
         newQHallucinatedTimeLlm.parse("顺便问下后一个整体表现怎么样", model, alice, new Turn(prevRowLimit, null));
         assertThat(newQCalls.get()).isEqualTo(2);
         assertThat(newQRepair.get()).contains("不得自行补充 time.range");
+
+        // 追问省略 dimensions 且未取消分组时保留前轮维度；去掉门槛时不得误删前轮行级筛选与单笔数值条件
+        var prevGroupedWithFilters =
+                new QuestionFrame(
+                        List.of("gmv", "order_cnt"),
+                        List.of("channel"),
+                        java.util.Map.of("area", List.of("华东")),
+                        java.util.Map.of(),
+                        List.of(
+                                new io.staffos.agent.nlq.Threshold(
+                                        "order_cnt", "gt", BigDecimal.valueOf(100))),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        new io.staffos.agent.nlq.Extra(
+                                false,
+                                List.of(
+                                        new io.staffos.agent.nlq.Extra.RowLimit(
+                                                "pay_amount",
+                                                "GMV",
+                                                "元",
+                                                "gt",
+                                                BigDecimal.valueOf(500),
+                                                "")),
+                                null,
+                                null,
+                                null,
+                                null,
+                                null));
+        var omitDimsLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "time": {"explicit": false, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var keptDimsAndFilters =
+                (ParseOutcome.Understood)
+                        omitDimsLlm.parse(
+                                "看后一个，去掉刚才那个门槛，其他条件不变",
+                                model,
+                                alice,
+                                new Turn(prevGroupedWithFilters, null));
+        assertThat(keptDimsAndFilters.source()).isEqualTo("model");
+        assertThat(keptDimsAndFilters.frame().dimensions()).containsExactly("channel");
+        assertThat(keptDimsAndFilters.frame().filters().get("area")).containsExactly("华东");
+        assertThat(keptDimsAndFilters.frame().extra().rows())
+                .extracting(io.staffos.agent.nlq.Extra.RowLimit::field)
+                .containsExactly("pay_amount");
+        assertThat(keptDimsAndFilters.frame().thresholds()).isEmpty();
     }
 
     private void assertRejectedByVerifier(

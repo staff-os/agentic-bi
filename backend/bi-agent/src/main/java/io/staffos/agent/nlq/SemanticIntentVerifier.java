@@ -65,6 +65,8 @@ final class SemanticIntentVerifier {
         TargetDatasets target = resolveDatasets(spec.dataset(), boundMetrics, model, scope);
         List<String> dimKeys =
                 resolveDimensions(spec.dimensions(), target.datasets(), model, scope);
+        dimKeys =
+                inheritDimensions(question, dimKeys, turn, intent.followUp(), target, model, scope);
         if (target.crossFact()) {
             verifyCrossFact(boundMetrics, target.datasets(), dimKeys, spec.time(), model);
         }
@@ -533,6 +535,36 @@ final class SemanticIntentVerifier {
         return new DerivedPlan(calc, streak);
     }
 
+    private static List<String> inheritDimensions(
+            String question,
+            List<String> dimKeys,
+            Turn turn,
+            boolean followUp,
+            TargetDatasets target,
+            SemanticModel model,
+            Scope scope) {
+        QuestionFrame prev = turn.previous();
+        if (!followUp
+                || prev == null
+                || !dimKeys.isEmpty()
+                || prev.dimensions().isEmpty()
+                || IntentFilterBinder.hasGroupDropCue(question)) {
+            return dimKeys;
+        }
+        List<String> kept = new ArrayList<>();
+        for (String prevDim : prev.dimensions()) {
+            Dimension dim = model.dimension(prevDim).orElse(null);
+            if (dim != null
+                    && !question.contains("不按" + dim.name())
+                    && !question.contains("去掉" + dim.name())
+                    && SemanticSearch.visible(model, dim.domain(), scope)
+                    && boundOnAll(dim.key(), target.datasets(), scope)) {
+                kept.add(dim.key());
+            }
+        }
+        return List.copyOf(kept);
+    }
+
     private static DerivedPlan inheritDerived(
             String question,
             DerivedPlan current,
@@ -546,7 +578,7 @@ final class SemanticIntentVerifier {
         if (!followUp
                 || prev == null
                 || !rawDerived.isEmpty()
-                || IntentFilterBinder.hasDropCue(question)) {
+                || IntentFilterBinder.hasDerivedDropCue(question)) {
             return current;
         }
         String calc = current.calc();

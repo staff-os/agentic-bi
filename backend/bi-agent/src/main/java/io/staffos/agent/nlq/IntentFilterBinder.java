@@ -29,10 +29,15 @@ final class IntentFilterBinder {
     private static final Set<String> MEMBER_OPS = Set.of("eq", "ne", "in", "not_in");
     private static final Set<String> NUMERIC_OPS = Set.of("gt", "gte", "lt", "lte", "eq", "ne");
     private static final Pattern DROP_FILTER_CUE = Pattern.compile("(?:去掉|取消|移除|不限)");
+    private static final Pattern DROP_ALL_FILTERS = Pattern.compile("(?:所有|全部|不限)(?:条件|筛选)");
     private static final Pattern DROP_HAVING_CUE =
             Pattern.compile("(?:去掉|取消|移除|不限)[^，,。；;]{0,12}(?:门槛|限制|阈值|约束)");
     private static final Pattern DROP_ORDER_CUE =
             Pattern.compile("(?:去掉|取消|移除|不限)[^，,。；;]{0,12}(?:排名|前几|限制|约束)|全部");
+    private static final Pattern DROP_GROUP_CUE =
+            Pattern.compile("(?:去掉|取消|不按|不分)[^，,。；;]{0,8}(?:分组|维度|拆分)");
+    private static final Pattern DROP_DERIVED_CUE =
+            Pattern.compile("(?:去掉|取消|移除|不看)[^，,。；;]{0,8}(?:占比|比率|日均|连续)");
 
     private IntentFilterBinder() {}
 
@@ -100,6 +105,18 @@ final class IntentFilterBinder {
         return DROP_ORDER_CUE.matcher(question).find();
     }
 
+    static boolean hasGroupDropCue(String question) {
+        return DROP_GROUP_CUE.matcher(question).find()
+                || question.contains("总计")
+                || question.contains("汇总")
+                || question.contains("合计")
+                || question.contains("整体");
+    }
+
+    static boolean hasDerivedDropCue(String question) {
+        return DROP_DERIVED_CUE.matcher(question).find();
+    }
+
     static BoundFilters inheritFollowUp(
             String question,
             BoundFilters bound,
@@ -109,7 +126,7 @@ final class IntentFilterBinder {
             SemanticModel model,
             Scope scope) {
         QuestionFrame prev = turn.previous();
-        if (!followUp || prev == null || DROP_FILTER_CUE.matcher(question).find()) {
+        if (!followUp || prev == null) {
             return bound;
         }
         boolean hasPrev =
@@ -119,15 +136,15 @@ final class IntentFilterBinder {
         if (!hasPrev) {
             return bound;
         }
-        validateOrFollowUp(bound, prev);
+        validateOrFollowUp(question, bound, prev, model);
         Map<String, List<String>> filters = new LinkedHashMap<>(bound.filters());
         Map<String, List<String>> excluded = new LinkedHashMap<>(bound.excluded());
         List<Extra.RowLimit> rowLimits = new ArrayList<>(bound.rowLimits());
         if (!bound.either()) {
-            inheritMemberMap(prev.filters(), filters, target, model, scope);
+            inheritMemberMap(question, prev.filters(), filters, target, model, scope);
         }
-        inheritMemberMap(prev.excluded(), excluded, target, model, scope);
-        inheritRowLimits(prev, target, rowLimits);
+        inheritMemberMap(question, prev.excluded(), excluded, target, model, scope);
+        inheritRowLimits(question, prev, target, rowLimits);
         boolean either =
                 bound.either()
                         || (prev.extra().either()
@@ -137,11 +154,17 @@ final class IntentFilterBinder {
         return new BoundFilters(filters, excluded, rowLimits, either, null);
     }
 
-    private static void validateOrFollowUp(BoundFilters bound, QuestionFrame prev) {
-        if (bound.either()
-                && !prev.extra().either()
-                && !bound.filters().keySet().containsAll(prev.filters().keySet())) {
-            throw new VerificationException("上一轮包含其他维度筛选，无法与新增 OR 条件同时保留");
+    private static void validateOrFollowUp(
+            String question, BoundFilters bound, QuestionFrame prev, SemanticModel model) {
+        if (bound.either() && !prev.extra().either()) {
+            boolean keepsAll =
+                    prev.filters().entrySet().stream()
+                            .filter(e ->
+                                    !isDimensionDropped(question, e.getKey(), e.getValue(), model))
+                            .allMatch(e -> bound.filters().containsKey(e.getKey()));
+            if (!keepsAll) {
+                throw new VerificationException("上一轮包含其他维度筛选，无法与新增 OR 条件同时保留");
+            }
         }
         if (!bound.either() && prev.extra().either() && !bound.filters().isEmpty()) {
             throw new VerificationException("上一轮包含 OR 组合条件，请显式提供完整筛选逻辑与全部成员条件");
@@ -149,7 +172,10 @@ final class IntentFilterBinder {
     }
 
     private static void inheritRowLimits(
-            QuestionFrame prev, TargetDatasets target, List<Extra.RowLimit> rowLimits) {
+            String question,
+            QuestionFrame prev,
+            TargetDatasets target,
+            List<Extra.RowLimit> rowLimits) {
         if (target.crossFact() || prev.extra().rows().isEmpty()) {
             return;
         }
@@ -157,13 +183,16 @@ final class IntentFilterBinder {
         Set<String> overridden =
                 rowLimits.stream().map(Extra.RowLimit::field).collect(Collectors.toSet());
         for (Extra.RowLimit r : prev.extra().rows()) {
-            if (!overridden.contains(r.field()) && primary.field(r.field()).isPresent()) {
+            if (!overridden.contains(r.field())
+                    && !isRowLimitDropped(question, r)
+                    && primary.field(r.field()).isPresent()) {
                 rowLimits.add(r);
             }
         }
     }
 
     private static void inheritMemberMap(
+            String question,
             Map<String, List<String>> source,
             Map<String, List<String>> dest,
             TargetDatasets target,
@@ -171,13 +200,53 @@ final class IntentFilterBinder {
             Scope scope) {
         for (var entry : source.entrySet()) {
             String dimKey = entry.getKey();
-            if (dest.containsKey(dimKey)) {
+            if (dest.containsKey(dimKey)
+                    || isDimensionDropped(question, dimKey, entry.getValue(), model)) {
                 continue;
             }
             if (tryResolveDimension(dimKey, target.datasets(), model, scope) != null) {
                 dest.put(dimKey, new ArrayList<>(entry.getValue()));
             }
         }
+    }
+
+    private static boolean isDimensionDropped(
+            String question, String dimKey, List<String> values, SemanticModel model) {
+        if (!hasDropCue(question)) {
+            return false;
+        }
+        if (DROP_ALL_FILTERS.matcher(question).find()) {
+            return true;
+        }
+        for (String val : values) {
+            if (val != null && !val.isBlank() && question.contains(val)) {
+                return true;
+            }
+        }
+        Dimension dim = model.dimension(dimKey).orElse(null);
+        if (dim == null) {
+            return false;
+        }
+        if (question.contains(dim.name())) {
+            return true;
+        }
+        return dim.synonyms().stream().anyMatch(s -> !s.isBlank() && question.contains(s));
+    }
+
+    private static boolean isRowLimitDropped(String question, Extra.RowLimit limit) {
+        if (!hasDropCue(question)) {
+            return false;
+        }
+        if (DROP_ALL_FILTERS.matcher(question).find()
+                || question.contains("单笔")
+                || question.contains("单条")) {
+            return true;
+        }
+        if (!limit.name().isBlank() && question.contains(limit.name())) {
+            return true;
+        }
+        String num = limit.value().stripTrailingZeros().toPlainString();
+        return !num.isEmpty() && question.contains(num);
     }
 
     private record TargetCtx(
