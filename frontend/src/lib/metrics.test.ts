@@ -272,6 +272,14 @@ describe('caliber form', () => {
     })
   })
 
+  it('改动其他内容时保留表单没有展示的半累加窗口', () => {
+    const window = { dimension: 'dt', choice: 'MAX' as const, windowGroupings: ['category'] }
+    const f = toForm({ ...plain, additivity: 'SEMI_ADDITIVE', nonAdditive: window })
+    expect(fromForm({ ...f, filters: [] }, FIELDS).nonAdditive).toEqual(window)
+    expect(fromForm({ ...f, mode: 'ratio' }, FIELDS).nonAdditive).toEqual(window)
+    expect(fromForm(toForm(plain), FIELDS)).not.toHaveProperty('nonAdditive')
+  })
+
   it('handles ratios and expressions', () => {
     const ratio: Definition = {
       numerator: { fn: 'SUM', field: 'pay_user_cnt' },

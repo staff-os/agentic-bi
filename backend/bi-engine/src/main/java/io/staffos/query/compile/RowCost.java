@@ -211,6 +211,8 @@ final class RowCost {
                 || !c.filters().isEmpty()
                 || !p.filters().isEmpty()
                 || c.additivity() != Additivity.ADDITIVE
+                || c.nonAdditive() != null
+                || p.nonAdditive() != null
                 || aggregation(c).fn() != AggFunction.SUM
                 || aggregation(p).fn() != AggFunction.AVG
                 || !aggregation(p).field().equals(projection.field())

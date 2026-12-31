@@ -57,6 +57,8 @@ final class ProjectedMeasure {
                 || agg == null
                 || c.isComposite()
                 || c.additivity() != Additivity.ADDITIVE
+                // 临时口径不带窗口，派生后会把每天的快照相加
+                || c.nonAdditive() != null
                 || model.metric(Projection.COLUMN).isPresent()
                 || p.field() == null
                 || p.field().isBlank()) {

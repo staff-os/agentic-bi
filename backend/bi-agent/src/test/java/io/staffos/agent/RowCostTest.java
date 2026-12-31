@@ -10,6 +10,8 @@ import io.staffos.query.demo.DemoModel;
 import io.staffos.query.exec.JdbcQueryExecutor;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.model.NonAdditiveSpec;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -158,5 +160,42 @@ class RowCostTest {
                         q.options());
         assertThatThrownBy(() -> f.queries.execute(tampered, scope))
                 .isInstanceOf(BiException.class);
+        // 数量或单价取快照时，逐行相乘没有对应的窗口，必须拒绝
+        for (String key : List.of("mass_value", "unit_value")) {
+            var original =
+                    model.caliber(
+                                    java.util.Objects.requireNonNull(
+                                            model.metric(key).orElseThrow().defaultCaliber()))
+                            .orElseThrow();
+            f.semantics.update(b -> b.putCaliber(windowed(original)));
+            assertThatThrownBy(() -> f.queries.execute(q, scope))
+                    .as(key)
+                    .isInstanceOf(BiException.class)
+                    .hasMessageContaining("请确认同一行上的数量");
+            f.semantics.update(b -> b.putCaliber(original));
+        }
+        assertThat(f.queries.execute(q, scope).rows()).isEqualTo(actual.rows());
+    }
+
+    private static MetricCaliber windowed(MetricCaliber c) {
+        return new MetricCaliber(
+                c.id(),
+                c.metric(),
+                c.version(),
+                c.dataset(),
+                c.aggregation(),
+                c.numerator(),
+                c.denominator(),
+                c.filters(),
+                c.timeField(),
+                c.additivity(),
+                c.scenario(),
+                c.effectiveFrom(),
+                c.effectiveTo(),
+                c.status(),
+                c.approver(),
+                c.expression(),
+                c.replaces(),
+                new NonAdditiveSpec("dt", NonAdditiveSpec.WindowChoice.MAX, List.of("channel")));
     }
 }

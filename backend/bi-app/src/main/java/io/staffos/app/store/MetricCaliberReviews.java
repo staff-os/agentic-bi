@@ -46,16 +46,7 @@ public class MetricCaliberReviews implements CaliberReviews {
                         .map(Definition::of)
                         .orElseThrow(() ->
                                 new BiException(ErrorCode.NOT_FOUND, "指标 " + metric + " 没有当前口径"));
-        Definition next =
-                new Definition(
-                        now.aggregation(),
-                        now.numerator(),
-                        now.denominator(),
-                        filters,
-                        now.timeField(),
-                        now.additivity(),
-                        now.expression());
-        CaliberChange draft = metrics.create(steward, metric, next, reason);
+        CaliberChange draft = metrics.create(steward, metric, now.withFilters(filters), reason);
         return metrics.submit(steward, metric, draft.version(), null).caliberId();
     }
 

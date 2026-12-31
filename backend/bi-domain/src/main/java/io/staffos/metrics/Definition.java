@@ -113,6 +113,20 @@ public record Definition(
                 nonAdditive);
     }
 
+    /** 同一计算方式，换过滤条件。生效日期由新版本重新确定。 */
+    public Definition withFilters(List<FieldFilter> next) {
+        return new Definition(
+                aggregation,
+                numerator,
+                denominator,
+                next,
+                timeField,
+                additivity,
+                expression,
+                null,
+                nonAdditive);
+    }
+
     /** A composite metric's definition. */
     public static Definition composite(String expression) {
         return new Definition(

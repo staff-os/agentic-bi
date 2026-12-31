@@ -120,7 +120,7 @@ public record MetricParts(
                         c.approver(),
                         null,
                         null,
-                        null));
+                        c.nonAdditive()));
     }
 
     /** 一次查出各项的本期值和对比期值。 */

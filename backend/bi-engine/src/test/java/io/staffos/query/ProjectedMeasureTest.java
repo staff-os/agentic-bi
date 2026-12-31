@@ -14,6 +14,7 @@ import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.model.NonAdditiveSpec;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,6 +65,74 @@ class ProjectedMeasureTest {
                         return model.toBuilder().putMetric(records).putCaliber(c).build();
                     });
     private final JdbcTemplate raw = new JdbcTemplate(fixture.dataSource);
+
+    /** 临时口径不带窗口，直接派生会把每天的快照相加，必须拒绝。 */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{'operation':'average','field':'order_cnt'}",
+                "{'operation':'subset','field':'channel','value':'搜索'}"
+            })
+    void aSnapshotWindowCannotBeProjected(String projection) {
+        String query =
+                "{'metrics':[{'metric':'sample_count','projection':"
+                        + projection
+                        + "}],'time':{'range':'last_week'}}";
+        assertThat(fixture.service.execute(Q.of(query), DemoModel.admin("root")).rows()).hasSize(1);
+        var windowed =
+                new QueryFixture(
+                        DatasetPolicies.NONE,
+                        model -> {
+                            var c = model.caliber("order_cnt@v1").orElseThrow();
+                            return model.toBuilder()
+                                    .putMetric(
+                                            new Metric(
+                                                    "sample_count",
+                                                    "样本数",
+                                                    List.of(),
+                                                    "",
+                                                    model.metric("order_cnt")
+                                                            .orElseThrow()
+                                                            .domain(),
+                                                    MetricType.ATOMIC,
+                                                    "条",
+                                                    "number",
+                                                    model.metric("order_cnt")
+                                                            .orElseThrow()
+                                                            .polarity(),
+                                                    "sample_count@v1",
+                                                    "admin",
+                                                    List.of(),
+                                                    null))
+                                    .putCaliber(
+                                            new MetricCaliber(
+                                                    "sample_count@v1",
+                                                    "sample_count",
+                                                    1,
+                                                    c.dataset(),
+                                                    new Aggregation(AggFunction.COUNT, "dt"),
+                                                    null,
+                                                    null,
+                                                    List.of(),
+                                                    "dt",
+                                                    Additivity.ADDITIVE,
+                                                    "",
+                                                    null,
+                                                    null,
+                                                    CaliberStatus.ACTIVE,
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    new NonAdditiveSpec(
+                                                            "dt",
+                                                            NonAdditiveSpec.WindowChoice.MAX,
+                                                            List.of("channel"))))
+                                    .build();
+                        });
+        assertThatThrownBy(() -> windowed.service.execute(Q.of(query), DemoModel.admin("root")))
+                .isInstanceOf(BiException.class)
+                .hasMessageContaining("无法使用该临时口径");
+    }
 
     @Test
     void averageIgnoresNullButKeepsZero() {

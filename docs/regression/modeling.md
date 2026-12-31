@@ -36,7 +36,9 @@
 
 ## 半累加窗口
 
-修改半累加窗口（`NonAdditiveSpec`、`NonAdditiveSql`、`SnapshotDay`）时，回归 NonAdditiveExecutionTest、NonAdditiveTest、CompilerSnapshotTest 和 QueryPeriodsTest。时间范围、行权限、查询筛选和口径过滤都先于取快照。各分组使用自己的最新或最早日期，同一天的多行全部计入。合计按整个区间重新取快照，不得把各周期相加。新增能力须在 NonAdditiveExecutionTest 中执行 SQL 并核对手算数值，只检查 SQL 文本不算覆盖。见[半累加窗口](../design/semantic-query-engine.md#35-分支聚合drill-across-与明细路径)。
+修改半累加窗口（`NonAdditiveSpec`、`NonAdditiveSql`、`SnapshotDay`）时，回归 NonAdditiveExecutionTest、NonAdditiveTest、CompilerSnapshotTest 和 QueryPeriodsTest。时间范围、行权限、查询筛选和口径过滤都先于取快照。各分组使用自己的最新或最早日期，同一天的多行全部计入。合计按整个区间重新取快照，不得把各周期相加。新增能力须在 NonAdditiveExecutionTest 中执行 SQL 并核对手算数值，只检查 SQL 文本不算覆盖。
+
+口径和数据集新增字段时，先在 RecordCopiesTest 的样例中填值，再回归 MetricCaliberReviewsTest、AttributionGraphTest、ProjectedMeasureTest、RowCostTest 和 metrics.test.ts。复制、沉淀、拆解和表单保存都不得丢字段，不支持的派生须拒绝。过滤值的类型转换由 TypedFilterTest 和 TypedFilterPostgresTest 核对，H2 会自动转换文本，不能代替真实 PostgreSQL。见[半累加窗口](../design/semantic-query-engine.md#35-分支聚合drill-across-与明细路径)。
 
 ## W7 与 W8
 
