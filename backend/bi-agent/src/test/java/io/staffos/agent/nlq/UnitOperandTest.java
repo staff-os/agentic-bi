@@ -107,6 +107,7 @@ class UnitOperandTest {
                             CaliberStatus.ACTIVE,
                             "ada",
                             null,
+                            null,
                             null));
         }
         out.putDataset(
@@ -124,7 +125,8 @@ class UnitOperandTest {
                         "",
                         fields,
                         null,
-                        null));
+                        null,
+                        List.of()));
         SemanticModel model = out.build();
         var fee = new Hit(Kind.METRIC, "fee", "运输费", "", "name", "运输费", true, 3);
         String plain = QUESTION.replace("运输费", "   ");
