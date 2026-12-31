@@ -258,8 +258,16 @@ public final class SemanticModelValidator {
             var dep = model.metric(k);
             if (dep.isEmpty() || dep.get().type() != MetricType.ATOMIC) {
                 problems.add(what + ": " + k + " is not an atomic metric");
-            } else if (owner.isPresent() && !owner.get().dependsOn().contains(k)) {
-                problems.add(what + ": " + k + " is not listed in depends_on of " + c.metric());
+            } else {
+                String defCal = dep.get().defaultCaliber();
+                if (defCal != null
+                        && model.caliber(defCal).map(MetricCaliber::isConversion).orElse(false)) {
+                    problems.add(
+                            what + ": " + k + " is a conversion metric and cannot be composed");
+                }
+                if (owner.isPresent() && !owner.get().dependsOn().contains(k)) {
+                    problems.add(what + ": " + k + " is not listed in depends_on of " + c.metric());
+                }
             }
         }
     }

@@ -225,16 +225,20 @@ public final class SemanticDeduplicator {
             return "";
         }
         return filters.stream()
-                .map(f ->
-                        f.field().toLowerCase(Locale.ROOT)
-                                + ":"
-                                + f.op().toLowerCase(Locale.ROOT)
-                                + ":"
-                                + f.values().stream()
-                                        .map(v ->
-                                                String.valueOf(v).strip().toLowerCase(Locale.ROOT))
-                                        .sorted()
-                                        .collect(Collectors.joining(",")))
+                .map(f -> {
+                    String op = f.op().toLowerCase(Locale.ROOT);
+                    var stream =
+                            f.values().stream()
+                                    .map(v -> String.valueOf(v).strip().toLowerCase(Locale.ROOT));
+                    if ("in".equals(op) || "not_in".equals(op)) {
+                        stream = stream.sorted();
+                    }
+                    return f.field().toLowerCase(Locale.ROOT)
+                            + ":"
+                            + op
+                            + ":"
+                            + stream.collect(Collectors.joining(","));
+                })
                 .sorted()
                 .collect(Collectors.joining(";"));
     }

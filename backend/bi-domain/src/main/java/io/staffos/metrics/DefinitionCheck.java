@@ -171,8 +171,13 @@ final class DefinitionCheck {
                 throw invalid(String.valueOf(e.getMessage()));
             }
             for (String in : inputs) {
-                if (m.metric(in).filter(x -> x.type() == MetricType.ATOMIC).isEmpty()) {
+                var dep = m.metric(in).filter(x -> x.type() == MetricType.ATOMIC);
+                if (dep.isEmpty()) {
                     throw invalid("表达式里的 " + in + " 不是原子指标");
+                }
+                String defCal = dep.get().defaultCaliber();
+                if (defCal != null && m.caliber(defCal).map(c -> c.isConversion()).orElse(false)) {
+                    throw invalid("复合指标暂不支持引用转化指标 " + in);
                 }
             }
             return;

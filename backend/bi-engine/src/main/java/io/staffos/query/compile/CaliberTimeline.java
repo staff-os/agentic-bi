@@ -291,7 +291,8 @@ public final class CaliberTimeline {
         if (extra.text().isEmpty()) {
             return new Sql().add(source);
         }
-        return new Sql().add("(SELECT * FROM ").add(source).add(" WHERE ").add(extra).add(")");
+        String aliased = source.strip().startsWith("(") ? source + " bi_bf_src" : source;
+        return new Sql().add("(SELECT * FROM ").add(aliased).add(" WHERE ").add(extra).add(")");
     }
 
     /** 查询日期缺少底表时明确拒绝，不返回偏小的结果。 */
