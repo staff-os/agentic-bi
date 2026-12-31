@@ -10,6 +10,10 @@
 
 修改[问数准确性三项核验](../design/nlq-accuracy-p0.md)时，联跑 NumberAuditTest、PaymentAuditTest、BindingAuditTest、QuestionEvidenceTest、QuestionCheckTest、BusinessPlanCheckTest、BusinessTurnApiTest、QuestionEvaluationTest、JoinAuditTest、RelationAuditTest、RelationAuditApiTest、AutoModelerTest、ApiContractTest、@relation-audit 与 @business-chat。对照 OFF、SHADOW、ACTIVE 的逐题结果，缺参考、截断或未覆盖不得计为数字正确。对话对象确认区分统计范围和归属时点。普通目录不主动全量扫库，自动关联超出有限核验范围须由管理员显式授权复验，发布时重新检查。
 
+## 条件守恒
+
+修改问句解析、模型结果核对或查询结构时运行 QuestionConservationTest。它用替身模型返回只少一个条件的查询，逐类确认时间、对比、筛选、分组、门槛、公式、指标、条数和排名都不会被悄悄丢掉。模型补全指标的问法须先确认完整答案会被采纳，再确认缺条件时退回澄清，全部拒绝不算通过。查询新增条件类别时，同时补上对应的删除方式。用户没有要求时的默认展示顺序不算条件。
+
 ## 证据规则
 
 改动[问数与建模的证据规则](../design/nlq-audit.md)时，加跑 IdentifierSensitivityTest、StructureEvidenceTest、PhysicalColumnProtectionTest、TermVectorsTest、MemberComplementTest、MetricSequenceTest、ThresholdProofTest、TableWordingTest 与 @question-calculations。含义不得依赖展示标签或示例库字段名。核对同名无注释列、同义词冲突、推断排除、先排序后截取及数值条件连接关系。
