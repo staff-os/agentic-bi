@@ -85,6 +85,16 @@ final class SemanticIntentVerifier {
                         spec.derived(), metricKeys, dimKeys, time, spec.orderBy(), spec.limit());
         String calc = derivedPlan.calc();
         List<Threshold> thresholds = verifyHaving(spec.having(), boundMetrics, dimKeys, time, calc);
+        thresholds =
+                inheritHaving(
+                        question,
+                        thresholds,
+                        turn,
+                        intent.followUp(),
+                        metricKeys,
+                        dimKeys,
+                        time,
+                        calc);
         Extra.Streak streak = derivedPlan.streak();
         IntentFilterBinder.OrderPlan order =
                 IntentFilterBinder.verifyOrder(
@@ -581,6 +591,41 @@ final class SemanticIntentVerifier {
             out.add(bindSingleHaving(h, metrics, time.compare(), calc));
         }
         return List.copyOf(out);
+    }
+
+    private static List<Threshold> inheritHaving(
+            String question,
+            List<Threshold> thresholds,
+            Turn turn,
+            boolean followUp,
+            List<String> metricKeys,
+            List<String> dimKeys,
+            ResolvedTimeIntent time,
+            @Nullable String calc) {
+        QuestionFrame prev = turn.previous();
+        if (!followUp
+                || prev == null
+                || prev.thresholds().isEmpty()
+                || IntentFilterBinder.hasDropCue(question)
+                || (dimKeys.isEmpty() && time.grain() == null)) {
+            return thresholds;
+        }
+        List<Threshold> merged = new ArrayList<>(thresholds);
+        for (Threshold prior : prev.thresholds()) {
+            boolean applicable =
+                    prior.on(metricKeys)
+                            && prior.fits(calc)
+                            && (!prior.ofChange() || time.compare() != null);
+            boolean overridden =
+                    thresholds.stream()
+                            .anyMatch(t ->
+                                    t.metric().equals(prior.metric())
+                                            && Objects.equals(t.kind(), prior.kind()));
+            if (applicable && !overridden && !merged.contains(prior)) {
+                merged.add(prior);
+            }
+        }
+        return List.copyOf(merged);
     }
 
     private static Threshold bindSingleHaving(

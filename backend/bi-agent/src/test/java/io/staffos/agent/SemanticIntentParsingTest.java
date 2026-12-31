@@ -1090,6 +1090,92 @@ class SemanticIntentParsingTest {
                 }
                 """,
                 "没有交集");
+
+        // 明确要求同比但省略 time.compare 时必须被校验拦截触发修复
+        assertRejectedByVerifier(
+                model,
+                "本月GMV同比是多少",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"],
+                    "time": {"explicit": true, "range": "this_month"}
+                  }
+                }
+                """,
+                "请提供 time.compare");
+        assertRejectedByVerifier(
+                model,
+                "GMV同比是多少",
+                """
+                {
+                  "status": "EXECUTABLE",
+                  "intent": {
+                    "dataset": "ds_trade",
+                    "metrics": ["gmv"]
+                  }
+                }
+                """,
+                "请提供 time.compare");
+
+        // 结构化追问未修改汇总门槛时自动继承适用的前轮 having 条件
+        var prevHaving =
+                new QuestionFrame(
+                        List.of("gmv", "order_cnt"),
+                        List.of("channel"),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        List.of(
+                                new io.staffos.agent.nlq.Threshold(
+                                        "order_cnt", "gt", BigDecimal.valueOf(100))),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        io.staffos.agent.nlq.Extra.NONE);
+        var keepHavingLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["order_cnt"],
+                                    "dimensions": ["channel"],
+                                    "time": {"explicit": false, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var keptHaving =
+                (ParseOutcome.Understood)
+                        keepHavingLlm.parse(
+                                "看后一个，其他条件不变", model, alice, new Turn(prevHaving, null));
+        assertThat(keptHaving.source()).isEqualTo("model");
+        assertThat(keptHaving.frame().metrics()).containsExactly("order_cnt");
+        assertThat(keptHaving.frame().thresholds())
+                .containsExactly(
+                        new io.staffos.agent.nlq.Threshold(
+                                "order_cnt", "gt", BigDecimal.valueOf(100)));
+
+        // 追问显式去掉门槛时不再继承前轮 having
+        var droppedHaving =
+                (ParseOutcome.Understood)
+                        keepHavingLlm.parse(
+                                "去掉刚才那个门槛，只看后一个", model, alice, new Turn(prevHaving, null));
+        assertThat(droppedHaving.source()).isEqualTo("model");
+        assertThat(droppedHaving.frame().thresholds()).isEmpty();
     }
 
     private void assertRejectedByVerifier(

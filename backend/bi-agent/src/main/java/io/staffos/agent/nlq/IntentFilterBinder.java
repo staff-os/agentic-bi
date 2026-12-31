@@ -84,6 +84,10 @@ final class IntentFilterBinder {
         return new BoundFilters(filters, excluded, rowLimits, isOr, null);
     }
 
+    static boolean hasDropCue(String question) {
+        return DROP_FILTER_CUE.matcher(question).find();
+    }
+
     static BoundFilters inheritFollowUp(
             String question,
             BoundFilters bound,

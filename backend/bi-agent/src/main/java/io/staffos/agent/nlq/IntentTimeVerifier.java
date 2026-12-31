@@ -82,16 +82,31 @@ final class IntentTimeVerifier {
         TimePhrases.Range askedRange = TimePhrases.range(question, day);
         boolean mentionedTime = askedRange != null || hasNonPhraseTimeCue(question);
         QuestionFrame prev = turn.previous();
-        if (time == null) {
-            return inheritPreviousTime(prev, followUp, mentionedTime);
-        }
         TimeRangeValues range =
-                parseTimeRange(askedRange, day, time, turn, followUp, mentionedTime);
+                time == null
+                        ? handleOmittedRange(prev, followUp, mentionedTime, true)
+                        : parseTimeRange(askedRange, day, time, turn, followUp, mentionedTime);
         boolean keepPrev = followUp && prev != null && !DROP_TIME_CUE.matcher(question).find();
-        String grain = resolveGrain(question, askedRange, time.grain(), prev, followUp, keepPrev);
+        String grain =
+                resolveGrain(
+                        question,
+                        askedRange,
+                        time == null ? null : time.grain(),
+                        prev,
+                        followUp,
+                        keepPrev);
         String compare =
-                resolveCompare(question, askedRange, day, time.compare(), prev, followUp, keepPrev);
-        String days = resolveDays(question, day, time.days(), prev, followUp, keepPrev);
+                resolveCompare(
+                        question,
+                        askedRange,
+                        day,
+                        time == null ? null : time.compare(),
+                        prev,
+                        followUp,
+                        keepPrev);
+        String days =
+                resolveDays(
+                        question, day, time == null ? null : time.days(), prev, followUp, keepPrev);
         String cutoff = resolveCutoff(askedRange, range.dates(), prev, followUp, mentionedTime);
         return new ResolvedTimeIntent(
                 range.dates(), range.relative(), range.n(), grain, compare, days, cutoff);
@@ -134,30 +149,70 @@ final class IntentTimeVerifier {
             boolean followUp,
             boolean keepPrev) {
         String compare = validatedEnum(rawCompare, COMPARES, "不支持的对比方式: ");
+        boolean dropped = isCompareDropped(question);
+        TimePhrases.Range effectiveRange = effectiveRange(askedRange, prev, followUp);
+        String expected = dropped ? null : explicitCompare(question, effectiveRange, day);
+        boolean hasWord = !dropped && (expected != null || COMPARE_WORD.matcher(question).find());
         if (compare == null) {
-            return keepPrev && prev != null ? prev.compare() : null;
+            return handleOmittedCompare(expected, hasWord, dropped, keepPrev, prev);
         }
-        if (followUp && prev != null && compare.equals(prev.compare())) {
+        if (followUp && prev != null && compare.equals(prev.compare()) && expected == null) {
             return compare;
         }
-        String asked = TimePhrases.compare(question, askedRange, day);
-        var matcher = COMPARE_WORD.matcher(question);
-        boolean hasWord = asked != null || matcher.find();
         if (!hasWord) {
             throw new VerificationException("原问题未要求同期对比，请省略 time.compare");
-        }
-        String expected = asked;
-        if (expected == null) {
-            String meaning = TIME_WORDS.meaning("compare", matcher.group());
-            if (COMPARES.contains(meaning)) {
-                expected = meaning;
-            }
         }
         if (expected != null && !expected.equals(compare)) {
             throw new VerificationException(
                     "time.compare(" + compare + ") 与原问题要求的对比方式(" + expected + ")不一致");
         }
         return compare;
+    }
+
+    private static @Nullable String handleOmittedCompare(
+            @Nullable String expected,
+            boolean hasWord,
+            boolean dropped,
+            boolean keepPrev,
+            @Nullable QuestionFrame prev) {
+        String prevCompare = !dropped && keepPrev && prev != null ? prev.compare() : null;
+        if (expected != null && !expected.equals(prevCompare)) {
+            throw new VerificationException("原问题明确要求 " + expected + " 同期对比，请提供 time.compare");
+        }
+        if (hasWord && prevCompare == null) {
+            throw new VerificationException("原问题明确要求同期对比，请提供 time.compare");
+        }
+        return prevCompare;
+    }
+
+    private static boolean isCompareDropped(String question) {
+        return DROP_TIME_CUE.matcher(question).find()
+                || question.contains("不看同比")
+                || question.contains("不看环比");
+    }
+
+    private static TimePhrases.@Nullable Range effectiveRange(
+            TimePhrases.@Nullable Range askedRange,
+            @Nullable QuestionFrame prev,
+            boolean followUp) {
+        if (askedRange != null) {
+            return askedRange;
+        }
+        return followUp && prev != null ? TimePhrases.Range.of(prev) : null;
+    }
+
+    private static @Nullable String explicitCompare(
+            String question, TimePhrases.@Nullable Range effectiveRange, Day day) {
+        String asked = TimePhrases.compare(question, effectiveRange, day);
+        if (asked != null) {
+            return asked;
+        }
+        var matcher = COMPARE_WORD.matcher(question);
+        if (!matcher.find()) {
+            return null;
+        }
+        String meaning = TIME_WORDS.meaning("compare", matcher.group());
+        return COMPARES.contains(meaning) ? meaning : null;
     }
 
     private static @Nullable String resolveDays(
@@ -168,16 +223,18 @@ final class IntentTimeVerifier {
             boolean followUp,
             boolean keepPrev) {
         String days = validatedEnum(rawDays, DAY_KINDS, "不支持的日历类型: ");
+        String asked = askedDayKind(question, day);
+        boolean everyDay = HolidayPhrases.EVERY_DAY.matcher(question).find();
         if (days == null) {
-            if (keepPrev && prev != null && !HolidayPhrases.EVERY_DAY.matcher(question).find()) {
-                return prev.extra().days();
+            String prevDays = keepPrev && prev != null && !everyDay ? prev.extra().days() : null;
+            if (asked != null && !everyDay && !asked.equals(prevDays)) {
+                throw new VerificationException("原问题明确要求按 " + asked + " 日历口径统计，请提供 time.days");
             }
-            return null;
+            return prevDays;
         }
         if (followUp && prev != null && days.equals(prev.extra().days())) {
             return days;
         }
-        String asked = askedDayKind(question, day);
         if (asked == null || !asked.equals(days)) {
             throw new VerificationException("原问题未指定日历类型 " + days + "，请省略 time.days");
         }
@@ -215,24 +272,6 @@ final class IntentTimeVerifier {
         return null;
     }
 
-    private static ResolvedTimeIntent inheritPreviousTime(
-            @Nullable QuestionFrame prev, boolean followUp, boolean mentionedTime) {
-        if (mentionedTime) {
-            throw new VerificationException("原问题明确提及了时间范围，必须提供对应的 time 字段");
-        }
-        if (!followUp || prev == null) {
-            return new ResolvedTimeIntent(null, null, null, null, null, null, null);
-        }
-        return new ResolvedTimeIntent(
-                prev.dates(),
-                prev.range(),
-                prev.n(),
-                prev.grain(),
-                prev.compare(),
-                prev.extra().days(),
-                prev.extra().cutoffPeriod());
-    }
-
     private static TimeRangeValues parseTimeRange(
             TimePhrases.@Nullable Range askedRange,
             Day day,
@@ -243,7 +282,7 @@ final class IntentTimeVerifier {
         QuestionFrame prev = turn.previous();
         boolean hasRange = time.range() != null || time.start() != null || time.end() != null;
         if (!hasRange) {
-            return handleOmittedRange(prev, followUp, mentionedTime);
+            return handleOmittedRange(prev, followUp, mentionedTime, false);
         }
         if (prev == null && !mentionedTime) {
             throw new VerificationException("原问题未指定时间范围，不得自行补充 time.range");
@@ -260,9 +299,15 @@ final class IntentTimeVerifier {
     }
 
     private static TimeRangeValues handleOmittedRange(
-            @Nullable QuestionFrame prev, boolean followUp, boolean mentionedTime) {
+            @Nullable QuestionFrame prev,
+            boolean followUp,
+            boolean mentionedTime,
+            boolean timeOmitted) {
         if (mentionedTime) {
-            throw new VerificationException("原问题明确提及了时间范围，time 中必须提供 range 或 start/end");
+            throw new VerificationException(
+                    timeOmitted
+                            ? "原问题明确提及了时间范围，必须提供对应的 time 字段"
+                            : "原问题明确提及了时间范围，time 中必须提供 range 或 start/end");
         }
         if (followUp && prev != null) {
             return new TimeRangeValues(prev.dates(), prev.range(), prev.n());
