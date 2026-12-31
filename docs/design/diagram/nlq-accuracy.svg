@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 872" role="img" aria-labelledby="title desc">
+  <title id="title">从业务表到问数答案</title>
+  <desc id="desc">发布后的数据集可直接支持普通问数，也可以继续构建业务对象。两条路径生成语义查询，共用权限校验和编译执行。</desc>
+  <defs>
+    <style>
+      text{font-family:'Microsoft YaHei','Noto Sans SC','PingFang SC',sans-serif;fill:#272724}
+      .line{stroke:#555551;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#end)}
+      .group{font-size:19px;font-weight:600;fill:#53534e}
+      .name{font-size:23px;font-weight:600}
+      .note{font-size:17px;fill:#52524f}
+      .normal{fill:#fafaf8}.blue{fill:#e6f1fa}.human{fill:#fff2d8}.green{fill:#e6f3eb}
+    </style>
+    <marker id="end" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M1 1 L8 4 L1 7" stroke="#555551" stroke-width="1.2" fill="none"/></marker>
+  </defs>
+  <rect width="1160" height="872" fill="white"/>
+  <text x="38" y="58" font-size="32" font-weight="700">从业务表到问数答案</text>
+  <rect class="human" x="883" y="38" width="23" height="18" rx="5" stroke="#81745e"/>
+  <text x="918" y="54" class="note">需要人工确认或审核</text>
+  <path d="M38 74 Q564 76 1122 73" fill="none" stroke="#b6b6ae" stroke-width="1.6"/>
+  <text x="38" y="108" class="group">01　建模与发布</text>
+  <text x="38" y="313" class="group">02　问数</text>
+  <text x="227" y="313" class="group">普通对话或对象问数</text>
+  <text x="275" y="259" class="note">已发布的指标和维度可直接用于对话</text>
+  <text x="38" y="670" class="group">03　取数与复核</text>
+  <text x="606" y="659" class="note">只执行校验通过的计划</text>
+  <text x="232" y="477" class="note">补充条件</text>
+  <path class="line" d="M354 175 Q386 174 417 175"/>
+  <path class="line" d="M738 175 Q769 176 801 175"/>
+  <path class="line" d="M964 224 Q965 278 964 332"/>
+  <path class="line" d="M806 202 H776 V267 Q776 273 770 273 H202 Q196 273 196 279 V332"/>
+  <path class="line" d="M354 386 H417"/>
+  <path class="line" d="M580 435 V499"/>
+  <path class="line" d="M964 435 V499"/>
+  <path class="line" d="M806 553 H743"/>
+  <path class="line" d="M580 602 V699"/>
+  <path class="line" d="M422 753 H359"/>
+  <path class="line" d="M422 410 H387 Q382 410 382 416 V547 Q382 553 376 553 H359" stroke-dasharray="6 6"/>
+  <path class="line" d="M196 504 V440" stroke-dasharray="6 6"/>
+  <path class="line" d="M196 802 V836 H964 V807" stroke-dasharray="6 6"/>
+  <g transform="translate(38 126)" text-anchor="middle">
+    <path class="normal" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">同步目录</text>
+    <text class="note" x="158" y="73">表、列、注释、主外键</text>
+  </g>
+  <g transform="translate(422 126)" text-anchor="middle">
+    <path class="normal" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">生成数据集草稿</text>
+    <text class="note" x="158" y="73">识别粒度、单位、主时间和关系</text>
+  </g>
+  <g transform="translate(806 126)" text-anchor="middle">
+    <path class="human" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">审核并发布数据集</text>
+    <text class="note" x="158" y="73">核实键、口径与行权限</text>
+  </g>
+  <g transform="translate(38 337)" text-anchor="middle">
+    <path class="normal" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">普通对话</text>
+    <text class="note" x="158" y="73">限定范围，解析首问或追问</text>
+  </g>
+  <g transform="translate(422 337)" text-anchor="middle">
+    <path class="normal" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">解释并核对条件</text>
+    <text class="note" x="158" y="73">规则、已验证问句、可选模型</text>
+  </g>
+  <g transform="translate(806 337)" text-anchor="middle">
+    <path class="human" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">业务本体（按需）</text>
+    <text class="note" x="158" y="73">对象、事件与关系建议需审批</text>
+  </g>
+  <g transform="translate(38 504)" text-anchor="middle">
+    <path class="human" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">有歧义先澄清</text>
+    <text class="note" x="158" y="73">用户点选后重新校验</text>
+  </g>
+  <g transform="translate(422 504)" text-anchor="middle">
+    <path class="blue" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">语义查询  SemQ</text>
+    <text class="note" x="158" y="73">指标、时间、筛选、分组与排序</text>
+  </g>
+  <g transform="translate(806 504)" text-anchor="middle">
+    <path class="human" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">对象问数</text>
+    <text class="note" x="158" y="73">校验关系凭证，预览后确认</text>
+  </g>
+  <g transform="translate(38 704)" text-anchor="middle">
+    <path class="green" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">返回可核对的答案</text>
+    <text class="note" x="158" y="73">数字、实际区间、口径与血缘</text>
+  </g>
+  <g transform="translate(422 704)" text-anchor="middle">
+    <path class="green" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">编译并执行</text>
+    <text class="note" x="158" y="73">校验权限，各事实独立汇总</text>
+  </g>
+  <g transform="translate(806 704)" text-anchor="middle">
+    <path class="normal" stroke="#43433f" stroke-width="1.8" d="M13 0 Q151 1.5 303 0 Q316 0 316 13 L316 85 Q316 98 303 98 Q154 96.5 13 98 Q0 98 0 85 L0 13 Q0 0 13 0 Z"/>
+    <text class="name" x="158" y="41">纠正与复核</text>
+    <text class="note" x="158" y="73">反馈经审核后更新业务定义</text>
+  </g>
+</svg>

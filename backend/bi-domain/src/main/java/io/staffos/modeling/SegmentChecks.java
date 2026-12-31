@@ -199,16 +199,15 @@ final class SegmentChecks {
                 continue;
             }
             List<Issue> found = new ArrayList<>();
-            PublishChecks.joinIssues(
-                    join,
-                    sources.checkJoin(
-                            tenant,
-                            source.key(),
-                            table,
-                            join.table(),
-                            join.keys().stream().map(KeyPair::baseColumn).toList(),
-                            join.keys().stream().map(KeyPair::lookupColumn).toList()),
-                    found);
+            var left = join.keys().stream().map(KeyPair::baseColumn).toList();
+            var right = join.keys().stream().map(KeyPair::lookupColumn).toList();
+            var check =
+                    join.evidence() != null
+                            ? sources.inspectJoin(
+                                    tenant, source.key(), table, join.table(), left, right, true)
+                            : sources.checkJoin(
+                                    tenant, source.key(), table, join.table(), left, right);
+            PublishChecks.joinIssues(join, check, found);
             found.forEach(i ->
                     out.add(new Issue(i.level(), i.target(), "底表 " + table + "：" + i.message())));
         }

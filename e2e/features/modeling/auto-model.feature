@@ -32,3 +32,17 @@ Feature: Review verified modeling suggestions on the same physical data
     When I ask the suggested question "近7天各渠道的浏览量"
     Then I should get an answer table with the column "浏览量"
     And the answer should state the caliber "auto_flow_page_view@v1"
+
+  @relation-audit
+  Scenario Outline: An administrator explicitly checks the saved and the published relationship
+    Given I am signed in as "ada"
+    When I open the "数据集" tab
+    And I create a dataset "关联核验<theme>" with key "audit_<theme>" from the table "fct_traffic_di"
+    And I review the modeling advice in "<theme>"
+    And I approve a full relationship audit in "<theme>"
+    Then the dataset should be published
+    And the published relationship can be checked again without republishing
+    Examples:
+      | theme |
+      | light |
+      | dark  |

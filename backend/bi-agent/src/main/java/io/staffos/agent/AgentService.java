@@ -120,6 +120,11 @@ public final class AgentService {
         checks = new QuestionCheck(mode, observer);
     }
 
+    /** 普通对话、投影追问与看板共用同一份核对配置。 */
+    public void queryChecks(QuestionCheck check) {
+        checks = check;
+    }
+
     public void useIntentPilot(IntentPilot intentPilot) {
         this.pilot = intentPilot;
     }

@@ -200,3 +200,50 @@ Then(
     )
   },
 )
+
+When(
+  'I approve a full relationship audit in {string}',
+  async function (this: BiWorld, theme: string) {
+    const { page } = this
+    const scans: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('full=true')) scans.push(request.url())
+    })
+    await page.getByRole('button', { name: '发布', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '发布数据集' })
+    await expect(dialog.getByRole('button', { name: '全量核验自动关联' })).toBeVisible()
+    expect(scans).toHaveLength(0)
+    await dialog.getByRole('button', { name: '全量核验自动关联' }).click()
+    const result = dialog.getByRole('list', { name: '全量关联核验结果' })
+    await expect(result).toContainText('关联前后行数 3360 → 3360')
+    await expect(result).toContainText('未匹配 0 行')
+    await expect(result).toContainText('多次匹配 0 行')
+    expect(scans).toHaveLength(1)
+    if (theme === 'dark') await page.setViewportSize({ width: 390, height: 844 })
+    await expect(result).toBeVisible()
+    expect(await result.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+    await result.screenshot({ path: 'cucumber-report/relations-' + theme + '.png' })
+    await dialog.getByRole('button', { name: '确认发布' }).click()
+    await expect(dialog).toContainText('发布成功')
+    expect(scans).toHaveLength(2)
+    expect(scans[1]).toContain('/publish?')
+  },
+)
+
+Then(
+  'the published relationship can be checked again without republishing',
+  async function (this: BiWorld) {
+    const { page } = this
+    await page
+      .getByRole('dialog', { name: '发布数据集' })
+      .getByRole('button', { name: '完成' })
+      .click()
+    await page.getByText('复验已发布关联', { exact: true }).click()
+    const results = page.getByRole('list', { name: '全量关联核验结果' })
+    await expect(results).toHaveCount(0)
+    await page.getByRole('button', { name: '全量复验已发布关联' }).click()
+    await expect(results).toContainText('关联前后行数 3360 → 3360')
+    await expect(page.getByText(/已发布第 1 版/).first()).toBeVisible()
+    expect(problems.get(this)).toEqual([])
+  },
+)

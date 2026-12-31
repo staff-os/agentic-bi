@@ -230,6 +230,22 @@ export interface Validation {
   joinChecks: Record<string, JoinCheck>
   changes: string[]
   questions: string[]
+  relationAudits?: RelationAudit[]
+}
+
+export interface RelationAudit {
+  alias: string
+  status: 'PASSED' | 'FAILED' | 'UNKNOWN'
+  reason: string
+  beforeRows: number
+  afterRows: number
+  beforeIdentities?: number | null
+  afterIdentities?: number | null
+  unmatchedRows: number
+  multipleRows: number
+  nullRows: number
+  duplicateGroups: number
+  totals: { metric: string; before?: string | null; after?: string | null }[]
 }
 
 export interface PublishResult {
@@ -296,6 +312,7 @@ const ACTION_LABEL: Record<string, string> = {
   'dataset.create': '创建',
   'dataset.save': '保存草稿',
   'dataset.publish': '发布',
+  'dataset.relation-audit': '复验已发布关联',
   'dataset.delete': '删除',
   'dataset.discover': '分析建模建议',
   'dataset.adopt': '核验建模建议',
