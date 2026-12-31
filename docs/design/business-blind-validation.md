@@ -98,6 +98,43 @@ python -B scripts/p4/sheet.py convert D:/p4/questions.xlsx D:/p4/input
 {"task":"T001","period":"W1","operator":"B","mode":"assisted","edit":120,"review":120,"rework":60,"approval":60,"wait":1200,"accepted":true}
 ```
 
+## 定时复跑旧题
+
+[rerun.py](../../scripts/p4/rerun.py) 在测试机复跑已封存的题，与上一次逐题比较，用来发现退步。它不产生新的盲测成绩。
+
+工作目录放在仓库外，例如 `/opt/staffos-test/bi-blind`：
+
+| 路径 | 内容 |
+| --- | --- |
+| `tool/` | 从 `scripts/p4` 复制的 `rerun.py`、`validation.py`、`matching.py` |
+| `config.json` | 待测版本文件、并发数、语言试点和模型设置 |
+| `kits/<名称>/` | `public.json`、`reference.json`、`loader.sql`、`SHA256SUMS`，以及写明出题日期的 `kit.json` |
+| `runs/<时间>-<提交>/` | 原始回答、逐题结论和 `report.md` |
+
+```json
+{"version_file":"/opt/staffos-test/bi-accept/current","workers":4,"pilots":{"language":"ACTIVE","multiFact":true},"env":{"BI_PLATFORM_LLM_ENABLED":"true","BI_LLM_BASE_URL":"http://model.internal/v1","BI_LLM_MODEL":"model-name"}}
+```
+
+`version_file` 指向[测试环境](container-publishing.md#测试环境部署与回滚)的当前版本，也可以在工作目录的 `current` 写入其他完整提交号。镜像须已在测试机上。`env` 直接传给应用，不要写入生产密钥。
+
+```bash
+python3 -B /opt/staffos-test/bi-blind/tool/rerun.py /opt/staffos-test/bi-blind           # 同一版本和材料测过时跳过
+python3 -B /opt/staffos-test/bi-blind/tool/rerun.py /opt/staffos-test/bi-blind --force   # 仍然重跑
+```
+
+- 每次新建独立的网络、内存数据库和应用，自动建模并发布后以分析员身份提问，结束或出错都会删除。
+- 系统日期固定在 `kit.json` 的出题当天，「昨天」「上周」的答案不会过期。复跑跨过零点时中止，不保存成绩。
+- 判分与正式盲测一致。应停止的题只要给出了数据就记为错误执行，系统报错或没有回复记为未命中。
+- 超过一成的轮次没有完成时按环境故障中止，不保存成绩。
+- 返回 0 表示没有退步，1 表示环境或材料出错，2 表示有退步或新增错误执行，3 表示已测过。
+
+定时执行时在测试机新建 `/etc/cron.d/bi-blind`，停用时删除该文件：
+
+```cron
+PATH=/usr/local/bin:/usr/bin:/bin
+30 2 * * * root python3 -B /opt/staffos-test/bi-blind/tool/rerun.py /opt/staffos-test/bi-blind > /opt/staffos-test/bi-blind/last.log 2>&1
+```
+
 ## 运行与解释
 
 2026-12-24 在两套演示实例上用 8 道演练题走完冻结、配对运行和报告，其中包含两指标相除、环比上期、工作日、前三名和国庆同比。5 道取数题在两端都判为正确，故意写错答案的 1 道判为错误执行，只有一端导入节假日安排时脚本拒绝运行。演练题的结果行取自系统自身，只能说明流程可用，不代表准确率。

@@ -57,7 +57,7 @@
 - `@axe`、`@wcag-aa` 无障碍场景与 `@external-model` 真实模型场景
 - 真实 Oracle、pgvector、Neo4j、向量服务和 StaffOS 登录验证
 
-常用流程见技能：报障排查 [bi-triage](.agents/skills/bi-triage/SKILL.md)、功能验收 [bi-verify](.agents/skills/bi-verify/SKILL.md)、并行交付 [bi-delivery](.agents/skills/bi-delivery/SKILL.md)、Agent 评测 [bi-agent-eval](.agents/skills/bi-agent-eval/SKILL.md)、无人值守 [bi-unattended](.agents/skills/bi-unattended/SKILL.md)。新增、调整 E2E 路径须同步[功能地图](.agents/skills/bi-verify/references/map.md)。技能只改 `.agents/skills`，再运行 `node scripts/sync-skills.mjs` 更新 Claude Code 读取的 `.claude/skills` 副本。
+常用流程见技能：报障排查 [bi-triage](.agents/skills/bi-triage/SKILL.md)、功能验收 [bi-verify](.agents/skills/bi-verify/SKILL.md)、并行交付 [bi-delivery](.agents/skills/bi-delivery/SKILL.md)、问数盲测 [bi-blind](.agents/skills/bi-blind/SKILL.md)、Agent 评测 [bi-agent-eval](.agents/skills/bi-agent-eval/SKILL.md)、无人值守 [bi-unattended](.agents/skills/bi-unattended/SKILL.md)。新增、调整 E2E 路径须同步[功能地图](.agents/skills/bi-verify/references/map.md)。技能只改 `.agents/skills`，再运行 `node scripts/sync-skills.mjs` 更新 Claude Code 读取的 `.claude/skills` 副本。
 
 ## 5. 构建与验证门禁
 
