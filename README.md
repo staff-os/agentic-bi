@@ -251,7 +251,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 
 仓库提供面向 StaffOS Platform 的同源部署编排与声明式产品清单，位于 [deploy/](deploy/)：
 
-前后端由 [GitHub Actions](.github/workflows/publish-images.yml) 自动构建并推送至 `ghcr.io/staff-os/agentic-bi-api` 和 `ghcr.io/staff-os/agentic-bi-web`（Linux amd64）。在 `deploy/.env` 中设置统一的 `BI_IMAGE_TAG`（生产建议固定已发布 `v*` 标签或 `sha-完整提交号`），详情见 [GHCR 镜像发布与部署](docs/design/container-publishing.md)：
+前后端由 [GitHub Actions](.github/workflows/publish-images.yml) 自动构建并推送至 `ghcr.io/staff-os/agentic-bi-api` 和 `ghcr.io/staff-os/agentic-bi-web`（Linux amd64），只发布已在 `main` 上通过 CI 的提交。在 `deploy/.env` 中设置统一的 `BI_IMAGE_TAG`（生产建议固定已发布 `v*` 标签或 `sha-完整提交号`），详情见 [GHCR 镜像发布与部署](docs/design/container-publishing.md)：
 
 ```bash
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml pull bi-api bi-web
@@ -329,7 +329,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
-分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。首次在工作树运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。在授权测试机的独立副本中，本轮前后端产物和浏览器环境就绪后，浏览器回归可与剩余检查并行。所有必需任务均通过后才放行，审查和合并沿用原门禁。
+分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。在授权测试机的独立副本中，本轮前后端产物和浏览器环境就绪后，浏览器回归可与剩余检查并行。所有必需任务均通过后才放行，审查和合并沿用原门禁。
 
 使用 [`$bi-unattended`](docs/design/bi-unattended.md) 按需执行本地队列、独立复核和巡检。队列只准备候选，不写远端。
 
