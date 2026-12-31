@@ -171,6 +171,7 @@ See [container-publishing.md](docs/design/container-publishing.md) for permissio
 
 - **Formatting & Static Analysis**: Spotless (`google-java-format` AOSP 4-space on `compile` / Prettier) + `.editorconfig`, Checkstyle (0 violations), SpotBugs (0 defects), JSpecify null-safety, `no-new-violations.mjs` ratchet.
 - **Testing & Contracts**: Golden SQL snapshots for every supported dialect, OpenAPI contract snapshots, ArchUnit rules, JaCoCo ≥ 70% per module, Vitest ≥ 80% line / ≥ 80% function / ≥ 70% branch coverage on `frontend/src/lib`, Testcontainers integration tests (`-Pci` covering PostgreSQL, MySQL, SQL Server, and ClickHouse), and Cucumber/Playwright E2E suites + axe WCAG 2.1 AA & geometric layout invariants.
+- **Pull Request Size**: At most 1000 added lines of product code (`scripts/pr-size.mjs`); split larger changes or state `Large-Change: reason` in a commit message. `scripts/java-check.mjs` runs SpotBugs on changed backend modules before you commit.
 - **Secret Scanning**: Gitleaks (`.gitleaks.toml`) enforced in CI.
 
 ---
