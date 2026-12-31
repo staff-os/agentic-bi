@@ -54,8 +54,28 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml ps
 
 前端平台镜像只提供静态资源，API 由 StaffOS 网关路由；健康检查使用 Alpine 内置的 `wget`。`docker-compose.quickstart.yml` 仍显式构建 `web` 目标，继续使用自带 `/api` 代理的独立体验配置。
 
+## 测试环境部署与回滚
+
+```bash
+node scripts/deploy-test.mjs deploy             # 部署 origin/main 的最新提交，也可指定主线提交
+node scripts/deploy-test.mjs status             # 当前版本、可回滚的版本、最近记录
+node scripts/deploy-test.mjs rollback           # 回到上一个版本
+```
+
+测试机取 Git 配置 `bi.testHost`，没有时用预检的 `bi.preprHost`。环境使用独立的 Compose 项目、数据库卷和 8092 端口，默认目录 `/opt/staffos-test/bi-accept`，可用环境变量 `BI_TEST_DIR` 改为其他绝对路径。首次部署时按完整路径生成 Compose 项目名，记录在 `env` 的 `BI_TEST_PROJECT`，不同目录互不影响，之后不要修改。同时运行多套时，首次部署用 `BI_TEST_PORT` 指定不同端口。测试机需要 Docker Compose、Python 3、OpenSSL 和 flock。
+
+- 只部署 origin/main 上已发布 `sha-` 镜像的提交。镜像由执行命令的电脑下载，逐层校验摘要后经 SSH 载入，测试机不需要访问 GitHub。
+- 启动后核对首页和脚本、未登录被拒绝、管理员登录与身份、一次演示数据问数。只启用内置演示数据，不连接模型、邮件和外部系统。
+- 升级前备份数据库。启动或验收失败时恢复原版本和这份备份，命令返回失败，日志保存在部署目录的 `failures`。中途断开时，下次部署或回滚会先恢复当时的备份。
+- 手动回滚先备份当前数据。两个版本的数据库迁移数不同时恢复升级前的备份，升级后写入的数据只保留在回滚前的备份里。迁移数相同时保留现有数据。上一个版本没有通过验收时，恢复回滚前的版本和数据。只能回滚一次，之后需重新部署。
+- 密钥和管理员密码首次部署时在测试机生成，保存在部署目录的 `env`，权限为仅所有者可读，不会输出。登录账号为 `admin`，密码见其中的 `BI_TEST_PASSWORD`。
+- 监听地址首次部署时写入 `env`。测试机按 IP 配置时监听该 IP，使用 SSH 别名时只监听本机，需要从其他电脑访问时修改 `BI_TEST_LISTEN` 后重新部署。
+- 自动清理本工具一小时前传入的旧镜像和版本，保留当前和上一个版本，以及最近 7 份备份。每套环境用自己的镜像标签，清理时不影响同机其他环境的运行和回滚。
+
+这套环境用于验收已发布的镜像，不用于生产，也不经过 StaffOS 网关。
+
 ## 验证边界
 
-修改发布流程、Dockerfile 或部署编排时，运行 `node --test scripts/publish-gate.test.mjs`，检查 Actions 语法、Compose 变量展开与镜像名，以及两个前端目标使用的 Nginx 配置。具备 Docker 环境时分别构建 `api`、`web` 和 `web-platform`，并检查容器健康状态。真实 GHCR 权限及镜像推送以远端工作流结果为准。
+修改发布流程、Dockerfile 或部署编排时，运行 `node --test scripts/publish-gate.test.mjs scripts/deploy-test.test.mjs`，检查 Actions 语法、Compose 变量展开与镜像名，以及两个前端目标使用的 Nginx 配置。具备 Docker 环境时分别构建 `api`、`web` 和 `web-platform`，并检查容器健康状态。真实 GHCR 权限及镜像推送以远端工作流结果为准。
 
 参考：[GitHub 官方镜像发布说明](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)、[GHCR 权限与认证](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)。

@@ -24,6 +24,10 @@
 
 修改 `scripts/java-check.mjs` 时运行 `node --test scripts/java-check.test.mjs`，并在一个后端模块里临时写入“先判空再重复调用可空访问器”，确认命令失败且指出正确行号，删除后恢复通过。读到的条数必须与报告里的 `total_bugs` 一致，报告缺失、残缺或格式变化都要报错，不能当作没有问题。修改 `scripts/pr-size.mjs` 时运行 `node --test scripts/pr-size.test.mjs`。
 
+## 测试环境部署
+
+修改 `scripts/deploy-test.mjs` 或 `deploy/test` 时，在 Linux 运行 `node --test scripts/deploy-test.test.mjs`，并在测试机实跑部署、升级、验收失败自动恢复和手动回滚。故障演练要让新版本改动数据后再失败，确认版本和数据都已恢复。不得影响测试机上的其他环境，不得输出密钥。
+
 ## 自动交付
 
 修改 `scripts/deliver.mjs` 时运行 `node --test scripts/deliver.test.mjs`，并对一个开放和一个已合并的 PR 只读核对 `live().read()` 的结果。覆盖起步时已落后、合并后中断再执行、同一提交重复申请复审三种情况。必需检查没有上报、审查对应旧提交、合并状态未知都只能继续等待，不能当作通过。
