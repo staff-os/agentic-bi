@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { pickPlatform, target, verify } from './deploy-test.mjs'
+
+const A = 'a'.repeat(40), B = 'b'.repeat(40)
+const temp = t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bi-deploy-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('主机和目录会拼进远端命令，只接受安全的写法', () => {
+  assert.deepEqual(target('10.0.0.1', '/opt/a/b'), { host: '10.0.0.1', dir: '/opt/a/b' })
+  for (const [host, dir] of [['', '/opt/a'], ['-oProxyCommand=x', '/opt/a'], ['h;id', '/opt/a'], ['h', 'opt/a'], ['h', '/'], ['h', '/opt'],
+    ['h', '/opt/../etc'], ['h', '/opt/a b'], ['h', '/opt/$(id)'], ['h', '/opt/Accept'], ['h', '/opt/a.b']]) assert.throws(() => target(host, dir), undefined, host + ' ' + dir)
+})
+
+test('只取唯一的 linux/amd64 镜像，内容必须与摘要一致', async t => {
+  const amd = { digest: 'sha256:1', platform: { os: 'linux', architecture: 'amd64' } }
+  assert.equal(pickPlatform({ manifests: [{ digest: 'x', platform: { os: 'unknown', architecture: 'unknown' } }, amd] }), 'sha256:1')
+  assert.throws(() => pickPlatform({ manifests: [] }))
+  assert.throws(() => pickPlatform({ manifests: [amd, amd] }))
+  const file = join(temp(t), 'blob')
+  writeFileSync(file, 'data')
+  await verify(file, 'sha256:' + createHash('sha256').update('data').digest('hex'))
+  await assert.rejects(verify(file, 'sha256:' + '0'.repeat(64)), /校验不一致/)
+})
+
+/** 用替身代替 docker 和验收脚本，只验证发布脚本自己的状态变化。 */
+function release(t) {
+  const root = temp(t)
+  const bin = join(root, 'bin')
+  mkdirSync(bin)
+  const fake = (name, body) => { writeFileSync(join(bin, name), '#!/bin/sh\n' + body); chmodSync(join(bin, name), 0o755) }
+  fake('docker', 'echo "$BI_TEST_SHA $*" >> "$CALLS"\ncase "$*" in *"select count"*) echo "${MIGRATIONS:-1}";; *pg_dump*) echo dump;; esac\nexit 0\n')
+  fake('python3', 'case " $BROKEN " in *" $(basename "$(dirname "$1")") "*) exit 1;; esac\nexit 0\n')
+  for (const sha of [A, B]) {
+    mkdirSync(join(root, 'releases', sha), { recursive: true })
+    writeFileSync(join(root, 'releases', sha, 'release.sh'), readFileSync('deploy/test/release.sh'))
+  }
+  const calls = join(root, 'calls')
+  return {
+    root,
+    calls: () => readFileSync(calls, 'utf8'),
+    state: name => existsSync(join(root, name)) ? readFileSync(join(root, name), 'utf8').trim() : '',
+    run: (sha, args, env = {}) => {
+      writeFileSync(calls, '')
+      return spawnSync('bash', [join(root, 'releases', sha, 'release.sh'), ...args],
+        { encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, CALLS: calls, ...env } })
+    },
+  }
+}
+const linux = { skip: process.platform !== 'linux' && '需要 Linux 的 flock 和 GNU 工具' }
+
+test('首次部署生成密钥且不输出，失败时不记录为当前版本', linux, t => {
+  const env = release(t)
+  assert.equal(env.run(A, ['deploy', A], { BROKEN: A }).status, 4)
+  assert.equal(env.state('current'), '')
+  const ok = env.run(A, ['deploy', A])
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.equal(env.state('current'), A)
+  const secret = env.state('env').match(/BI_JWT_SECRET=(\S{32,})/)[1]
+  assert.ok(!(ok.stdout + ok.stderr).includes(secret))
+  assert.equal(env.run(A, ['deploy', 'main']).status, 1)
+})
+
+test('升级失败时恢复原版本和升级前的数据库', linux, t => {
+  const env = release(t)
+  env.run(A, ['deploy', A])
+  const failed = env.run(B, ['deploy', B], { BROKEN: B })
+  assert.equal(failed.status, 3, failed.stderr)
+  assert.equal(env.state('current'), A)
+  const calls = env.calls()
+  assert.ok(calls.indexOf('pg_dump') < calls.indexOf(B + ' compose'), '必须先备份再启动新版本')
+  assert.match(calls, new RegExp(B + ' compose[\\s\\S]*dropdb[\\s\\S]*pg_restore[\\s\\S]*' + A + ' compose .* up '))
+  assert.equal(env.run(B, ['deploy', B], { BROKEN: A + ' ' + B }).status, 1)
+})
+
+test('不同部署目录使用不同的容器项目', linux, t => {
+  const env = release(t)
+  env.run(A, ['deploy', A])
+  assert.match(env.calls(), new RegExp('compose -p ' + env.root.split('/').pop() + ' '))
+})
+
+test('部署中断后先恢复升级前的数据，再继续部署', linux, t => {
+  const env = release(t)
+  env.run(A, ['deploy', A])
+  const saved = join(env.root, 'backups', 'interrupted.dump')
+  writeFileSync(saved, 'dump')
+  writeFileSync(join(env.root, 'pending'), saved + '\n')
+  assert.equal(env.run(B, ['deploy', B]).status, 0)
+  assert.match(env.calls(), /dropdb[\s\S]*pg_restore[\s\S]*pg_dump/)
+  assert.equal(env.state('pending'), '')
+  env.run(A, ['deploy', A])
+  assert.doesNotMatch(env.calls(), /dropdb/)
+})
+
+test('回滚没有通过验收时恢复回滚前的版本和数据', linux, t => {
+  const env = release(t)
+  env.run(A, ['deploy', A])
+  env.run(B, ['deploy', B])
+  const failed = env.run(B, ['rollback'], { BROKEN: A })
+  assert.equal(failed.status, 3, failed.stderr)
+  assert.equal(env.state('current'), B)
+  assert.equal(env.state('previous'), A)
+  assert.match(env.calls(), new RegExp('dropdb[\\s\\S]*' + B + ' compose .* up '))
+  assert.equal(env.state('pending'), '')
+})
+
+test('清理旧版本时保留当前、上一个和刚上传的版本', linux, t => {
+  const env = release(t)
+  const old = 'c'.repeat(40), waiting = 'd'.repeat(40), dir = sha => join(env.root, 'releases', sha)
+  for (const sha of [old, waiting]) mkdirSync(dir(sha))
+  const past = new Date(Date.now() - 2 * 3600_000)
+  env.run(A, ['deploy', A])
+  for (const sha of [old, A]) utimesSync(dir(sha), past, past)
+  assert.equal(env.run(B, ['deploy', B]).status, 0)
+  assert.deepEqual([old, waiting, A, B].map(sha => existsSync(dir(sha))), [false, true, true, true])
+  assert.match(env.calls(), new RegExp('image rm .*' + old))
+})
+
+test('回滚只在表结构变化时恢复数据库，且不能连续回滚', linux, t => {
+  const env = release(t)
+  env.run(A, ['deploy', A])
+  env.run(B, ['deploy', B])
+  assert.equal(env.state('previous'), A)
+  assert.equal(env.run(B, ['rollback']).status, 0)
+  assert.doesNotMatch(env.calls(), /dropdb/)
+  assert.equal(env.state('current'), A)
+  assert.equal(env.run(A, ['rollback']).status, 1)
+  env.run(B, ['deploy', B])
+  assert.equal(env.run(B, ['rollback'], { MIGRATIONS: '2' }).status, 0)
+  assert.match(env.calls(), /dropdb/)
+})

@@ -1,0 +1,64 @@
+# 测试环境：使用主线已发布的镜像，数据库和端口都与其他环境隔离。由 scripts/deploy-test.mjs 调用。
+
+services:
+  bi-meta:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bi
+      POSTGRES_USER: bi
+      POSTGRES_PASSWORD: ${BI_DB_PASSWORD:?BI_DB_PASSWORD must be set}
+    volumes:
+      - meta:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bi -d bi"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  bi-api:
+    image: ghcr.io/staff-os/agentic-bi-api:sha-${BI_TEST_SHA:?BI_TEST_SHA must be set}
+    restart: unless-stopped
+    mem_limit: 2g
+    depends_on:
+      bi-meta:
+        condition: service_healthy
+    environment:
+      BI_DB_URL: jdbc:postgresql://bi-meta:5432/bi
+      BI_DB_USER: bi
+      BI_DB_PASSWORD: ${BI_DB_PASSWORD}
+      BI_JWT_SECRET: ${BI_JWT_SECRET:?BI_JWT_SECRET must be set}
+      BI_DATASOURCE_SECRET_KEY: ${BI_DATASOURCE_SECRET_KEY:?BI_DATASOURCE_SECRET_KEY must be set}
+      BI_AUTH_LOCAL_ENABLED: "true"
+      BI_AUTH_BOOTSTRAP_PASSWORD: ${BI_AUTH_BOOTSTRAP_PASSWORD:?BI_AUTH_BOOTSTRAP_PASSWORD must be set}
+      BI_AUTH_TRUSTED_PROXIES: "1"
+      # 只用内置演示数据验收，不接模型、邮件和外部系统。
+      BI_PLATFORM_DEMO_ENABLED: "true"
+      BI_DATASOURCE_ALLOW_EMBEDDED: "true"
+      BI_PLATFORM_LLM_ENABLED: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness"]
+      start_period: 20s
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  bi-web:
+    image: ghcr.io/staff-os/agentic-bi-web:sha-${BI_TEST_SHA}
+    restart: unless-stopped
+    depends_on:
+      bi-api:
+        condition: service_healthy
+    # 平台镜像不带接口转发，独立运行时换成自带转发的配置。
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${BI_TEST_LISTEN:-127.0.0.1}:${BI_TEST_PORT:-8092}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  meta:
