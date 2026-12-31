@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createServer as createTcpServer } from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -54,4 +55,41 @@ test('旧服务健康时仍阻止自动启动，不关闭旧服务，显式复�
   await assert.rejects(healthy(url, 'bi-e2e-current'), /不属于本次启动/)
   assert.equal(await healthy(url, 'bi-e2e-previous'), true)
   assert.equal(await healthy(url), true)
+})
+
+test('端口预检返回前已释放探测句柄，并拦截 localhost 对应的 ::1 占用', async (t) => {
+  const seed = createTcpServer()
+  seed.listen(0, '127.0.0.1')
+  await once(seed, 'listening')
+  const address = seed.address()
+  assert.ok(address && typeof address === 'object')
+  const port = address.port
+  await new Promise<void>((resolve, reject) =>
+    seed.close((err) => (err ? reject(err) : resolve())),
+  )
+
+  const host = await availableAddress(`http://127.0.0.1:${port}`, port)
+  assert.equal(host, '127.0.0.1')
+  const rebound = createTcpServer()
+  rebound.listen(port, host)
+  await once(rebound, 'listening')
+  await new Promise<void>((resolve, reject) =>
+    rebound.close((err) => (err ? reject(err) : resolve())),
+  )
+
+  const ipv6 = createTcpServer()
+  ipv6.listen(0, '::1')
+  try {
+    await once(ipv6, 'listening')
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EADDRNOTAVAIL' || code === 'EAFNOSUPPORT') return
+    throw error
+  }
+  t.after(() => {
+    ipv6.close()
+  })
+  const v6addr = ipv6.address()
+  assert.ok(v6addr && typeof v6addr === 'object')
+  await assert.rejects(availableAddress(`http://localhost:${v6addr.port}`, v6addr.port), /已占用/)
 })

@@ -1,10 +1,11 @@
 // 仅在隔离测试机的全新 Git 副本执行。标准输出只交付结构化结果。
 import { spawn, execFileSync } from 'node:child_process'
+import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { availableParallelism, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { randomInt } from 'node:crypto'
 
 export function plan(paths, mode) {
   const touches = pattern => paths.some(path => pattern.test(path))
@@ -117,6 +118,54 @@ export async function pipeline({ backend, build, check, prepare, browsers }) {
   await together([verified, web.then(check), ready.then(browsers)])
 }
 
+async function closeServer(server) {
+  await new Promise((resolveClose, rejectClose) =>
+    server.close(err => (err ? rejectClose(err) : resolveClose())))
+}
+
+async function freeOnIpv6(port) {
+  const probe = createServer()
+  let listening = false
+  probe.listen(port, '::1')
+  try {
+    await once(probe, 'listening')
+    listening = true
+    return true
+  } catch (error) {
+    if (['EADDRNOTAVAIL', 'EAFNOSUPPORT'].includes(error?.code)) return true
+    if (error?.code === 'EADDRINUSE') return false
+    throw error
+  } finally {
+    if (listening) await closeServer(probe)
+  }
+}
+
+// 动态向系统申请空闲端口，核对 IPv4/IPv6 均未占用并等待探测句柄完全释放后才返回。
+export async function allocatePorts(count, used = new Set()) {
+  if (!Number.isInteger(count) || count < 1) throw new Error('端口数量须为正整数')
+  const held = []
+  const picked = []
+  try {
+    for (let attempts = 0; picked.length < count && attempts < count * 16; attempts++) {
+      const server = createServer()
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      held.push(server)
+      const address = server.address()
+      const port = typeof address === 'object' && address ? address.port : 0
+      if (!port || used.has(port)) continue
+      if (!(await freeOnIpv6(port))) continue
+      if (used.has(port)) continue
+      used.add(port)
+      picked.push(port)
+    }
+    if (picked.length < count) throw new Error('无法分配足够的空闲端口')
+    return picked
+  } finally {
+    await Promise.all(held.map(closeServer))
+  }
+}
+
 // 固定八片，空闲进程直接领取下一片，不再等待同批最慢的一片。
 export async function runShards(count, runShard) {
   if (!Number.isInteger(count) || count < 1 || count > 8) throw new Error('分片并发数须在 1 到 8 之间')
@@ -164,8 +213,10 @@ async function run(base, head, mode) {
   async function guards() {
     await node('文本', 'scripts/check-text-hygiene.mjs')
     await node('协作指南', 'scripts/check-agents.mjs')
+    await node('技能副本', 'scripts/sync-skills.mjs', '--check')
     await node('增量违规', 'scripts/no-new-violations.mjs', base)
-    await node('交付脚本', '--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs')
+    await node('交付脚本', '--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs',
+      'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs')
     await step('下载重试测试', 'bash', ['scripts/prepare-maven.test.sh'])
     await step('YAML', 'yamllint', ['-c', 'config/lint/.yamllint.yml', '.'])
     const skip = readFileSync('config/lint/.codespell.skip', 'utf8').split(/\r?\n/).filter(v => !/^\s*(#|$)/.test(v))
@@ -239,7 +290,7 @@ async function run(base, head, mode) {
     const expected = scenarios(readFileSync('../expected.ndjson', 'utf8'))
     report.expected = expected.length
     report.scenarios = []
-    const port = randomInt(19000, 31000)
+    const usedPorts = new Set()
     async function runShard(i) {
       const lane = resolve('../lane-' + i)
       mkdirSync(lane)
@@ -247,9 +298,10 @@ async function run(base, head, mode) {
       const cwd = join(lane, 'e2e')
       cpSync('e2e', cwd, { recursive: true, filter: file => !['e2e/node_modules', 'e2e/cucumber-report'].includes(file) })
       symlinkSync(resolve('e2e/node_modules'), join(cwd, 'node_modules'))
-      const p = port + i * 4, shard = (i + 1) + '/8'
+      const [p, snapshotPort, pushPort, oidcPort] = await allocatePorts(4, usedPorts)
+      const shard = (i + 1) + '/8'
       await step('浏览器 ' + shard, 'node', ['scripts/run-cucumber.ts', '--', '--shard', shard], cwd, {
-        E2E_PORT: p, E2E_SNAPSHOT_PORT: p + 1, E2E_PUSH_PORT: p + 2, E2E_OIDC_PORT: p + 3,
+        E2E_PORT: p, E2E_SNAPSHOT_PORT: snapshotPort, E2E_PUSH_PORT: pushPort, E2E_OIDC_PORT: oidcPort,
         E2E_JAVA_OPTS: '-XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=3',
       })
       report.scenarios.push(...scenarios(readFileSync(join(cwd, 'cucumber-report/report.ndjson'), 'utf8')))

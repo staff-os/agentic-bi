@@ -74,7 +74,8 @@ public final class EntityLookup {
             return new Found(model, null);
         }
         Map<String, Map<String, Set<String>>> found = new LinkedHashMap<>();
-        for (Word word : words(question, unread, hits, names)) {
+        for (Word word :
+                words(question, unread, hits, names, sources(hits, model, datasets, scope, turn))) {
             ParseOutcome.Clarify ask = ambiguous(word, model);
             if (ask != null) {
                 return new Found(model, ask);
@@ -309,12 +310,15 @@ public final class EntityLookup {
             String question,
             List<Leftover.Word> unread,
             List<SemanticSearch.Hit> hits,
-            Map<String, EntityNames> names) {
+            Map<String, EntityNames> names,
+            List<Dataset> sources) {
         List<Word> out = new ArrayList<>();
         StringBuilder left = new StringBuilder(" ".repeat(question.length()));
         unread.forEach(w -> left.replace(w.at(), w.at() + w.text().length(), w.text()));
         full(question, names, hits, left, out);
         single(question, unread, names, left, out);
+        // 数据集名称里的词只认全称，不当作其他取值的简称。
+        sources.forEach(ds -> SourceSubject.blank(ds, question, left));
         // 先保留完整取值。明确排除一组记录时，句尾的集合说明不能再作为另一个取值的简称。
         var suffix = EXCLUDE_SUFFIX.matcher(question);
         if (suffix.find()) {

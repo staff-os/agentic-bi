@@ -2,12 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, fork, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { guards, matches, shouldCheck } from './pre-pr.mjs'
-import { pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
+import { evaluateDrift, guards, matches, remoteCommand, shouldCheck, withLocalLock } from './pre-pr.mjs'
+import { allocatePorts, pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), zero = '0'.repeat(40)
 
@@ -180,7 +181,7 @@ function fixture(t) {
   git('init', '-q', '-b', 'main')
   git('config', 'user.name', 'preflight-test')
   git('config', 'user.email', 'preflight@example.invalid')
-  for (const path of ['scripts/pre-pr.mjs', 'scripts/pre-pr-run.mjs', '.githooks/pre-push', 'scripts/no-new-violations.mjs']) {
+  for (const path of ['scripts/pre-pr.mjs', 'scripts/pre-pr-run.mjs', '.githooks/pre-push', '.githooks/shared-pre-push', 'scripts/no-new-violations.mjs']) {
     cpSync(fileURLToPath(new URL('../' + path, import.meta.url)), join(dir, path))
   }
   chmodSync(join(dir, '.githooks/pre-push'), 0o755)
@@ -188,6 +189,91 @@ function fixture(t) {
   git('commit', '-qm', '基线')
   return { git, dir, options }
 }
+
+test('共享入口对新旧工作树都生效，旧分支不能静默推送', t => {
+  const { git, dir, options } = fixture(t)
+  git('init', '-q', '--bare', join(dir, '.git/origin'))
+  git('remote', 'add', 'origin', join(dir, '.git/origin'))
+  git('push', '-q', 'origin', 'main')
+  git('config', 'extensions.worktreeConfig', 'true')
+  // 旧分支没有任何预检文件，新工作树在安装之后才创建。
+  git('switch', '-q', '--orphan', 'old')
+  git('commit', '-q', '--allow-empty', '-m', '早于预检')
+  git('switch', '-q', 'main')
+  const cli = () => spawnSync(process.execPath, ['scripts/pre-pr.mjs', '--install-shared', 'test'], options)
+  assert.equal(cli().status, 0)
+  assert.equal(cli().status, 0, '可以重复安装')
+  const old = join(dir, '.git/old-tree'), fresh = join(dir, '.git/new-tree')
+  git('worktree', 'add', '-q', old, 'old')
+  git('worktree', 'add', '-q', '-b', 'fresh', fresh)
+  assert.equal(git('-C', fresh, 'config', 'bi.preprHost'), 'test')
+  const push = (cwd, ...args) => spawnSync('git', ['push', 'origin', ...args], { ...options, cwd })
+  const blocked = push(old, 'HEAD:refs/heads/old')
+  assert.notEqual(blocked.status, 0)
+  assert.match(blocked.stderr, /早于统一预检/)
+  // 未提交文件会在连接测试机之前中止，用来证明新工作树确实进入了预检。
+  writeFileSync(join(fresh, 'dirty'), 'x')
+  const checked = push(fresh, 'HEAD:refs/heads/fresh')
+  assert.notEqual(checked.status, 0)
+  assert.match(checked.stderr, /未提交修改/)
+  assert.equal(git('ls-remote', '--heads', 'origin').split('\n').length, 1)
+  git('tag', 'demo', 'old')
+  assert.equal(push(old, 'refs/tags/demo').status, 0)
+  assert.equal(push(old, ':refs/tags/demo').status, 0)
+})
+
+test('共享安装迁移旧的钩子设置，保留并提示工作树自己的钩子', t => {
+  const { git, dir, options } = fixture(t)
+  git('init', '-q', '--bare', join(dir, '.git/origin'))
+  git('remote', 'add', 'origin', join(dir, '.git/origin'))
+  git('push', '-q', 'origin', 'main')
+  git('config', 'extensions.worktreeConfig', 'true')
+  git('switch', '-q', '--orphan', 'old')
+  git('commit', '-q', '--allow-empty', '-m', '早于预检')
+  git('branch', 'old-too')
+  git('branch', 'own')
+  git('switch', '-q', 'main')
+  const tree = name => join(dir, '.git/tree-' + name)
+  for (const name of ['old', 'old-too', 'own']) git('worktree', 'add', '-q', tree(name), name)
+  // 旧方式留下仓库级和工作树级设置，都会让 Git 忽略共享入口。
+  git('config', '--local', 'core.hooksPath', '.githooks')
+  git('-C', tree('old-too'), 'config', '--worktree', 'core.hooksPath', '.githooks')
+  git('-C', tree('own'), 'config', '--worktree', 'core.hooksPath', '.githooks')
+  mkdirSync(join(tree('own'), '.githooks'))
+  writeFileSync(join(tree('own'), '.githooks/pre-commit'), '#!/bin/sh\nexit 0\n')
+  const run = (...args) => spawnSync(process.execPath, ['scripts/pre-pr.mjs', ...args], options)
+  const installed = run('--install-shared', 'test')
+  assert.equal(installed.status, 0, installed.stderr)
+  for (const name of ['old', 'old-too']) {
+    const pushed = spawnSync('git', ['push', 'origin', 'HEAD:refs/heads/' + name], { ...options, cwd: tree(name) })
+    assert.notEqual(pushed.status, 0, name + ' 绕过了预检')
+    assert.match(pushed.stderr, /早于统一预检/)
+  }
+  assert.equal(git('-C', tree('own'), 'config', 'core.hooksPath'), '.githooks')
+  assert.match(installed.stderr, /未覆盖.*tree-own/)
+  assert.doesNotMatch(installed.stdout, /所有工作树/)
+  // 之后单独指定测试机也不能让共享入口失效。
+  assert.equal(run('--install', 'other').status, 0)
+  assert.equal(git('config', 'bi.preprHost'), 'other')
+  assert.equal(spawnSync('git', ['config', 'core.hooksPath'], options).status, 1)
+})
+
+test('共享安装不覆盖其他来源的钩子', t => {
+  const { git, dir, options } = fixture(t)
+  const hook = join(dir, '.git/hooks/pre-push')
+  mkdirSync(join(dir, '.git/hooks'), { recursive: true })
+  writeFileSync(hook, '#!/bin/sh\nexit 0\n')
+  const cli = () => spawnSync(process.execPath, ['scripts/pre-pr.mjs', '--install-shared', 'test'], options)
+  assert.match(cli().stderr, /已存在其他 Git 钩子/)
+  assert.equal(readFileSync(hook, 'utf8'), '#!/bin/sh\nexit 0\n')
+  rmSync(hook)
+  git('config', 'core.hooksPath', 'custom')
+  assert.match(cli().stderr, /已存在其他 Git 钩子/)
+  git('config', '--unset', 'core.hooksPath')
+  // 用户级设置同样会让共享入口失效，不能误报安装成功。
+  writeFileSync(options.env.GIT_CONFIG_GLOBAL, '[core]\n\thooksPath = .githooks\n')
+  assert.match(cli().stderr, /已存在其他 Git 钩子/)
+})
 
 test('目录联接和符号链接也执行入口', t => {
   const { dir, options } = fixture(t)
@@ -207,6 +293,88 @@ test('真实 Git 基线无效与新增豁免必须失败', t => {
   assert.equal(run('HEAD').status, 1)
 })
 
+test('动态端口分配不重复、避开已占用并在返回前释放探测句柄', async () => {
+  const used = new Set()
+  const batches = await Promise.all([allocatePorts(4, used), allocatePorts(4, used)])
+  const all = batches.flat()
+  assert.equal(all.length, 8)
+  assert.equal(new Set(all).size, 8)
+  assert.equal(used.size, 8)
+  for (const port of all) {
+    const server = createServer()
+    server.listen(port, '127.0.0.1')
+    await once(server, 'listening')
+    await new Promise((resolve, reject) => server.close(err => (err ? reject(err) : resolve())))
+  }
+  for (const bad of [0, -1, 1.5, NaN]) await assert.rejects(allocatePorts(bad))
+})
+
+test('远端预检命令包含 flock 排队并拒绝非法参数', () => {
+  const cmd = remoteCommand(base, head, 'auto')
+  assert.match(cmd, /command -v flock/)
+  assert.match(cmd, /flock -n 9/)
+  assert.match(cmd, /BI_PRE_PR_LOCK/)
+  assert.match(cmd, /BI_PRE_PR_LOCK_TIMEOUT/)
+  assert.match(cmd, new RegExp('node scripts/pre-pr-run\\.mjs ' + base + ' ' + head + ' auto$'))
+  assert.throws(() => remoteCommand('bad', head, 'auto'))
+  assert.throws(() => remoteCommand(base, head, 'quick'))
+})
+
+test('主线漂移判定：无冲突且不重叠允许沿用，冲突、同文件或门禁变更必须重跑', () => {
+  assert.deepEqual(evaluateDrift(['backend/bi-app/src/main/java/A.java'], ['backend/bi-app/src/main/java/B.java'], false), { ok: true, reason: '' })
+  assert.deepEqual(evaluateDrift(['frontend/src/A.tsx'], ['frontend/src/B.tsx'], false), { ok: true, reason: '' })
+  assert.equal(evaluateDrift(['backend/a.java'], ['backend/b.java'], true).ok, false)
+  assert.equal(evaluateDrift(['backend/a.java'], ['backend/a.java'], false).ok, false)
+  for (const gateFile of [
+    '.github/workflows/ci.yml',
+    'scripts/pre-pr.mjs',
+    'scripts/no-new-violations.mjs',
+    'config/checkstyle/checkstyle.xml',
+    'config/spotbugs/exclude.xml',
+    'backend/verify.mjs',
+    'backend/pom.xml',
+    'backend/bi-app/pom.xml',
+    'backend/.mvn/maven.config',
+    'frontend/package.json',
+    'frontend/eslint.config.js',
+    'frontend/tsconfig.json',
+    'frontend/vite.config.ts',
+    'e2e/support/test-server.ts',
+    'e2e/eslint.config.js',
+    'e2e/agent-eval/score.mjs',
+  ]) {
+    assert.equal(evaluateDrift([gateFile], ['backend/bi-app/src/main/java/Example.java'], false).ok, false, gateFile)
+  }
+})
+
+test('本地同步锁检查持锁进程存活：存活老锁不抢占，已退出进程的残锁可回收', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bi-local-lock-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const lock = join(dir, 'fetch.lock')
+  // 持锁进程存活即使 mtime 很旧也绝不能被误删或抢占。
+  writeFileSync(lock, `${process.pid}:1:live-owner\n`)
+  const past = new Date(Date.now() - 300_000)
+  utimesSync(lock, past, past)
+  assert.throws(
+    () => withLocalLock(dir, 'fetch.lock', () => {}, { timeoutMs: 80, pollMs: 20 }),
+    /同步锁超时/,
+  )
+  assert.equal(readFileSync(lock, 'utf8').trim(), `${process.pid}:1:live-owner`)
+
+  // 获取一个确定已退出的子进程 PID，验证死锁可被安全回收且结束后释放自己的锁。
+  const exited = spawnSync(process.execPath, ['-e', 'process.exit(0)'])
+  assert.equal(exited.status, 0)
+  assert.ok(exited.pid)
+  writeFileSync(lock, `${exited.pid}:1:dead-owner\n`)
+  let ran = false
+  withLocalLock(dir, 'fetch.lock', () => {
+    ran = true
+    assert.ok(readFileSync(lock, 'utf8').startsWith(`${process.pid}:`))
+  }, { timeoutMs: 500, pollMs: 20 })
+  assert.equal(ran, true)
+  assert.equal(existsSync(lock), false)
+})
+
 test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦截及版本失效', { skip: process.platform === 'win32' }, t => {
   const { git, dir, options } = fixture(t)
   const origin = join(dir, '.git/origin')
@@ -220,19 +388,49 @@ test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦�
   stub('ssh', 'cat >/dev/null; echo offline >&2; exit 1')
   stub('gh', 'case "$*" in "api user"*) echo staff-os;; "api "*main*) git rev-parse origin/main;; "api "*) git rev-parse origin/codex/test;; "pr create"*) cat >.git/created;; esac')
   cli('--install', 'test')
-  git('commit', '--allow-empty', '-qm', '候选')
+  writeFileSync(join(dir, 'topic.txt'), 'v1\n')
+  git('add', 'topic.txt')
+  git('commit', '-qm', '候选')
   const push = () => git('push', 'origin', 'HEAD:refs/heads/codex/test')
   const create = () => cli('--create', '标题', 'scripts/pre-pr.mjs')
   assert.throws(push)
   assert.throws(create)
   assert.equal(git('ls-remote', 'origin', 'refs/heads/codex/test'), '')
   assert.ok(!existsSync(join(dir, '.git/created')))
-  const response = { ...success, base: git('rev-parse', 'origin/main'), head: git('rev-parse', 'HEAD') }
+  const base0 = git('rev-parse', 'origin/main')
+  const head1 = git('rev-parse', 'HEAD')
+  const response = { ...success, base: base0, head: head1, paths: ['topic.txt'], plan: plan(['topic.txt'], 'auto') }
   stub('ssh', `cat >/dev/null; echo '${JSON.stringify(response)}'`)
   push()
   stub('ssh', 'exit 1')
   create()
-  assert.ok(readFileSync(join(dir, '.git/created'), 'utf8').includes(git('rev-parse', 'HEAD')))
+  assert.ok(readFileSync(join(dir, '.git/created'), 'utf8').includes(head1))
+
+  // origin/main 无冲突且未改动同文件/门禁推进时，已通过的预检报告可沿用。
+  const other = mkdtempSync(join(tmpdir(), 'bi-main-drift-'))
+  t.after(() => rmSync(other, { recursive: true, force: true }))
+  const otherOpts = { ...options, cwd: other }
+  const ogit = (...args) => execFileSync('git', args, otherOpts).trim()
+  ogit('clone', '-q', '-b', 'main', origin, '.')
+  ogit('config', 'user.name', 'preflight-test')
+  ogit('config', 'user.email', 'preflight@example.invalid')
+  writeFileSync(join(other, 'unrelated.txt'), 'main update\n')
+  ogit('add', 'unrelated.txt')
+  ogit('commit', '-qm', '无关主线更新')
+  ogit('push', '-q', 'origin', 'main')
+  rmSync(join(dir, '.git/created'), { force: true })
+  create()
+  const createdAfterDrift = readFileSync(join(dir, '.git/created'), 'utf8')
+  assert.ok(createdAfterDrift.includes(head1))
+  assert.ok(createdAfterDrift.includes(base0))
+
+  // origin/main 触及同一文件时必须拒绝沿用并要求同步主线。
+  writeFileSync(join(other, 'topic.txt'), 'conflict\n')
+  ogit('add', 'topic.txt')
+  ogit('commit', '-qm', '同文件主线更新')
+  ogit('push', '-q', 'origin', 'main')
+  assert.throws(create)
+
   writeFileSync(join(dir, 'dirty'), 'x')
   assert.throws(create)
   rmSync(join(dir, 'dirty'))
@@ -241,4 +439,36 @@ test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦�
   assert.throws(create)
   git('--git-dir=' + origin, 'update-ref', 'refs/heads/main', git('rev-parse', 'origin/codex/test'))
   assert.throws(create)
+})
+
+test('测试机 flock 串行排队，第二路等待首路释放后继续', { skip: process.platform === 'win32' }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bi-flock-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const lock = join(dir, 'pre-pr.lock')
+  const trace = join(dir, 'trace.log')
+  const snippet = (id, hold) => [
+    'set -eu',
+    'command -v flock >/dev/null',
+    `lock=${JSON.stringify(lock)}`,
+    'exec 9>>"$lock"',
+    'if ! flock -n 9; then echo "[预检] 测试机已有其他预检运行，正在排队等待…" >&2; flock 9; fi',
+    `echo start-${id} >> ${JSON.stringify(trace)}`,
+    `sleep ${hold}`,
+    `echo end-${id} >> ${JSON.stringify(trace)}`,
+  ].join('; ')
+  const { spawn } = await import('node:child_process')
+  const runShell = (id, hold) => new Promise((resolve, reject) => {
+    const child = spawn('sh', ['-c', snippet(id, hold)], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let err = ''
+    child.stderr.on('data', chunk => { err += chunk })
+    child.once('error', reject)
+    child.once('close', code => (code === 0 ? resolve(err) : reject(new Error(err || 'exit ' + code))))
+  })
+  const first = runShell('1', '0.4')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const second = runShell('2', '0.1')
+  const [, err2] = await Promise.all([first, second])
+  assert.match(err2, /正在排队等待/)
+  const lines = readFileSync(trace, 'utf8').trim().split(/\r?\n/)
+  assert.deepEqual(lines, ['start-1', 'end-1', 'start-2', 'end-2'])
 })

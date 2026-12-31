@@ -22,11 +22,15 @@
 
 ## 预检、钩子与 Maven 预取
 
-修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、版本变化和分片并集。
+修改 `.githooks/shared-pre-push` 后重新执行 `--install-shared`，已安装的副本不会自动更新。修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、测试机 `flock` 串行排队、动态端口分配与释放、`origin/main` 漂移判定（无冲突放行、同文件/冲突/门禁变更阻断）和分片并集。
 
 ## 镜像发布与部署
 
-**镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](../design/container-publishing.md)。
+**镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；修改发布门禁时另跑 `node --test scripts/publish-gate.test.mjs`，ci 未通过、只有一份镜像或较早提交晚完成时都不能移动 `main` 标签。保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](../design/container-publishing.md)。
+
+## 技能副本
+
+技能源稿在 `.agents/skills`，`.claude/skills` 由脚本生成。修改技能后运行 `node scripts/sync-skills.mjs` 和 `node --test scripts/sync-skills.test.mjs`，不要直接改副本。预检和 CI 会核对两边一致。
 
 ## 并行交付与审查门禁
 
