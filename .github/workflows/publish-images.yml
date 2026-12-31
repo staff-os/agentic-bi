@@ -1,25 +1,58 @@
 name: Publish container images
 
 on:
-  push:
+  # main 的镜像等 ci 结束后再发布，ci 未通过的提交不产生镜像。
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
+  push:
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# 同一引用的发布串行执行，避免较早的构建覆盖较新的镜像。
+# 同一提交或标签的发布串行执行。main 标签由 promote 统一移动，与构建完成的先后无关。
 concurrency:
-  group: publish-images-${{ github.ref }}
+  group: publish-images-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish ${{ matrix.image }}
+  gate:
+    name: Require passing ci
+    # 复刻仓库也可能有名为 main 的分支，只接受本仓库推送触发的 ci。
     if: >-
       github.repository == 'staff-os/agentic-bi' &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+       (github.event_name != 'workflow_run' &&
+        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/publish-gate.mjs
+          sparse-checkout-cone-mode: false
+      - name: 核对提交在 main 上的 ci 结论
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: node scripts/publish-gate.mjs check "$TARGET"
+
+  publish:
+    name: Publish ${{ matrix.image }}
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -37,6 +70,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -53,10 +87,10 @@ jobs:
           images: ghcr.io/staff-os/${{ matrix.image }}
           flavor: latest=false
           tags: |
-            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
             type=ref,event=tag
-            type=sha,format=long
+            type=raw,value=sha-${{ needs.gate.outputs.sha }}
           labels: |
+            org.opencontainers.image.revision=${{ needs.gate.outputs.sha }}
             org.opencontainers.image.source=https://github.com/staff-os/agentic-bi
       - name: Build and push
         id: build
@@ -78,3 +112,36 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           printf '### %s\n\nDigest: `%s`\n\n```text\n%s\n```\n' "$IMAGE" "$DIGEST" "$TAGS" >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Move main tag
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    # 每次都重新选择最新的已通过提交，排队任务被替换也不影响结果。
+    concurrency:
+      group: publish-images-promote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/publish-gate.mjs
+          sparse-checkout-cone-mode: false
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 两份镜像齐全后移动 main 标签
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          node scripts/publish-gate.mjs promote
+          ghcr.io/staff-os/agentic-bi-api ghcr.io/staff-os/agentic-bi-web

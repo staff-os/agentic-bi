@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, fork, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -181,7 +181,7 @@ function fixture(t) {
   git('init', '-q', '-b', 'main')
   git('config', 'user.name', 'preflight-test')
   git('config', 'user.email', 'preflight@example.invalid')
-  for (const path of ['scripts/pre-pr.mjs', 'scripts/pre-pr-run.mjs', '.githooks/pre-push', 'scripts/no-new-violations.mjs']) {
+  for (const path of ['scripts/pre-pr.mjs', 'scripts/pre-pr-run.mjs', '.githooks/pre-push', '.githooks/shared-pre-push', 'scripts/no-new-violations.mjs']) {
     cpSync(fileURLToPath(new URL('../' + path, import.meta.url)), join(dir, path))
   }
   chmodSync(join(dir, '.githooks/pre-push'), 0o755)
@@ -189,6 +189,91 @@ function fixture(t) {
   git('commit', '-qm', '基线')
   return { git, dir, options }
 }
+
+test('共享入口对新旧工作树都生效，旧分支不能静默推送', t => {
+  const { git, dir, options } = fixture(t)
+  git('init', '-q', '--bare', join(dir, '.git/origin'))
+  git('remote', 'add', 'origin', join(dir, '.git/origin'))
+  git('push', '-q', 'origin', 'main')
+  git('config', 'extensions.worktreeConfig', 'true')
+  // 旧分支没有任何预检文件，新工作树在安装之后才创建。
+  git('switch', '-q', '--orphan', 'old')
+  git('commit', '-q', '--allow-empty', '-m', '早于预检')
+  git('switch', '-q', 'main')
+  const cli = () => spawnSync(process.execPath, ['scripts/pre-pr.mjs', '--install-shared', 'test'], options)
+  assert.equal(cli().status, 0)
+  assert.equal(cli().status, 0, '可以重复安装')
+  const old = join(dir, '.git/old-tree'), fresh = join(dir, '.git/new-tree')
+  git('worktree', 'add', '-q', old, 'old')
+  git('worktree', 'add', '-q', '-b', 'fresh', fresh)
+  assert.equal(git('-C', fresh, 'config', 'bi.preprHost'), 'test')
+  const push = (cwd, ...args) => spawnSync('git', ['push', 'origin', ...args], { ...options, cwd })
+  const blocked = push(old, 'HEAD:refs/heads/old')
+  assert.notEqual(blocked.status, 0)
+  assert.match(blocked.stderr, /早于统一预检/)
+  // 未提交文件会在连接测试机之前中止，用来证明新工作树确实进入了预检。
+  writeFileSync(join(fresh, 'dirty'), 'x')
+  const checked = push(fresh, 'HEAD:refs/heads/fresh')
+  assert.notEqual(checked.status, 0)
+  assert.match(checked.stderr, /未提交修改/)
+  assert.equal(git('ls-remote', '--heads', 'origin').split('\n').length, 1)
+  git('tag', 'demo', 'old')
+  assert.equal(push(old, 'refs/tags/demo').status, 0)
+  assert.equal(push(old, ':refs/tags/demo').status, 0)
+})
+
+test('共享安装迁移旧的钩子设置，保留并提示工作树自己的钩子', t => {
+  const { git, dir, options } = fixture(t)
+  git('init', '-q', '--bare', join(dir, '.git/origin'))
+  git('remote', 'add', 'origin', join(dir, '.git/origin'))
+  git('push', '-q', 'origin', 'main')
+  git('config', 'extensions.worktreeConfig', 'true')
+  git('switch', '-q', '--orphan', 'old')
+  git('commit', '-q', '--allow-empty', '-m', '早于预检')
+  git('branch', 'old-too')
+  git('branch', 'own')
+  git('switch', '-q', 'main')
+  const tree = name => join(dir, '.git/tree-' + name)
+  for (const name of ['old', 'old-too', 'own']) git('worktree', 'add', '-q', tree(name), name)
+  // 旧方式留下仓库级和工作树级设置，都会让 Git 忽略共享入口。
+  git('config', '--local', 'core.hooksPath', '.githooks')
+  git('-C', tree('old-too'), 'config', '--worktree', 'core.hooksPath', '.githooks')
+  git('-C', tree('own'), 'config', '--worktree', 'core.hooksPath', '.githooks')
+  mkdirSync(join(tree('own'), '.githooks'))
+  writeFileSync(join(tree('own'), '.githooks/pre-commit'), '#!/bin/sh\nexit 0\n')
+  const run = (...args) => spawnSync(process.execPath, ['scripts/pre-pr.mjs', ...args], options)
+  const installed = run('--install-shared', 'test')
+  assert.equal(installed.status, 0, installed.stderr)
+  for (const name of ['old', 'old-too']) {
+    const pushed = spawnSync('git', ['push', 'origin', 'HEAD:refs/heads/' + name], { ...options, cwd: tree(name) })
+    assert.notEqual(pushed.status, 0, name + ' 绕过了预检')
+    assert.match(pushed.stderr, /早于统一预检/)
+  }
+  assert.equal(git('-C', tree('own'), 'config', 'core.hooksPath'), '.githooks')
+  assert.match(installed.stderr, /未覆盖.*tree-own/)
+  assert.doesNotMatch(installed.stdout, /所有工作树/)
+  // 之后单独指定测试机也不能让共享入口失效。
+  assert.equal(run('--install', 'other').status, 0)
+  assert.equal(git('config', 'bi.preprHost'), 'other')
+  assert.equal(spawnSync('git', ['config', 'core.hooksPath'], options).status, 1)
+})
+
+test('共享安装不覆盖其他来源的钩子', t => {
+  const { git, dir, options } = fixture(t)
+  const hook = join(dir, '.git/hooks/pre-push')
+  mkdirSync(join(dir, '.git/hooks'), { recursive: true })
+  writeFileSync(hook, '#!/bin/sh\nexit 0\n')
+  const cli = () => spawnSync(process.execPath, ['scripts/pre-pr.mjs', '--install-shared', 'test'], options)
+  assert.match(cli().stderr, /已存在其他 Git 钩子/)
+  assert.equal(readFileSync(hook, 'utf8'), '#!/bin/sh\nexit 0\n')
+  rmSync(hook)
+  git('config', 'core.hooksPath', 'custom')
+  assert.match(cli().stderr, /已存在其他 Git 钩子/)
+  git('config', '--unset', 'core.hooksPath')
+  // 用户级设置同样会让共享入口失效，不能误报安装成功。
+  writeFileSync(options.env.GIT_CONFIG_GLOBAL, '[core]\n\thooksPath = .githooks\n')
+  assert.match(cli().stderr, /已存在其他 Git 钩子/)
+})
 
 test('目录联接和符号链接也执行入口', t => {
   const { dir, options } = fixture(t)

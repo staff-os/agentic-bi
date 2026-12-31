@@ -7,10 +7,16 @@
 在受信任的项目工作树根目录执行。把 `bi-test` 换成已授权、支持免交互 SSH 的隔离 Linux 测试机别名。只交付本人审阅过的分支，不在有生产权限或存放业务凭据的机器上运行外部贡献代码。工具会将 HEAD 可达的完整 Git 历史传到测试机，测试机无需 GitHub 令牌。
 
 ```bash
-node scripts/pre-pr.mjs --install bi-test
+node scripts/pre-pr.mjs --install-shared bi-test
 ```
 
-安装仅设置当前工作树的 `core.hooksPath=.githooks` 和 `bi.preprHost`。普通单工作树仓库使用仓库本地配置。共享工作树应已启用 extensions.worktreeConfig。已有其他钩子时保留原配置，手动串联 pre-push 并为两个入口各传一份原始标准输入。新克隆和独立工作树首次交付都要安装，安装时不要覆盖既有的钩子。
+每个克隆只需执行一次，现有和以后新建的工作树都会生效。命令把 [shared-pre-push](../../.githooks/shared-pre-push) 复制到共享的 `.git/hooks/pre-push`，并把 `bi.preprHost` 写入仓库级配置，可以重复执行。
+
+- 分支带有 `.githooks/pre-push` 时执行该分支自己的预检。旧分支没有这个文件，推送分支会被拒绝，需先合并最新 origin/main。删除分支、推送标签不受影响。
+- 以前用 `--install` 写入的 `core.hooksPath=.githooks` 会让 Git 忽略共享入口，安装时自动移除，改由共享入口转交。工作树的 `.githooks` 里另有自己的钩子时保留原设置，并提示该工作树未覆盖。
+- 已有其他钩子，或在用户级、仓库级自定义了 `core.hooksPath` 时停止安装并保留原配置。手动串联 pre-push，为两个入口各传一份原始标准输入。
+- 只想让单个工作树使用另一台测试机时，在该工作树执行 `node scripts/pre-pr.mjs --install 测试机SSH别名`，它的设置优先于共享配置。该方式需要启用 extensions.worktreeConfig。
+- 停用共享入口时，删除 `git rev-parse --git-common-dir` 下的 `hooks/pre-push`，再执行 `git config --file 该目录/config --unset bi.preprHost`。
 
 测试机的临时目录必须可执行脚本。测试机需 Git、Node 24、npm、Python 3、JDK 21、Bash、flock（util-linux）、unzip 或 tar、Docker、Chromium 系统依赖、yamllint 1.35.1、codespell 2.4.1、Gitleaks 8.28 和 actionlint。可在测试账号的 `~/.config/bi-pre-pr/env` 设置 PATH、JAVA_HOME、Maven、Playwright 缓存路径，以及可选的 `BI_PRE_PR_LOCK`（默认 `$HOME/.cache/bi-pre-pr.lock`）和 `BI_PRE_PR_LOCK_TIMEOUT`（等待锁超时秒数）。不要写入令牌。每次使用新的临时目录和动态分配的空闲回环端口，不复用旧服务、JAR、dist 或浏览器报告。
 
@@ -41,7 +47,7 @@ node scripts/pre-pr.mjs --create "变更标题" ../pr-body.md
 
 | 累计改动 | 自动执行 |
 | --- | --- |
-| 所有正式预检 | 文本、协作指南体积与引用、与主线相比的新增违规、交付脚本、YAML、拼写、Actions、提交区间密钥扫描 |
+| 所有正式预检 | 文本、协作指南体积与引用、技能副本一致性、与主线相比的新增违规、交付脚本、YAML、拼写、Actions、提交区间密钥扫描 |
 | backend、config、docs/api | [完整后端验证](backend-verification.md)、SpotBugs、覆盖率、真实 Docker 测试、SQL 与 OpenAPI 快照 |
 | frontend | 锁文件安装、npm run check、生产构建 |
 | 后端、前端、E2E 或部署相关改动 | 重新构建两端，校验类型、场景绑定与服务启动，执行默认浏览器套件的八个分片，对比默认清单与实际执行场景 |

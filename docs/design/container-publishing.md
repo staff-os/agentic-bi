@@ -9,15 +9,17 @@
 | `ghcr.io/staff-os/agentic-bi-api` | `api` | Java 21 运行时与应用 JAR |
 | `ghcr.io/staff-os/agentic-bi-web` | `web-platform` | 编译后的前端与 StaffOS 平台 Nginx 配置 |
 
-- 推送 `main`：更新两份镜像的 `main` 标签。
-- 推送 `v*` 标签：发布同名标签，例如 Git 标签 `v1.0.0` 对应镜像标签 `v1.0.0`。
-- 手动运行：在 Actions 的 **Publish container images → Run workflow** 选择 `main` 或 `v*` 标签。其他分支跳过发布。
-- 每次发布同时生成 `sha-<完整的 40 位提交号>` 标签；不生成 `latest`。
+- `main` 的 `ci` 通过后：发布两份 `sha-<完整的 40 位提交号>` 镜像，都成功后再把两份 `main` 标签移到该提交。
+- `ci` 失败、取消或尚未结束的提交不发布镜像。[门禁脚本](../../scripts/publish-gate.mjs)只认本仓库推送 `main` 触发的 `ci`，拉取请求和其他分支的通过记录无效。
+- `main` 标签始终指向最新的、两份镜像齐全的已通过提交。较早的提交晚完成时不会覆盖新版本。
+- 推送 `v*` 标签：核对该提交已在 `main` 上通过 `ci`，再发布同名标签，例如 Git 标签 `v1.0.0` 对应镜像标签 `v1.0.0`。
+- 手动运行：在 Actions 的 **Publish container images → Run workflow** 选择 `main` 或 `v*` 标签。同样要求该提交已通过 `ci`，其他分支跳过发布。标签早于 `ci` 结束时任务会失败，通过后重跑即可。
+- 每次发布都生成 `sha-` 标签，不生成 `latest`。
 - 两份镜像分别缓存构建层，发布结果中的摘要与标签写入 Actions Summary。
 
 发布使用内置 `GITHUB_TOKEN`，发布任务声明 `contents: read` 和 `packages: write`，无需增加个人访问令牌 Secret。组织必须允许仓库创建包；如果同名包已经存在，需要在包的 **Package settings → Manage Actions access** 中授予本仓库写权限。镜像通过 OCI source 标签关联源码仓库。
 
-镜像构建与现有 `ci` 工作流独立运行，构建成功不等于质量门禁通过。发布到服务器前需确认对应提交的 `ci` 与两份镜像发布任务全部成功。两个镜像的推送不是原子操作，失败时可重跑失败任务；不要在仅一份镜像完成时升级。生产应固定版本标签或提交标签，并保留上一个版本号，避免自动跟随可变的 `main`。
+发布到服务器前需确认两份镜像发布任务全部成功。两个 `sha-` 或 `v*` 镜像的推送不是原子操作，失败时可重跑失败任务；不要在仅一份镜像完成时升级。移动两份 `main` 标签是先后两步，中途失败时重跑 `Move main tag`。生产应固定版本标签或提交标签，并保留上一个版本号，避免自动跟随可变的 `main`。
 
 ## StaffOS 平台部署
 
@@ -54,6 +56,6 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml ps
 
 ## 验证边界
 
-修改发布流程、Dockerfile 或部署编排时，检查 Actions 语法、Compose 变量展开与镜像名，以及两个前端目标使用的 Nginx 配置。具备 Docker 环境时分别构建 `api`、`web` 和 `web-platform`，并检查容器健康状态。真实 GHCR 权限及镜像推送以远端工作流结果为准。
+修改发布流程、Dockerfile 或部署编排时，运行 `node --test scripts/publish-gate.test.mjs`，检查 Actions 语法、Compose 变量展开与镜像名，以及两个前端目标使用的 Nginx 配置。具备 Docker 环境时分别构建 `api`、`web` 和 `web-platform`，并检查容器健康状态。真实 GHCR 权限及镜像推送以远端工作流结果为准。
 
 参考：[GitHub 官方镜像发布说明](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)、[GHCR 权限与认证](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)。

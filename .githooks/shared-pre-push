@@ -1,0 +1,14 @@
+#!/bin/sh
+# bi-shared-pre-push：由 pre-pr.mjs --install-shared 复制到共享的 hooks 目录，对所有工作树生效。
+# Git 运行钩子时已切到工作树根目录。优先使用当前分支自带的预检。
+if [ -f .githooks/pre-push ]; then exec sh .githooks/pre-push "$@"; fi
+# 旧分支没有预检脚本，不能静默放行。删除分支和推送标签不受影响。
+while read -r _ sha ref _; do
+  case "$ref" in refs/heads/*) ;; *) continue ;; esac
+  case "$sha" in
+    *[!0]*)
+      echo "[预检中止] 当前分支早于统一预检，请先合并最新 origin/main 再推送" >&2
+      exit 1 ;;
+  esac
+done
+exit 0

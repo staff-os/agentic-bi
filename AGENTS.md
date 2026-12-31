@@ -57,11 +57,11 @@
 - `@axe`、`@wcag-aa` 无障碍场景与 `@external-model` 真实模型场景
 - 真实 Oracle、pgvector、Neo4j、向量服务和 StaffOS 登录验证
 
-常用流程见技能：报障排查 [bi-triage](.agents/skills/bi-triage/SKILL.md)、功能验收 [bi-verify](.agents/skills/bi-verify/SKILL.md)、并行交付 [bi-delivery](.agents/skills/bi-delivery/SKILL.md)、Agent 评测 [bi-agent-eval](.agents/skills/bi-agent-eval/SKILL.md)、无人值守 [bi-unattended](.agents/skills/bi-unattended/SKILL.md)。新增、调整 E2E 路径须同步[功能地图](.agents/skills/bi-verify/references/map.md)。
+常用流程见技能：报障排查 [bi-triage](.agents/skills/bi-triage/SKILL.md)、功能验收 [bi-verify](.agents/skills/bi-verify/SKILL.md)、并行交付 [bi-delivery](.agents/skills/bi-delivery/SKILL.md)、Agent 评测 [bi-agent-eval](.agents/skills/bi-agent-eval/SKILL.md)、无人值守 [bi-unattended](.agents/skills/bi-unattended/SKILL.md)。新增、调整 E2E 路径须同步[功能地图](.agents/skills/bi-verify/references/map.md)。技能只改 `.agents/skills`，再运行 `node scripts/sync-skills.mjs` 更新 Claude Code 读取的 `.claude/skills` 副本。
 
 ## 5. 构建与验证门禁
 
-**推送与建 PR 自动预检**。按[预检手册](docs/design/pre-pr.md)在当前工作树首次运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。仅向授权测试机发送已审阅的本项目提交。提交候选后执行 `node scripts/pre-pr.mjs --auto`，普通推送由 pre-push 核验版本，缺有效报告自动执行。获准建 PR 时统一用 `node scripts/pre-pr.mjs --create "标题" 仓库外正文文件`。修复、变基或主线更新后重新预检。不得跳过钩子、直接创建 PR 或拿快速检查、旧报告放行。[领域文档](#4-按改动范围读取回归规则)中的专项预检未覆盖时另跑。
+**推送与建 PR 自动预检**。按[预检手册](docs/design/pre-pr.md)每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。仅向授权测试机发送已审阅的本项目提交。提交候选后执行 `node scripts/pre-pr.mjs --auto`，普通推送由 pre-push 核验版本，缺有效报告自动执行。获准建 PR 时统一用 `node scripts/pre-pr.mjs --create "标题" 仓库外正文文件`。修复、变基或主线更新后重新预检。不得跳过钩子、直接创建 PR 或拿快速检查、旧报告放行。[领域文档](#4-按改动范围读取回归规则)中的专项预检未覆盖时另跑。
 
 后端必须覆盖 SpotBugs、契约、SQL 快照和 Docker 测试。
 
