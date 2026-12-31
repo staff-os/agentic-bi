@@ -217,7 +217,7 @@ async function run(base, head, mode) {
     await node('增量违规', 'scripts/no-new-violations.mjs', base)
     await node('改动规模', 'scripts/pr-size.mjs', base)
     await node('交付脚本', '--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs',
-      'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs', 'scripts/pr-size.test.mjs', 'scripts/java-check.test.mjs')
+      'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs', 'scripts/pr-size.test.mjs', 'scripts/java-check.test.mjs', 'scripts/deliver.test.mjs')
     await step('下载重试测试', 'bash', ['scripts/prepare-maven.test.sh'])
     await step('YAML', 'yamllint', ['-c', 'config/lint/.yamllint.yml', '.'])
     const skip = readFileSync('config/lint/.codespell.skip', 'utf8').split(/\r?\n/).filter(v => !/^\s*(#|$)/.test(v))
