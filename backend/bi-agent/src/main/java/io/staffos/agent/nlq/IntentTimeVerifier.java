@@ -281,7 +281,7 @@ final class IntentTimeVerifier {
         if (!hasRange) {
             return handleOmittedRange(prev, followUp, mentionedTime, false);
         }
-        if (prev == null && !mentionedTime) {
+        if ((!followUp || prev == null) && !mentionedTime) {
             throw new VerificationException("原问题未指定时间范围，不得自行补充 time.range");
         }
         TimeRangeValues resolved =

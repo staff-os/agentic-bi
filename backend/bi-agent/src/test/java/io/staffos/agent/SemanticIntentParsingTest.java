@@ -1347,6 +1347,98 @@ class SemanticIntentParsingTest {
         assertThat(keptTimeOnFilterDrop.frame().grain()).isEqualTo("month");
         assertThat(keptTimeOnFilterDrop.frame().compare()).isEqualTo("yoy");
         assertThat(keptTimeOnFilterDrop.frame().extra().days()).isEqualTo("workday");
+
+        // 追问新增 OR 条件时必须保留上一轮的单条记录数值条件与排除条件
+        var prevRowLimit =
+                new QuestionFrame(
+                        List.of("gmv", "order_cnt"),
+                        List.of(),
+                        java.util.Map.of(),
+                        java.util.Map.of("area", List.of("华北")),
+                        List.of(),
+                        null,
+                        "this_month",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        new io.staffos.agent.nlq.Extra(
+                                false,
+                                List.of(
+                                        new io.staffos.agent.nlq.Extra.RowLimit(
+                                                "pay_amount",
+                                                "GMV",
+                                                "元",
+                                                "gt",
+                                                BigDecimal.valueOf(500),
+                                                "")),
+                                null,
+                                null,
+                                null,
+                                null,
+                                null));
+        var addOrLlm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                """
+                                {
+                                  "status": "EXECUTABLE",
+                                  "follow_up": true,
+                                  "intent": {
+                                    "dataset": "ds_trade",
+                                    "metrics": ["gmv"],
+                                    "filter_logic": "OR",
+                                    "row_filters": [
+                                      {"field": "area", "op": "eq", "value": "华东"},
+                                      {"field": "channel", "op": "eq", "value": "直播"}
+                                    ],
+                                    "time": {"explicit": false, "range": "this_month"}
+                                  }
+                                }
+                                """,
+                        F.queries,
+                        rules);
+        var keptRowOnOr =
+                (ParseOutcome.Understood)
+                        addOrLlm.parse("看前者，加上华东或者直播", model, alice, new Turn(prevRowLimit, null));
+        assertThat(keptRowOnOr.source()).isEqualTo("model");
+        assertThat(keptRowOnOr.frame().extra().either()).isTrue();
+        assertThat(keptRowOnOr.frame().filters()).containsKeys("area", "channel");
+        assertThat(keptRowOnOr.frame().excluded().get("area")).containsExactly("华北");
+        assertThat(keptRowOnOr.frame().extra().rows())
+                .extracting(io.staffos.agent.nlq.Extra.RowLimit::field)
+                .containsExactly("pay_amount");
+
+        // 会话存在前轮但模型判定为独立新问题（follow_up=false）且原问未提时间时，不得编造 time.range
+        AtomicInteger newQCalls = new AtomicInteger();
+        AtomicReference<String> newQRepair = new AtomicReference<>();
+        var newQHallucinatedTimeLlm =
+                new LlmQuestionParser(
+                        (s, u) -> {
+                            if (newQCalls.incrementAndGet() == 2) {
+                                newQRepair.set(u);
+                            }
+                            return """
+                            {
+                              "status": "EXECUTABLE",
+                              "follow_up": false,
+                              "intent": {
+                                "dataset": "ds_trade",
+                                "metrics": ["order_cnt"],
+                                "time": {"explicit": true, "range": "last_month"}
+                              }
+                            }
+                            """;
+                        },
+                        F.queries,
+                        rules);
+        newQHallucinatedTimeLlm.parse("顺便问下后一个整体表现怎么样", model, alice, new Turn(prevRowLimit, null));
+        assertThat(newQCalls.get()).isEqualTo(2);
+        assertThat(newQRepair.get()).contains("不得自行补充 time.range");
     }
 
     private void assertRejectedByVerifier(

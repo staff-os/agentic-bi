@@ -116,33 +116,51 @@ final class IntentFilterBinder {
                 !prev.filters().isEmpty()
                         || !prev.excluded().isEmpty()
                         || !prev.extra().rows().isEmpty();
-        if (!hasPrev || bound.either()) {
+        if (!hasPrev) {
             return bound;
         }
-        if (prev.extra().either() && !bound.filters().isEmpty()) {
-            throw new VerificationException("上一轮包含 OR 组合条件，请显式提供完整筛选逻辑与全部成员条件");
-        }
+        validateOrFollowUp(bound, prev);
         Map<String, List<String>> filters = new LinkedHashMap<>(bound.filters());
         Map<String, List<String>> excluded = new LinkedHashMap<>(bound.excluded());
         List<Extra.RowLimit> rowLimits = new ArrayList<>(bound.rowLimits());
-        inheritMemberMap(prev.filters(), filters, target, model, scope);
+        if (!bound.either()) {
+            inheritMemberMap(prev.filters(), filters, target, model, scope);
+        }
         inheritMemberMap(prev.excluded(), excluded, target, model, scope);
-        if (!target.crossFact() && !prev.extra().rows().isEmpty()) {
-            Dataset primary = target.datasets().getFirst();
-            Set<String> overridden =
-                    rowLimits.stream().map(Extra.RowLimit::field).collect(Collectors.toSet());
-            for (Extra.RowLimit r : prev.extra().rows()) {
-                if (!overridden.contains(r.field()) && primary.field(r.field()).isPresent()) {
-                    rowLimits.add(r);
-                }
+        inheritRowLimits(prev, target, rowLimits);
+        boolean either =
+                bound.either()
+                        || (prev.extra().either()
+                                && bound.filters().isEmpty()
+                                && filters.size() == 2
+                                && filters.keySet().equals(prev.filters().keySet()));
+        return new BoundFilters(filters, excluded, rowLimits, either, null);
+    }
+
+    private static void validateOrFollowUp(BoundFilters bound, QuestionFrame prev) {
+        if (bound.either()
+                && !prev.extra().either()
+                && !bound.filters().keySet().containsAll(prev.filters().keySet())) {
+            throw new VerificationException("上一轮包含其他维度筛选，无法与新增 OR 条件同时保留");
+        }
+        if (!bound.either() && prev.extra().either() && !bound.filters().isEmpty()) {
+            throw new VerificationException("上一轮包含 OR 组合条件，请显式提供完整筛选逻辑与全部成员条件");
+        }
+    }
+
+    private static void inheritRowLimits(
+            QuestionFrame prev, TargetDatasets target, List<Extra.RowLimit> rowLimits) {
+        if (target.crossFact() || prev.extra().rows().isEmpty()) {
+            return;
+        }
+        Dataset primary = target.datasets().getFirst();
+        Set<String> overridden =
+                rowLimits.stream().map(Extra.RowLimit::field).collect(Collectors.toSet());
+        for (Extra.RowLimit r : prev.extra().rows()) {
+            if (!overridden.contains(r.field()) && primary.field(r.field()).isPresent()) {
+                rowLimits.add(r);
             }
         }
-        boolean either =
-                prev.extra().either()
-                        && bound.filters().isEmpty()
-                        && filters.size() == 2
-                        && filters.keySet().equals(prev.filters().keySet());
-        return new BoundFilters(filters, excluded, rowLimits, either, null);
     }
 
     private static void inheritMemberMap(
