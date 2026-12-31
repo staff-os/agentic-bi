@@ -75,6 +75,17 @@ public final class ConditionalQueries {
         return !existing(input) && ConditionalLimits.ORDERED.matcher(input).find();
     }
 
+    /** 其他解析给出的查询是否保留了原句里的每一个数值门槛。 */
+    public static boolean keepsLimits(String text, ParseOutcome.Understood answer) {
+        if (text.length() > 2000) {
+            return false;
+        }
+        var limits = ConditionalLimits.ORDERED.matcher(NormalizedText.of(text).text());
+        var frame = answer.frame();
+        long asked = limits.results().count();
+        return asked > 0 && asked == frame.thresholds().size() + frame.extra().rows().size();
+    }
+
     public static boolean route(String text) {
         if (text.length() > 2000) {
             return false;

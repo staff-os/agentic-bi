@@ -193,6 +193,11 @@ final class BusinessCase implements AutoCloseable {
                         clock);
     }
 
+    /** 按租户开启组合条件与多语言解析。 */
+    void piloting(io.staffos.agent.nlq.MultilingualQueries.Mode mode) {
+        agent.multilingual(tenant -> mode);
+    }
+
     /** 开启自动选数据集，并记下每次判断。 */
     void choosing(DatasetChoices.Mode mode, List<DatasetPicker.Decision> seen) {
         agent.choosing(

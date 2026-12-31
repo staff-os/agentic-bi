@@ -42,6 +42,18 @@ record ColumnComment(String name, String unit, List<Code> codes) {
                     "([A-Za-z0-9_]{1,24})\\s*(?:[-=:：~～]|->|→|\\.|、(?=\\p{IsHan}))\\s*"
                             + "([\\p{IsHan}A-Za-z][\\p{IsHan}A-Za-z/（）()]{0,19})");
 
+    /** 「支付方式（1微信 2支付宝）」省略了连接符。序号须从 0 或 1 起逐一递增，避免把数量当成取值。 */
+    private static final Pattern GLUED =
+            Pattern.compile("([0-9]{1,2})(\\p{IsHan}[\\p{IsHan}A-Za-z]{0,9})");
+
+    private static final String GLUED_LIST =
+            "(?:[0-9]{1,2}\\p{IsHan}[\\p{IsHan}A-Za-z]{0,9}[\\s,，、;；|/]*){2,50}";
+
+    private static final Pattern GLUED_CODES =
+            Pattern.compile(
+                    "^([^0-9]{1,32}?)\\s*(?:[（(\\[【]\\s*(%s)[)）\\]】]|[:：\\s]\\s*(%s))$"
+                            .formatted(GLUED_LIST, GLUED_LIST));
+
     private static final Pattern SEPARATOR = Pattern.compile("[\\s:：（(\\[【,，;；|]+");
 
     /** 只有计量词被列名和括号单位重复声明时，才接受词表外的短量词。 */
@@ -71,6 +83,10 @@ record ColumnComment(String name, String unit, List<Code> codes) {
             int at = first(text);
             String name = text.substring(0, at).replaceAll("[\\s:：（(\\[【,，;；|]+$", "").strip();
             return new ColumnComment(shorten(name), "", codes);
+        }
+        ColumnComment glued = glued(text);
+        if (glued != null) {
+            return glued;
         }
         Matcher unit = UNIT.matcher(text);
         if (unit.find() && unit.start() > 0) {
@@ -102,6 +118,31 @@ record ColumnComment(String name, String unit, List<Code> codes) {
         }
         boolean labels = out.stream().map(Code::label).distinct().count() == out.size();
         return out.size() >= 2 && labels ? List.copyOf(out) : List.of();
+    }
+
+    private static @Nullable ColumnComment glued(String text) {
+        Matcher list = GLUED_CODES.matcher(text);
+        if (!list.matches()) {
+            return null;
+        }
+        List<Code> out = new ArrayList<>();
+        Matcher m = GLUED.matcher(list.group(2) == null ? list.group(3) : list.group(2));
+        while (m.find()) {
+            int value = Integer.parseInt(m.group(1));
+            int expected = out.isEmpty() ? value : Integer.parseInt(out.getLast().value()) + 1;
+            String label = m.group(2);
+            if (value != expected
+                    || out.isEmpty() && value > 1
+                    || TERMS.meaning("unit", label).length() > 0
+                    || CountUnit.recognized(label)
+                    || out.stream().anyMatch(c -> c.label().equals(label))) {
+                return null;
+            }
+            out.add(new Code(m.group(1), label));
+        }
+        return out.size() < 2
+                ? null
+                : new ColumnComment(shorten(list.group(1).strip()), "", List.copyOf(out));
     }
 
     /** 第一组取值的位置，名称与取值之间必须有分隔符。 */
