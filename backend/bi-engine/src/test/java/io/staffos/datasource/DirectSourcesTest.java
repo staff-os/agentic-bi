@@ -32,9 +32,12 @@ import org.testcontainers.mssqlserver.MSSQLServerContainer;
 class DirectSourcesTest {
     private static final String READER_PASSWORD = "Reader-pw-2026";
 
+    // 大内存宿主机上按临时直连库的需要分配内存，避免为宿主机全部可用内存初始化缓冲池。
     @Container
     static final MSSQLServerContainer SQLSERVER =
-            new MSSQLServerContainer("mcr.microsoft.com/mssql/server:2022-latest").acceptLicense();
+            new MSSQLServerContainer("mcr.microsoft.com/mssql/server:2022-latest")
+                    .acceptLicense()
+                    .withEnv("MSSQL_MEMORY_LIMIT_MB", "4096");
 
     @Container
     static final ClickHouseContainer CLICKHOUSE =

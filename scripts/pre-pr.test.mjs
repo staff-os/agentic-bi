@@ -6,9 +6,85 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { guards, matches, shouldCheck } from './pre-pr.mjs'
-import { plan, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
+import { pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), zero = '0'.repeat(40)
+
+test('产物和场景清单齐备后立即跑浏览器，慢任务失败仍阻断交付', async () => {
+  const jar = Promise.withResolvers()
+  const web = Promise.withResolvers()
+  const prepared = Promise.withResolvers()
+  const backendTests = Promise.withResolvers()
+  const frontendTests = Promise.withResolvers()
+  const events = []
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const result = pipeline({
+    backend: async notify => { await jar.promise; notify(); await backendTests.promise },
+    build: () => web.promise,
+    check: () => { events.push('前端检查'); return frontendTests.promise },
+    prepare: () => prepared.promise,
+    browsers: async () => { events.push('浏览器') },
+  })
+  const rejected = assert.rejects(result, /后端失败.*前端失败/)
+  prepared.resolve()
+  await tick()
+  assert.deepEqual(events, [])
+  web.resolve()
+  await tick()
+  assert.deepEqual(events, ['前端检查'])
+  jar.resolve()
+  await tick()
+  assert.deepEqual(events, ['前端检查', '浏览器'])
+  backendTests.reject(new Error('后端失败'))
+  await tick()
+  frontendTests.reject(new Error('前端失败'))
+  await rejected
+})
+
+test('构建失败、缺少打包回执或浏览器准备失败不能启动分片', async () => {
+  const ok = async () => {}
+  const fail = async () => { throw new Error('模拟失败') }
+  for (const broken of [{ backend: fail }, { backend: ok }, { build: fail }, { prepare: fail }]) {
+    let ran = false
+    await assert.rejects(pipeline({
+      backend: async notify => notify(), build: ok, check: ok, prepare: ok,
+      browsers: async () => { ran = true }, ...broken,
+    }), /模拟失败|未确认打包/)
+    assert.equal(ran, false)
+  }
+})
+
+test('分片并发有上限，快片继续领取任务，失败也要等在途片结束', async () => {
+  const release = Promise.withResolvers()
+  const started = []
+  let active = 0, peak = 0
+  const shards = runShards(2, async i => {
+    started.push(i)
+    peak = Math.max(peak, ++active)
+    if (i === 0) await release.promise
+    active--
+    if (i === 1) throw new Error('分片失败')
+  })
+  const rejected = assert.rejects(shards, /分片失败/)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(started, [0, 1, 2, 3, 4, 5, 6, 7])
+  assert.equal(active, 1)
+  assert.equal(peak, 2)
+  release.resolve()
+  await rejected
+  assert.equal(active, 0)
+  for (const value of [0, 9, NaN, 1.5]) await assert.rejects(runShards(value, async () => {}))
+})
+
+test('预检多进程只允许干净构建与 CI 测试配置同时使用', () => {
+  const verify = fileURLToPath(new URL('../backend/verify.mjs', import.meta.url))
+  for (const option of ['--clean', '--ci']) {
+    const result = spawnSync(process.execPath, [verify, '--pre-pr', option], { encoding: 'utf8' })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /需同时指定/)
+  }
+})
+
 test('按整条分支的变更选择任务，公共检查配置强制全量', () => {
   const all = { backend: true, web: true, browser: true, agent: true }
   assert.deepEqual(plan(['README.md'], 'auto'), { backend: false, web: false, browser: false, agent: false })

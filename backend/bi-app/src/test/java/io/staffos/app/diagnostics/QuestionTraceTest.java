@@ -1,6 +1,7 @@
 package io.staffos.app.diagnostics;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -12,8 +13,10 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -68,6 +71,57 @@ class QuestionTraceTest {
             assertThat(trace.key("COMPLETED", false, true).sampled()).isTrue();
         } finally {
             sink.stop();
+        }
+    }
+
+    @Test
+    void shutdownAccountsForBothInFlightAndQueuedTraces() throws Exception {
+        var received = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(
+                "/v1/traces",
+                exchange -> {
+                    try (exchange) {
+                        exchange.getRequestBody().readAllBytes();
+                        received.countDown();
+                        release.await(8, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+        server.start();
+        var sink =
+                new TraceSink(
+                        meters,
+                        json,
+                        "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/traces",
+                        "",
+                        "100",
+                        "false",
+                        "false",
+                        "",
+                        "");
+        var key = new QuestionTrace.Key(TRACE, "0123456789abcdef", true);
+        var spans =
+                List.of(new QuestionTrace.Segment("fedcba9876543210", "", "bi.ASK", 1, 1, 2, "OK"));
+        try {
+            sink.send(key, spans);
+            // 采集器收到请求但尚未响应，单线程写入器的第二次发送必然仍在排队。
+            assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
+            sink.send(key, spans);
+            sink.stop();
+            var dropped = meters.counter("bi.trace.dropped", "reason", "shutdown");
+            await().timeout(5, TimeUnit.SECONDS)
+                    .untilAsserted(() -> assertThat(dropped.count()).isEqualTo(2));
+            assertThat(meters.counter("bi.trace.dropped", "reason", "transport").count()).isZero();
+            assertThat(meters.counter("bi.trace.exported").count()).isZero();
+        } finally {
+            release.countDown();
+            server.stop(0);
+            sink.stop();
+            service.close();
+            meters.close();
         }
     }
 

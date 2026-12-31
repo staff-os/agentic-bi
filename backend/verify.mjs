@@ -7,8 +7,10 @@ import { createInterface } from 'node:readline';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const flags = process.argv.slice(2);
-if (flags.some(flag => !['--clean', '--ci'].includes(flag))) {
-  throw new Error('用法：node backend/verify.mjs [--clean] [--ci]');
+const preflight = flags.includes('--pre-pr');
+if (flags.some(flag => !['--clean', '--ci', '--pre-pr'].includes(flag))
+    || (preflight && !(flags.includes('--clean') && flags.includes('--ci')))) {
+  throw new Error('用法：node backend/verify.mjs [--clean] [--ci]，预检并行模式需同时指定 --clean --ci --pre-pr');
 }
 const modules = [...readFileSync(join(root, 'pom.xml'), 'utf8').matchAll(/<module>([\w-]+)<\/module>/g)]
   .map(match => match[1]);
@@ -40,6 +42,7 @@ async function maven(label, goals) {
       else reject(new Error(`${label} 失败（${signal ?? code}）`));
     });
   });
+  process.send?.({ type: 'phase', label, startMs: start - started, ms: Date.now() - start });
   console.log(`[${label}] 完成，用时 ${elapsed(start)}`);
 }
 
@@ -65,12 +68,25 @@ try {
   // package 仍会执行 Enforcer、Spotless、测试编译和 Spring Boot 重打包。
   await maven('构建', [...(flags.includes('--clean') ? ['clean'] : []), 'package', 'install:install', '-DskipTests']);
   const since = Date.now();
+  // 只在整个反应堆打包和安装成功后通知编排器，避免读取重打包前的 JAR。
+  process.send?.({ type: 'packaged' });
   // 沿用 POM 的执行配置，特别是覆盖率阈值、探针范围和 Docker 测试分组。
-  const tests = ['-Djacoco.append=false', 'jacoco:prepare-agent@prepare-agent',
+  const tests = ['jacoco:prepare-agent@prepare-agent',
     'surefire:test@default-test', 'jacoco:report@report', 'jacoco:check@check'];
+  // 多进程只能向本次 clean 后的空报告追加。保留每个模块单次 Surefire 发现和完整覆盖率检查。
+  function testGroup(label, projects, forks) {
+    const options = forks ? ['-DforkCount=' + forks, '-Djacoco.append=true'] : ['-Djacoco.append=false'];
+    return maven(label, ['-pl', projects, ...options, ...tests]);
+  }
+  const groups = preflight
+    ? [
+        testGroup('应用测试', 'bi-app', 3),
+        testGroup('基础测试', '!bi-agent,!bi-domain,!bi-app', 2),
+        testGroup('业务测试', 'bi-agent,bi-domain'),
+      ]
+    : [testGroup('应用测试', 'bi-app'), testGroup('模块测试', '!bi-app')];
   const results = await Promise.allSettled([
-    maven('应用测试', ['-pl', 'bi-app', ...tests]),
-    maven('模块测试', ['-pl', '!bi-app', ...tests]),
+    ...groups,
     maven('静态检查', ['checkstyle:check@checkstyle', 'spotbugs:check@spotbugs']),
   ]);
   // 等所有进程结束再移除仓库，保留各路的失败信息。

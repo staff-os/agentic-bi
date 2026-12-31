@@ -328,7 +328,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
-分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。首次在工作树运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。构建和浏览器回归在授权测试机的独立目录运行，审查和合并仍沿用原门禁。
+分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。首次在工作树运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。在授权测试机的独立副本中，本轮前后端产物和浏览器环境就绪后，浏览器回归可与剩余检查并行。所有必需任务均通过后才放行，审查和合并沿用原门禁。
 
 使用 [`$bi-unattended`](docs/design/bi-unattended.md) 按需执行本地队列、独立复核和巡检。队列只准备候选，不写远端。
 
