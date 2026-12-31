@@ -89,7 +89,7 @@ flowchart LR
 - **派生计算与窗口**：`Calculation` 与 `CalculationChanges` 处理占比、日均、较均值、前/后 N%、连续升降（`falls`/`rises`）、变化量（`delta`）与两指标比率（`ratio`），带对比时自动附加变化率或百分点变化列。
 
 - **精细化半累加窗口（`NonAdditiveSql`）**：
-  - 当 `MetricCaliber` 声明 `NonAdditiveSpec(dimension, MAX|MIN, windowGroupings)` 时，编译器按 `windowGroupings` 分区并按非可加维度生成 `ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ... DESC/ASC) = 1` 窗口去重子查询后再聚合，支持按仓库+商品分别取最新/最早快照汇总；未声明时保持原有 `LAST_VALUE` 编译路径不变。
+  - 当 `MetricCaliber` 声明 `NonAdditiveSpec(dimension, MAX|MIN, windowGroupings)` 时，编译器按 `windowGroupings` 分区并按非可加维度生成 `DENSE_RANK() OVER (PARTITION BY ... ORDER BY ... DESC/ASC) = 1` 窗口去重子查询后再聚合，支持按仓库+商品分别取最新/最早快照汇总；未声明时保持原有 `LAST_VALUE` 编译路径不变。
 
 ### 3.6 多数据库方言适配（`DialectId` & `QueryDialect`）
 
