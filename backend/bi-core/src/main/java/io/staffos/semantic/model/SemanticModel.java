@@ -245,10 +245,27 @@ public final class SemanticModel {
                                             ? f.unbound()
                                             : f)
                             .toList();
-            return fields.equals(ds.fields()) ? ds : ds.withFields(fields);
+            Dataset next = fields.equals(ds.fields()) ? ds : ds.withFields(fields);
+            return resolveLogicalView(next, b.logicalViews);
         });
         b.dimensions.replaceAll(
                 (k, d) -> hidden(dimensions, b.dimensions, d.parent()) ? d.withoutParent() : d);
+    }
+
+    /** 若数据集的主表名引用了当前空间可见且同数据源的独立逻辑视图，则将其 SQL 展开为来源子查询。 */
+    public Dataset resolveLogicalView(Dataset ds) {
+        return resolveLogicalView(ds, logicalViews);
+    }
+
+    private static Dataset resolveLogicalView(Dataset ds, Map<String, LogicalView> views) {
+        if (ds.customSql() || ds.family() != null || ds.baseTable().isBlank()) {
+            return ds;
+        }
+        LogicalView lv = views.get(ds.baseTable());
+        if (lv == null || !lv.dataSource().equals(ds.dataSource()) || lv.sql().isBlank()) {
+            return ds;
+        }
+        return ds.withBaseSql(lv.sql());
     }
 
     /** Whether the full model has the key but the filtered one no longer does. */

@@ -509,7 +509,8 @@ public class ModelingService {
         List<Object> filter = new ArrayList<>();
         String where = rowFilter(ds, scope, filter);
         String dialect = SpecCompiler.dialect(dataSources.get(tenant, source).type());
-        RowSql.Preview sql = RowSql.preview(ds, shown, where, filter, dialect);
+        Dataset resolved = semantics.current(scope).resolveLogicalView(ds);
+        RowSql.Preview sql = RowSql.preview(resolved, shown, where, filter, dialect);
         return dataSources.select(tenant, source, sql.text(), sql.params(), masked);
     }
 

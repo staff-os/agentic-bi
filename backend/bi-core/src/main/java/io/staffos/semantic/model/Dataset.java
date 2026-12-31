@@ -65,6 +65,25 @@ public record Dataset(
         return key.length() == 41 && key.matches("chatfile_[a-f0-9]{32}");
     }
 
+    public Dataset withBaseSql(@Nullable String nextSql) {
+        return new Dataset(
+                key,
+                name,
+                domain,
+                type,
+                grain,
+                dataSource,
+                baseTable,
+                baseAlias,
+                joins,
+                timeField,
+                freshnessSla,
+                fields,
+                nextSql,
+                family,
+                baseFilters);
+    }
+
     /** Whether this dataset's base is a custom SQL subquery rather than a physical table. */
     public boolean customSql() {
         return baseSql != null && !baseSql.isBlank();
