@@ -48,7 +48,8 @@ Feature: Dashboard viewer tools
     And I start editing the dashboard
     And I let the widget "各大区GMV" open the dashboard "E2E 跳转明细"
     And I share the dashboard with everyone and publish it
-    And I click "华东" in the widget "各大区GMV"
+    Then the dashboard should be published
+    When I click "华东" in the widget "各大区GMV"
     And I choose "按 渠道 展开"
     Then the widget "各大区GMV" should show "直播" but not "华南"
     And the widget "各大区GMV" should show the drill path "大区：全部 › 华东"
