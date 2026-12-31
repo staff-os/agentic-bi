@@ -8,7 +8,7 @@
 
 ## 看板计算、交叉表与下钻
 
-第二阶段回归包括 DashboardCodecTest、DashboardCalculationsTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。看板计算字段只能从分析带入，统一由 AnalysisCalculations 按查看人权限计算整页数据，不得读取预览行或结果缓存。验证交叉表比率小计时按原口径重算，修改交叉表另跑 DashboardPivotTest 和 MonitorServiceTest：页面 `pivotMatrix` 与后端 `PivotTable` 的行列必须一致，脱敏维度不得排成交叉表。修改计算字段的图表时另跑 calculationCharts.test.ts，前端 `calculationProblem` 与后端 `WidgetCalculations` 的条件必须一致。修改下钻或看板跳转时另跑 DashboardEnhancementsTest、dashboardView.test.ts、dashboardJump.test.ts 和 `viewer-tools.feature`：可下钻的维度只能由服务端按查看人权限给出，查看人打不开的目标看板不得透露名称，没有带入的筛选必须说明。定时发布使用隔离元数据库和测试时钟。
+第二阶段回归包括 DashboardCodecTest、DashboardCalculationsTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。看板计算字段只能从分析带入，统一由 AnalysisCalculations 按查看人权限计算整页数据，不得读取预览行或结果缓存。验证交叉表比率小计时按原口径重算，修改交叉表另跑 DashboardPivotTest 和 MonitorServiceTest：页面 `pivotMatrix` 与后端 `PivotTable` 的行列必须一致，脱敏维度不得排成交叉表。修改计算字段的图表时另跑 calculationCharts.test.ts，前端 `calculationProblem` 与后端 `WidgetCalculations` 的条件必须一致。修改下钻或看板跳转时另跑 DashboardEnhancementsTest、dashboardView.test.ts、dashboardJump.test.ts 和 `viewer-tools.feature`：可下钻的维度只能由服务端按查看人权限给出，查看人打不开的目标看板不得透露名称，没有带入的筛选必须说明。修改取值操作菜单时另跑 WidgetCard.test.tsx：可展开项在渲染时按最新目录和服务端 `options` 计算，不得保存点击时的结果。浏览器场景发布后要先断言「已发布」再点击取值，编辑态的点击只联动，不出菜单。定时发布使用隔离元数据库和测试时钟。
 
 ## 看板发布与版本
 

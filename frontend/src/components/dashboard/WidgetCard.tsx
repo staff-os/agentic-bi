@@ -116,7 +116,6 @@ export function WidgetCard({
   const [pick, setPick] = useState<{
     dimension: string
     value: string
-    targets: DrillTargets
     /** The click already filtered the dashboard; the menu only adds what else it can do. */
     linked: boolean
   } | null>(null)
@@ -226,19 +225,27 @@ export function WidgetCard({
    * the viewer chooses between. Other dimensions to drill to are offered either way.
    */
   const choose = (dimension: string, value: string) => {
-    const targets = drillTargets(catalog, onDrill ? data?.options : null, dimension)
+    const options = onDrill ? data?.options : null
+    const targets = drillTargets(catalog, options, dimension)
+    // 目录可能晚于数据到达，是否可展开以服务端给出的维度为准，名称在渲染时补上。
+    const drillable = !!options?.from.includes(dimension) && options.to.length > 0
     const ask = targets.finer.length > 0 || jump !== undefined
     if (canLink && !ask) {
       onPick(dimension, value)
       // 再次点击已选的值是取消筛选。
-      if (targets.other.length === 0 || state.linkage[dimension]?.includes(value)) {
+      if (!drillable || state.linkage[dimension]?.includes(value)) {
         setPick(null)
         return
       }
     }
-    if (ask || targets.other.length > 0)
-      setPick({ dimension, value, targets, linked: canLink && !ask })
+    if (ask || drillable) setPick({ dimension, value, linked: canLink && !ask })
   }
+
+  // 菜单按最新的目录和数据计算可展开项，不沿用点击那一刻的结果。重新取数时用最近一次的响应。
+  const targets =
+    pick && drillTargets(catalog, onDrill ? loaded.data?.options : null, pick.dimension)
+  const offers =
+    !!targets && (targets.finer.length > 0 || targets.other.length > 0 || jump !== undefined)
 
   const exportCsv = async () => {
     if (!data) return
@@ -417,10 +424,10 @@ export function WidgetCard({
         </nav>
       )}
 
-      {pick && (
+      {pick && targets && offers && (
         <DrillMenu
           value={pick.value}
-          targets={pick.targets}
+          targets={targets}
           canLink={canLink && !pick.linked}
           passive={pick.linked}
           jump={jump?.title}
@@ -575,7 +582,8 @@ function DrillMenu({
   onClose: () => void
 }) {
   const group = useRef<HTMLDivElement>(null)
-  const [to, setTo] = useState(targets.other[0]?.key ?? '')
+  const [chosen, setTo] = useState('')
+  const to = targets.other.some((t) => t.key === chosen) ? chosen : (targets.other[0]?.key ?? '')
   useEffect(() => {
     if (!passive) group.current?.querySelector('button')?.focus()
   }, [passive])
