@@ -24,6 +24,7 @@ import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.model.NonAdditiveSpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -388,5 +389,48 @@ class AttributionGraphTest {
                         .sql();
         assertThat(sql).contains("is_test_account").contains("area");
         assertThat(MetricParts.of(model, "gmv", steward)).isEmpty();
+    }
+
+    /** 比率配置了半累加窗口时，分子和分母也按同一窗口取快照，否则相除后与指标本身对不上。 */
+    @Test
+    void ratioPartsKeepTheSnapshotWindow() {
+        var model = fixture(List.of(), List.of()).semantics.current();
+        var c = model.caliber("pay_cvr@v2").orElseThrow();
+        var window =
+                new NonAdditiveSpec("dt", NonAdditiveSpec.WindowChoice.MAX, List.of("channel"));
+        var windowed =
+                new MetricCaliber(
+                        c.id(),
+                        c.metric(),
+                        c.version(),
+                        c.dataset(),
+                        c.aggregation(),
+                        c.numerator(),
+                        c.denominator(),
+                        c.filters(),
+                        c.timeField(),
+                        c.additivity(),
+                        c.scenario(),
+                        c.effectiveFrom(),
+                        c.effectiveTo(),
+                        c.status(),
+                        c.approver(),
+                        c.expression(),
+                        c.replaces(),
+                        window, null);
+        var parts =
+                MetricParts.of(
+                                model.toBuilder()
+                                        .version(model.version())
+                                        .putCaliber(windowed)
+                                        .build(),
+                                "pay_cvr",
+                                steward)
+                        .orElseThrow()
+                        .model();
+        assertThat(parts.caliber("part_numerator@v1").orElseThrow().nonAdditive())
+                .isEqualTo(window);
+        assertThat(parts.caliber("part_denominator@v1").orElseThrow().nonAdditive())
+                .isEqualTo(window);
     }
 }

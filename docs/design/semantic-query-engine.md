@@ -68,7 +68,7 @@ flowchart LR
 - 查询日期（含对比期）跨过口径切换日时，编译 `warnings` 说明涉及哪些口径，以及本次统一按哪个口径计算。生效日期只用于提示，不改变取数。
 - 数据集可以配置按业务日期切换的底表（`TableFamily` / `TimePartitionBinding`）。只命中一段时直接读那张表；跨段时用 `UNION ALL` 合并，每段只取所需列并用绑定参数限制日期。查询日期没有对应底表时拒绝查询，不返回偏小的结果。规则见[数据集建模 §5.9](dataset-modeling.md#59-按日期切换底表)。
 
-- **底表与维表默认过滤下推（`BaseTables`）**：数据集主表可声明 `baseFilters`、关联维表可声明 `Join.filters`（结构化 `FieldFilter`，禁止自由 SQL 字符串）。编译期将过滤条件自动下推至 `JOIN` 之前的单表子查询 `WHERE` 中（分段底表下推至每个 `UNION ALL` 分支内部），由所有指标与预览自动继承，并写入字段血缘（`DATASET_FILTER`）。未配置时生成的 SQL 与原路径完全一致。
+- **底表与维表默认过滤下推（`BaseTables`）**：数据集主表可声明 `baseFilters`、关联维表可声明 `Join.filters`（结构化 `FieldFilter`，禁止自由 SQL 字符串）。编译期将过滤条件自动下推至 `JOIN` 之前的单表子查询 `WHERE` 中（分段底表下推至每个 `UNION ALL` 分支内部），由所有指标与预览自动继承，并写入字段血缘（`DATASET_FILTER`）。建模保存的取值都是文本，绑定前按字段类型转成数值或布尔值；无法转换的内容原样交给数据库报错。未配置时生成的 SQL 与原路径完全一致。
 
 ### 3.3 权限下推与脱敏（`PermissionEngine`、`RowFilterSql`）
 
@@ -91,6 +91,8 @@ flowchart LR
 - **精细化半累加窗口（`NonAdditiveSql`）与漏斗转化指标（`ConversionCompiler`）**：
   - 当 `MetricCaliber` 声明 `NonAdditiveSpec(dimension, MAX|MIN, windowGroupings)` 时，编译器按 `windowGroupings` 分区并按非可加维度生成 `DENSE_RANK() OVER (PARTITION BY ... ORDER BY ... DESC/ASC) = 1` 窗口去重子查询后再聚合，支持按仓库+商品分别取最新/最早快照汇总；未声明时保持原有 `LAST_VALUE` 编译路径不变。
   - 当 `MetricCaliber` 声明 `ConversionSpec`（同数据源、`DIMENSION` 或已发布本体 `ENTITY` 关联、`RATE`/`COUNT`、`WINDOW`/`OFFSET` 窗口）时，`ConversionCompiler` 生成双 CTE（`bi_base` + `bi_conv`）分别下推时间范围、数据集默认过滤与行级权限，再按时间窗口做去重转化计算，避免笛卡尔积放大。
+  - 口径复制、对话沉淀和比率拆解都保留窗口。口径编辑页只展示窗口，保存时原样带回，配置须通过接口或语义包。临时派生口径（平均、子集、逐行计价）不支持窗口，直接拒绝查询。
+  - 转化定义同样随口径复制和表单保存原样带回，编辑页只展示。转化口径没有自己的聚合，不能用于临时派生口径，也不能附加过滤条件。
 
 ### 3.6 多数据库方言适配（`DialectId` & `QueryDialect`）
 

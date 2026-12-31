@@ -120,7 +120,8 @@ public record MetricParts(
                         c.approver(),
                         null,
                         null,
-                        null,
+                        c.nonAdditive(),
+                        // 比率与转化定义互斥，分子和分母是普通聚合
                         null));
     }
 

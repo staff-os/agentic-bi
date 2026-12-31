@@ -223,6 +223,17 @@ export function CaliberEditorPanel({
             </div>
           </>
         )}
+        {form.nonAdditive && (
+          <p className="note">
+            已配置半累加窗口：按「
+            {form.nonAdditive.windowGroupings
+              .map((key) => fields.find((f) => f.key === key)?.name ?? key)
+              .join('、') || '查询维度'}
+            」分别取
+            {form.nonAdditive.choice === 'MIN' ? '最早' : '最新'}
+            快照后再汇总。这里不能修改窗口，保存后继续沿用。
+          </p>
+        )}
         <div className="field">
           <label htmlFor="ce-effective">口径生效日期（选填）</label>
           <input

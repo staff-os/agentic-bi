@@ -43,13 +43,19 @@ final class Predicates {
     static List<Object> typed(List<Object> values, DatasetField f) {
         String type = f.dataType().toUpperCase(java.util.Locale.ROOT);
         boolean number = type.matches(".*(?:INT|DEC|NUM|DOUBLE|FLOAT|REAL|MONEY|SERIAL).*");
+        boolean bool = type.startsWith("BOOL");
         return values.stream()
-                .map(v ->
-                        number
-                                        && v instanceof String s
-                                        && s.matches("-?[0-9]{1,30}(?:\\.[0-9]{1,30})?")
-                                ? (Object) new java.math.BigDecimal(s)
-                                : v)
+                .map(v -> {
+                    if (!(v instanceof String s)) {
+                        return v;
+                    }
+                    if (number && s.matches("-?[0-9]{1,30}(?:\\.[0-9]{1,30})?")) {
+                        return (Object) new java.math.BigDecimal(s);
+                    }
+                    return bool && s.strip().matches("(?i)true|false")
+                            ? (Object) Boolean.valueOf(s.strip())
+                            : s;
+                })
                 .toList();
     }
 

@@ -29,6 +29,14 @@ export interface Definition {
   expression?: string | null
   /** 从哪个业务日期起适用，只用于提示口径变化；留空时取批准生效当天。 */
   effectiveFrom?: string | null
+  nonAdditive?: NonAdditive | null
+}
+
+/** 半累加窗口：各分组取最新或最早快照后再聚合。只能通过接口或语义包配置。 */
+export interface NonAdditive {
+  dimension: string
+  choice: 'MAX' | 'MIN'
+  windowGroupings: string[]
 }
 
 /** One compared value of a test run or trend. */
@@ -474,6 +482,8 @@ export interface CaliberForm {
   expression: string
   /** 口径生效日期（yyyy-MM-dd），空字符串表示未填写。 */
   effectiveFrom: string
+  /** 表单不提供修改，保存时原样带回。 */
+  nonAdditive?: NonAdditive
   reason: string
 }
 
@@ -497,6 +507,7 @@ export function toForm(d: Definition, reason = ''): CaliberForm {
     additivity: d.additivity,
     expression: d.expression ?? '',
     effectiveFrom: d.effectiveFrom ?? '',
+    ...(d.nonAdditive && { nonAdditive: d.nonAdditive }),
     reason,
   }
 }
@@ -536,6 +547,7 @@ export function fromForm(f: CaliberForm, fields: EditorField[]): Definition {
     additivity: f.additivity,
     expression: null,
     effectiveFrom: f.effectiveFrom || null,
+    ...(f.nonAdditive && { nonAdditive: f.nonAdditive }),
   }
 }
 

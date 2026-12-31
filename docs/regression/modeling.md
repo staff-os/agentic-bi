@@ -18,6 +18,10 @@
 
 修改数据集目录时回归 datasetCatalog.test.ts、@dataset-catalog、@freshness、@business-object 和数据集建模场景。与指标目录共用的分页或切换组件另跑 @metric-catalog 和两个目录的无障碍场景。先按来源标识及其他条件筛选，再分页。选中数据集只读取模型与已有检查结果，不自动预览业务行。未发布的草稿、加载失败的模型不得沿用同名模型的时效或质量结果。
 
+## 语义工作台
+
+修改语义工作台、逻辑视图面板或语义包面板时，回归 SemanticWorkbench.test.tsx、WorkbenchApiTest、LogicalViewAndYamlApiTest、SemanticYamlCodecTest、SemanticDeduplicatorTest 和 @semantic-workbench。加载或检查失败时说明原因并可重试，不得显示为零、空列表或检查通过。没有治理权限时只能查看和导出。语义包导入只让逻辑视图生效，数据集、指标和业务对象的变更仍走草稿与评审。
+
 ## 指标目录
 
 调整指标目录时回归 metrics.test.ts、@metric-catalog、@metric-access、@steward 和 @phase-three。先按权限和筛选确定结果再分页，语义检索保留服务端排序。验证切换视图、窄屏预览和返回目录后的定位，不能将待审版本当作已生效口径。
@@ -32,7 +36,9 @@
 
 ## 半累加窗口
 
-修改半累加窗口（`NonAdditiveSpec`、`NonAdditiveSql`、`SnapshotDay`）时，回归 NonAdditiveExecutionTest、NonAdditiveTest、CompilerSnapshotTest 和 QueryPeriodsTest。时间范围、行权限、查询筛选和口径过滤都先于取快照。各分组使用自己的最新或最早日期，同一天的多行全部计入。合计按整个区间重新取快照，不得把各周期相加。新增能力须在 NonAdditiveExecutionTest 中执行 SQL 并核对手算数值，只检查 SQL 文本不算覆盖。见[半累加窗口](../design/semantic-query-engine.md#35-分支聚合drill-across-与明细路径)。
+修改半累加窗口（`NonAdditiveSpec`、`NonAdditiveSql`、`SnapshotDay`）时，回归 NonAdditiveExecutionTest、NonAdditiveTest、CompilerSnapshotTest 和 QueryPeriodsTest。时间范围、行权限、查询筛选和口径过滤都先于取快照。各分组使用自己的最新或最早日期，同一天的多行全部计入。合计按整个区间重新取快照，不得把各周期相加。新增能力须在 NonAdditiveExecutionTest 中执行 SQL 并核对手算数值，只检查 SQL 文本不算覆盖。
+
+口径和数据集新增字段时，先在 RecordCopiesTest 的样例中填值，再回归 MetricCaliberReviewsTest、AttributionGraphTest、ProjectedMeasureTest、RowCostTest 和 metrics.test.ts。复制、沉淀、拆解和表单保存都不得丢字段，不支持的派生须拒绝。过滤值的类型转换由 TypedFilterTest 和 TypedFilterPostgresTest 核对，H2 会自动转换文本，不能代替真实 PostgreSQL。见[半累加窗口](../design/semantic-query-engine.md#35-分支聚合drill-across-与明细路径)。
 
 ## W7 与 W8
 
