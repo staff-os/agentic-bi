@@ -1,0 +1,43 @@
+# 测试基座、CI 与交付工具
+
+接口测试环境、后端并行验证、CI、预检、镜像发布和研发技能。通用门禁和其他领域见[仓库协作指南](../../AGENTS.md)。
+
+## 接口测试环境
+
+接口测试默认继承 `ApiTestSupport` 复用 Spring 环境。需要单独修改元数据的测试可继承 `IsolatedApiTestSupport` 并指定独立 H2 元数据库，测试类结束即释放环境。禁止关闭组件初始化或共用可变元数据来缩短检查时间。问数评测可加 `-Dbi.eval.workers=1` 串行核对逐题结果。
+
+## 后端全量验证
+
+后端本地全量验证可在根目录运行 `node backend/verify.mjs`，或在 `backend/` 运行 `./mvnw -B -ntp verify`，均覆盖根目录 AGENTS.md 的后端快速门禁和本地测试，无需重复运行。CI 使用标准 `verify -Pci`。新增模块、调整 Maven 执行 ID 或增加门禁时同步核对[并行检查](../design/backend-verification.md)与标准生命周期。新增 `io.staffos` 之外的 Java 包时同步调整 JaCoCo 的 `prepare-agent` 插桩范围。
+
+## CI 工作流
+
+修改 `.github/workflows/ci.yml` 时执行 actionlint 和 YAML 检查。按[分组验证说明](../design/backend-verification.md#github-actions)核对各模块的测试、覆盖率和 Docker 用例，以及浏览器各片的场景并集与重复项。计时从工作流创建到 `result` 完成。
+
+## 预检并发
+
+修改[预检并发](../design/pre-pr.md#并发和耗时)时，在同一测试机对照完整检查的逐项结果。前后端本轮构建成功才可启动浏览器，打包成功不能代替测试成功，晚返回的失败必须阻断交付。后端多进程只允许在 clean 的 CI 副本中追加本轮探针数据，复核各模块的 Surefire、Docker、JaCoCo、SpotBugs 和浏览器分片并集。
+
+## 预检、钩子与 Maven 预取
+
+修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、版本变化和分片并集。
+
+## 镜像发布与部署
+
+**镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](../design/container-publishing.md)。
+
+## 并行交付与审查门禁
+
+按目标并行交付见 [bi-delivery](../../.agents/skills/bi-delivery/SKILL.md)。修改 PR 审查门禁时运行 `node --test scripts/codex-review.test.mjs`、actionlint 和 YAML 检查，按[交付说明](../design/codex-delivery.md)核对真实提交状态。审查工作流只读主线脚本，不得执行候选代码。
+
+## 无人值守工单
+
+无人值守工单按 [bi-unattended](../../.agents/skills/bi-unattended/SKILL.md) 处理。默认一次 drain 后退出，模型只提出本地候选。执行器变更须跑 python -B -m unittest discover -s scripts/bi_worker，真实构建限定在测试环境。
+
+## Agent 评测
+
+改动 Agent、诊断或验收判据时使用 [bi-agent-eval](../../.agents/skills/bi-agent-eval/SKILL.md) 的固定回归，保留旧题与独立反例。按[评测说明](../design/bi-agent-eval.md)区分规则回放、真实会话及未复现，出现退化不得以总分替代单项核验。
+
+## 报障与验收
+
+截图报障、诊断和同类排查使用 [bi-triage](../../.agents/skills/bi-triage/SKILL.md)，先核对角色、提交、实际部署和反例。验收前查 [bi-verify](../../.agents/skills/bi-verify/SKILL.md)，按[验收说明](../design/bi-verify.md)记录修复前后与未测范围。新增、调整 E2E 路径须同步[功能地图](../../.agents/skills/bi-verify/references/map.md)，在 e2e 执行 `npm run check:scenarios`。模拟网关与真实 StaffOS 登录分别报告。

@@ -12,7 +12,7 @@
 | workspace | 消息 会话 侧栏 搜索 草稿 新建任务 置顶 发送 | alice 我的→新建任务→问数→切换会话 | 问题、状态、来源可见，切换不串草稿，删除前可取消 | chat/conversation-workspace chat/conversation-actions delete-confirm |
 | data | 数据集选择 数据范围 数据卡片 限定数据 固定数据集 | sam 我的→我的数据→限定数据再提问，ada 查口径治理 | 显示选中来源，同名指标不得误查其他数据集 | chat/dialogue chat/dataset-choice |
 | time | 时间 日期 周期 默认时间 假日 节假日 趋势 | alice 新建任务→问趋势，ada 维护日历 | 核对实际起止和完整周，显式时间优先，检查未配置年份 | chat/default-time chat/holidays |
-| upload | 上传 Excel 表格 文件 拆分 文本 | alice 或 sam 新建任务→上传→改字段→追问 | 核对草稿、字段定位和来源，同名字段不能串表 | chat/chat-upload chat/file-breakdown |
+| upload | 上传 Excel 表格 文件 拆分 文本 | alice 或 sam 新建任务→上传→改字段→追问 | 多表先核对识别响应和未选状态，再选明细；取消替换保留原文件。核对草稿、字段定位和来源，同名字段不能串表 | chat/chat-upload chat/file-breakdown |
 | answer | 问数结果 数字不对 数据不准 查错 GMV 数据不对 | alice 新建任务→按大区查询→比对演示数据 | 逐行核对数值及可见范围，禁止越权地区 | query/fast-answer |
 | hint | 提示 推荐 同义词 召回 学习 建议词 | sam 新建任务→确认改问，ada 口径治理→评审 | 保留原分组，未批准知识不能静默生效 | chat/graph-assist chat/hints chat/hint-governance chat/learning |
 | vector | 向量 稠密 外部模型 | sam 新建任务→核对向量推荐 | 另需外部模型授权与配置，未执行不得算命中 | chat/vector-hints |
@@ -34,5 +34,5 @@
 
 ## 两条优先排查路径
 
-- choice 先用“问题”文本框和“发送”按钮，限定最新一轮的“需要澄清”和“查询结果”。复核 @clarification-edit、ChoiceReplayTest、MultiChoiceReplayTest 与 AGENTS.md 的澄清门禁。页面出现表格只能证明展示，取数时机看后端测试或查询记录。
+- choice 先用“问题”文本框和“发送”按钮，限定最新一轮的“需要澄清”和“查询结果”。复核 @clarification-edit、ChoiceReplayTest、MultiChoiceReplayTest 与[对话回归规则](../../../../docs/regression/dialogue.md)的澄清门禁。页面出现表格只能证明展示，取数时机看后端测试或查询记录。
 - roles 在 /api/bi/api/v1 前缀下先确认 /auth/me，检查企业导航，再看 /diagnostics/overview。@portal-diagnostics 使用模拟网关。前端排查 App.tsx 的角色恢复，后端排查 OperationDeskController。真实门户缺少角色时按身份列为未测。

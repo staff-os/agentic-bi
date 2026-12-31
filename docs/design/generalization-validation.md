@@ -103,6 +103,6 @@ G0 确认统计口径和阶段目标后冻结。第一阶段用于受控集成�
 | C 追问 | FollowUpTest、ProjectionTurnTest、QuestionParserTest、AgentServiceTest、AgentApiTest、SessionStreamTest、ReuseApiTest、workspace.test.ts | @query-reuse、@dialogue、@file-breakdown、@chat-actions、@dashboard-versions、撤权与重连 |
 | D 评测 | P4 与 TableQA 单元测试、材料冻结、评分器故障注入 | 固定题逐题配对、A/B 首次批次、完整多轮、角色对照、清理证明 |
 
-以上为重点集合。按[仓库工程指南](../../AGENTS.md)补齐实际命中模块，尤其是时间、模型补全、语义发布、选表联动及归因隔离。根目录运行 `node backend/verify.mjs`、`node scripts/check-text-hygiene.mjs`、`yamllint -c config/lint/.yamllint.yml .`、`python -B -m unittest discover -s scripts/p4` 和 `python -B -m unittest discover -s scripts/p4/tableqa`。前端执行 `npm run check`、`npm run build`，浏览器使用隔离服务和回环替身。CI 执行标准 `verify -Pci`。环境跳过项不计为实测通过。
+以上为重点集合。按[仓库工程指南](../../AGENTS.md)的路由表和[领域回归规则](../regression/)补齐实际命中模块，尤其是时间、模型补全、语义发布、选表联动及归因隔离。根目录运行 `node backend/verify.mjs`、`node scripts/check-text-hygiene.mjs`、`yamllint -c config/lint/.yamllint.yml .`、`python -B -m unittest discover -s scripts/p4` 和 `python -B -m unittest discover -s scripts/p4/tableqa`。前端执行 `npm run check`、`npm run build`，浏览器使用隔离服务和回环替身。CI 执行标准 `verify -Pci`。环境跳过项不计为实测通过。
 
 每轮归档制品与配置摘要、冻结清单、原始建议与人工修改差异、逐题与逐轮判定、版本回退表、故障检出、资源和清理结果。仓库只维护方法与工具。未通过时冻结证据、关闭受影响路径、保留既有手工流程。正式选表及告警准入继续由原流程独立审核。

@@ -479,9 +479,10 @@ class LearningApiTest extends ApiTestSupport {
                         ada, back.id(), new HintReviewRequest(2, run.id(), "恢复首轮", true), true);
             }
         }
-        Files.write(
-                Files.createDirectories(Path.of("target", "question-eval")).resolve("learning.md"),
-                report);
+        // 两个驱动可能在不同测试进程中同时回放，保留各自的报告。
+        var dir = Files.createDirectories(Path.of("target", "question-eval"));
+        String file = getClass() == LearningApiTest.class ? "learning.md" : "learning-pg.md";
+        Files.write(dir.resolve(file), report);
         assertThat(progress[1]).isGreaterThan(progress[0]);
         assertThat(progress[2]).isEqualTo(12);
         assertThat(progress[3]).isEqualTo(progress[1]);

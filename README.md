@@ -171,6 +171,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 | `frontend` | — | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（浅色石墨极简 / 深海曜石 / StaffOS `blue-nssa` 三主题，支持移动端阅读） |
 | `e2e` | — | Cucumber + Playwright 端到端回归与 axe WCAG 2.1 AA 无障碍 + 几何布局不变量扫描 |
 | `docs/api` | — | 已评审的 OpenAPI 3.1 契约快照 |
+| `docs/regression` | — | 按领域划分的开发约束与回归清单，入口为 [AGENTS.md](AGENTS.md) |
 
 ---
 
@@ -328,7 +329,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
-分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。首次在工作树运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。构建和浏览器回归在授权测试机的独立目录运行，审查和合并仍沿用原门禁。
+分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。首次在工作树运行 `node scripts/pre-pr.mjs --install 测试机SSH别名`。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。在授权测试机的独立副本中，本轮前后端产物和浏览器环境就绪后，浏览器回归可与剩余检查并行。所有必需任务均通过后才放行，审查和合并沿用原门禁。
 
 使用 [`$bi-unattended`](docs/design/bi-unattended.md) 按需执行本地队列、独立复核和巡检。队列只准备候选，不写远端。
 

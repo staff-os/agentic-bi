@@ -134,8 +134,7 @@ final class Leftover {
                     NARROWING.matcher(unread).region(from, m.end()).useTransparentBounds(true);
             if (to - from < 2 && narrowing.lookingAt()) {
                 out.add(new Word(from, narrowing.group()));
-            } else if (to - from >= 2 || to > from && Character.isDigit(s.charAt(from))) {
-                // 单个数字也是条件，漏掉「5所医院」里的 5 会多给结果。
+            } else if (to - from >= 2 || to > from && restricts(s, from)) {
                 out.add(new Word(from, s.substring(from, to)));
             }
         }
@@ -145,6 +144,29 @@ final class Leftover {
     /** 「地推」「地铁」里的地不是助词，去掉后只剩一个字，会被当作没有意义而漏掉条件。 */
     private static boolean named(String s, int from, int to) {
         return to - from >= 2 && EDGES.indexOf(s.charAt(from + 1)) < 0;
+    }
+
+    /** 单个数字和单个汉字也是条件，漏掉「5所医院」里的 5 或「猫的诊疗费」里的猫会多给结果。 */
+    private static boolean restricts(String s, int at) {
+        char c = s.charAt(at);
+        if (!Character.isIdeographic(c)) {
+            return Character.isDigit(c);
+        }
+        char next = at + 1 < s.length() ? s.charAt(at + 1) : ' ';
+        char before = at > 0 ? s.charAt(at - 1) : ' ';
+        String word = String.valueOf(c);
+        if (before == '为') {
+            return true;
+        }
+        if (DISCOURSE.is("particle.level", word)) {
+            // 「比上周高」是比较，「等级是高的」是取值。
+            return before == '是' && next == '的';
+        }
+        if (DISCOURSE.is("particle.action", word)) {
+            // 「花多少钱」只说动作，「花的销售额」可能是品类。
+            return next == '的' || next == '、';
+        }
+        return next != '了' && !DISCOURSE.is("particle.single", word);
     }
 
     /** 「席位」里的位和「基地」里的地不能当成虚词删掉，否则两字专名只剩一个字。 */

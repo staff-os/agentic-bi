@@ -70,7 +70,7 @@ node e2e/verify/portal.mjs analyst /tmp/live-analyst
 
 1. 对照报告的 version 与归档提交、静态入口和后端产物摘要。choice 两个相邻版本的前端源码相同，roles 两个相邻版本的后端源码相同。不可推断不同版本的真实站点也已通过。
 2. 运行 `node --test e2e/verify/verify.test.mjs`，检查漏登记、零场景、异常角色、对照缺失、缺截图、相同产物和误用共享站点等负例。此检查已接入现有 `npm run check:scenarios`。专用浏览器验收须独立运行。
-3. 在测试环境的 backend 目录可另运行下列专项检查。ChoiceReplayTest 的 confirmUnknownMeasureOnceWithTheWholeQuestion 会核对确认前执行 0 次、确认后执行 1 次及查询语义。若还修改了业务代码，继续执行 AGENTS.md 对应门禁。
+3. 在测试环境的 backend 目录可另运行下列专项检查。ChoiceReplayTest 的 confirmUnknownMeasureOnceWithTheWholeQuestion 会核对确认前执行 0 次、确认后执行 1 次及查询语义。若还修改了业务代码，继续执行 AGENTS.md 的通用门禁和 [docs/regression](../regression/) 对应领域的规则。
 
 ```sh
 ./mvnw -B -ntp test -pl bi-agent -am -Dtest=ChoiceReplayTest,MultiChoiceReplayTest,ClarificationOptionsTest,MetricChoicesTest -Dsurefire.failIfNoSpecifiedTests=false

@@ -51,5 +51,5 @@
 
 - 建模与权限检查使用 IdentifierSensitivityTest、StructureEvidenceTest、PhysicalColumnProtectionTest、FieldValueProfilerTest、AutoModelerTest、DatabasePlannerTest 和 ModelingPlanApiTest。
 - 问数检查使用 TermVectorsTest、MemberComplementTest、MetricSequenceTest、ThresholdProofTest、TableWordingTest、MultilingualQueriesTest、ConditionalQueriesTest、QueryRequirementsTest、EditRecoveryTest、HintResolverTest 和 QuestionEvaluationTest。
-- 用 `node backend/verify.mjs --clean` 覆盖后端生命周期。语义 IR 对照另开启 `-Dbi.eval.nlu=true`。浏览器至少覆盖自动建模、整库建模、试点、多轮计算、数据集选择、澄清编辑和复用。相关门禁见[仓库协作说明](../../AGENTS.md)。
+- 用 `node backend/verify.mjs --clean` 覆盖后端生命周期。语义 IR 对照另开启 `-Dbi.eval.nlu=true`。浏览器至少覆盖自动建模、整库建模、试点、多轮计算、数据集选择、澄清编辑和复用。相关门禁见[问数回归规则](../regression/nlq.md)。
 - 独立材料、原始回答、评分器、答案和逐题对照均留在仓库外。修正后重新跑同一批属于工程复测，不能改写封存的首次成绩。
