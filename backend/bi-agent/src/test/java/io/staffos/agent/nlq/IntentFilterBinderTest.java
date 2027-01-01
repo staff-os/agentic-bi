@@ -496,6 +496,17 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void contradictoryDirectionIsNotAnUnconstrainedNumber() {
+        for (String text : List.of("支付金额超过500元以下的记录数", "单笔支付金额低于500元以上的进账", "各渠道成交额合计超过500元以下")) {
+            assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text))
+                    .isInstanceOf(VerificationException.class);
+        }
+        assertThat(bind(MODEL, Turn.NEW, "近7天各渠道进账").rowLimits()).isEmpty();
+        var paid = new RowFilter("pay_amount", "gte", 500, "元");
+        assertThat(bind(MODEL, Turn.NEW, "单笔支付金额在500元以上的进账", paid).rowLimits()).hasSize(1);
+    }
+
+    @Test
     void removalMustBeAffirmativeAndSpecificToTheCondition() {
         var prev =
                 QuestionFrame.create(List.of("gmv"))

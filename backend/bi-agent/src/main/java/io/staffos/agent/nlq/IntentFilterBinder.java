@@ -477,6 +477,10 @@ final class IntentFilterBinder {
         while (expression.find()) {
             String op = NumericComparison.resolve(expression.group(1), expression.group(5));
             if (op == null) {
+                // 数字本身也可能是日期或排名，带方向的尾词则不能丢弃。
+                if (expression.group(5) != null) {
+                    throw new VerificationException("请明确数值条件的比较方向");
+                }
                 continue;
             }
             String prefix = question.substring(start, expression.start());
