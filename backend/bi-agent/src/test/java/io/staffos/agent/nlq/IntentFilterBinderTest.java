@@ -476,6 +476,26 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void cannotGuessWhichOfSeveralNumericClausesReplacesAPriorCondition() {
+        var prior = rows("单笔支付金额超过500元的进账", new RowFilter("pay_amount", "gt", 500, "元"));
+        var lower = new RowFilter("pay_amount", "lt", 100, "元");
+        var refund = new RowFilter("refund_amount", "gt", 200, "元");
+        for (var text :
+                List.of("改为单笔支付金额低于100元，且单笔退款金额超过200元", "单笔退款金额超过200元，支付金额改为单笔支付金额低于100元")) {
+            assertThatThrownBy(() -> bind(MODEL, prior, text, lower, refund))
+                    .isInstanceOf(VerificationException.class);
+        }
+        var unchanged =
+                bind(
+                        MODEL,
+                        prior,
+                        "单笔支付金额低于1000元，且单笔退款金额超过200元",
+                        new RowFilter("pay_amount", "lt", 1000, "元"),
+                        refund);
+        assertThat(unchanged.rowLimits()).hasSize(3);
+    }
+
+    @Test
     void removalMustBeAffirmativeAndSpecificToTheCondition() {
         var prev =
                 QuestionFrame.create(List.of("gmv"))

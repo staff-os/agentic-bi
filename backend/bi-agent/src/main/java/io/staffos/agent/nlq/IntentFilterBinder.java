@@ -202,7 +202,10 @@ final class IntentFilterBinder {
                                 ConditionalLimits.ORDERED.matcher(t).find()
                                         || SpokenObservation.PRESENCE.matcher(t).find())
                         .toList();
-        boolean change = numeric.size() == 1 && REPLACE.matcher(numeric.getFirst()).find();
+        boolean change = numeric.stream().anyMatch(REPLACE.asPredicate());
+        if (change && numeric.size() > 1) {
+            throw new VerificationException("请分开说明要替换的门槛和要追加的其他条件");
+        }
         if (!change && "is_null".equals(old) != "is_null".equals(next)) {
             throw new VerificationException("请明确是否替换原有判空或数值条件");
         }
