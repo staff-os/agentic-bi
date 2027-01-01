@@ -187,16 +187,42 @@ final class IntentFilterBinder {
         }
         Dataset primary = target.datasets().getFirst();
         List<Extra.RowLimit> incoming = List.copyOf(rowLimits);
+        checkRemovalTargets(question, prev);
         for (Extra.RowLimit r : prev.extra().rows()) {
             boolean overridden =
                     incoming.stream()
-                            .anyMatch(n ->
-                                    n.field().equals(r.field()) && overridesBound(r.op(), n.op()));
+                            .filter(n -> n.field().equals(r.field()))
+                            .anyMatch(n -> replaces(question, r.op(), n.op()));
             if (!overridden && !isRowLimitDropped(question, r) && !rowLimits.contains(r)) {
                 if (primary.field(r.field()).isEmpty()) {
                     throw new VerificationException("新数据集不支持上一轮单条记录条件");
                 }
                 rowLimits.add(r);
+            }
+        }
+    }
+
+    private static boolean replaces(String text, String old, String next) {
+        if ("is_null".equals(old) != "is_null".equals(next)) {
+            if (!WORDS.pattern("edit.replace").matcher(text).find()) {
+                throw new VerificationException("请明确是否替换原有判空或数值条件");
+            }
+            return true;
+        }
+        return overridesBound(old, next);
+    }
+
+    private static void checkRemovalTargets(String question, QuestionFrame prev) {
+        Set<String> targets = new LinkedHashSet<>();
+        var values =
+                prev.extra().rows().stream()
+                        .filter(r -> !"is_null".equals(r.op()))
+                        .map(Extra.RowLimit::value);
+        var totals = prev.thresholds().stream().map(Threshold::value);
+        for (var n : java.util.stream.Stream.concat(values, totals).toList()) {
+            String v = n.stripTrailingZeros().toPlainString();
+            if (drops(question, v) && !targets.add(v)) {
+                throw new VerificationException("多个条件使用同一数值，请指定要取消的字段");
             }
         }
     }
@@ -282,7 +308,8 @@ final class IntentFilterBinder {
     private static boolean isRowLimitDropped(String question, Extra.RowLimit limit) {
         return DROP_ALL_FILTERS.matcher(question).find()
                 || drops(question, limit.name())
-                || drops(question, limit.value().stripTrailingZeros().toPlainString());
+                || !"is_null".equals(limit.op())
+                        && drops(question, limit.value().stripTrailingZeros().toPlainString());
     }
 
     private record TargetCtx(

@@ -322,6 +322,38 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void replacingNullWithNumericBoundsDoesNotKeepIncompatibleFilters() {
+        var empty = new RowFilter("pay_amount", "is_null", null, null);
+        var paid = new RowFilter("pay_amount", "gt", 500, "元");
+        var prior = rows("支付金额为空的进账", empty);
+        var edited = bind(MODEL, prior, "改为单笔支付金额超过500元的进账", paid);
+        assertThat(edited.rowLimits()).extracting(Extra.RowLimit::op).containsExactly("gt");
+        assertThatThrownBy(() -> bind(MODEL, prior, "且单笔支付金额超过500元的进账", paid))
+                .isInstanceOf(VerificationException.class);
+        var numeric = rows("支付金额超过500元的进账", paid);
+        assertThat(bind(MODEL, numeric, "改为支付金额为空的进账", empty).rowLimits())
+                .extracting(Extra.RowLimit::op)
+                .containsExactly("is_null");
+    }
+
+    @Test
+    void numericRemovalMustHaveExactlyOneTarget() {
+        var paid = new RowFilter("pay_amount", "gt", 500, "元");
+        var refund = new RowFilter("refund_amount", "gt", 500, "元");
+        var prior = rows("单笔支付金额超过500元且退款金额超过500元的进账", paid, refund);
+        assertThatThrownBy(() -> bind(MODEL, prior, "取消500的筛选"))
+                .isInstanceOf(VerificationException.class);
+        assertThat(bind(MODEL, rows("单笔支付金额超过500元的进账", paid), "取消500的筛选").rowLimits()).isEmpty();
+    }
+
+    private static Turn rows(String text, RowFilter... filters) {
+        var limits = bind(MODEL, Turn.NEW, text, filters).rowLimits();
+        return new Turn(
+                QuestionFrame.create(List.of("gmv")).extra(Extra.NONE.withRows(limits)).build(),
+                null);
+    }
+
+    @Test
     void removalMustBeAffirmativeAndSpecificToTheCondition() {
         var prev =
                 QuestionFrame.create(List.of("gmv"))
