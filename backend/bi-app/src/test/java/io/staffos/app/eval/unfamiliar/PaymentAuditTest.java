@@ -7,15 +7,22 @@ import io.staffos.agent.nlq.ConditionalQueries;
 import io.staffos.agent.nlq.MultilingualQueries;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.app.eval.unfamiliar.ExperienceBaseline.Context;
+import io.staffos.app.eval.unfamiliar.ExperienceBaseline.Observation;
+import io.staffos.app.eval.unfamiliar.ExperienceBaseline.Sample;
+import io.staffos.app.eval.unfamiliar.ExperienceBaseline.Split;
+import io.staffos.app.eval.unfamiliar.ExperienceBaseline.Truth;
 import io.staffos.app.eval.unfamiliar.NumberAudit.Order;
 import io.staffos.app.eval.unfamiliar.NumberAudit.Reference;
 import io.staffos.app.eval.unfamiliar.NumberAudit.Verdict;
+import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryLimits;
 import io.staffos.query.QueryService;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.exec.JdbcQueryExecutor;
+import io.staffos.query.result.FreshnessLookup;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
@@ -25,6 +32,8 @@ import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.semantic.service.SemanticModelLoader;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +48,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import tools.jackson.databind.json.JsonMapper;
 
 /** 同一支付问题在不同原表上独立复算。参考 SQL 使用实际日期和原始列，不接收 SemQ 或编译结果。 */
 class PaymentAuditTest {
@@ -105,7 +115,16 @@ class PaymentAuditTest {
                         new ResultCache(clock, Duration.ofMinutes(1), 16),
                         new ResultStore(16),
                         limits,
-                        ObservationRegistry.NOOP);
+                        ObservationRegistry.NOOP,
+                        ignored -> ledgerSnapshot(),
+                        FreshnessLookup.NONE);
+    }
+
+    // 仅在隔离库按稳定键扫描测试账本，不能把默认的小时级缓存版本当作数据快照。
+    private String ledgerSnapshot() {
+        return Hashing.sha256(
+                ledger.queryForList("select * from shops order by org,shop").toString()
+                        + ledger.queryForList("select * from paid order by id"));
     }
 
     @AfterEach
@@ -213,6 +232,59 @@ class PaymentAuditTest {
         var limited = queries.execute(queries.parser().parse(QUESTION).withLimit(2), ADMIN);
         assertThat(NumberAudit.check(expected, limited, full(limited, ADMIN)))
                 .isEqualTo(Verdict.INCOMPLETE);
+    }
+
+    @Test
+    void frozenLedgerDetectsMissingConditionsEvenIfNoNumberChanges() throws IOException {
+        // 删除低于门槛的交易，错误地漏掉筛选时仍可得到同一数字。
+        ledger.execute("delete from paid where amount <= 100");
+        var request = queries.parser().parse(QUESTION);
+        var context =
+                new Context(
+                        "payment-audit-v1",
+                        "direct-semq",
+                        "2026-12-15T00:00:00Z[Asia/Shanghai]",
+                        queries.currentDataVersion("ledger"),
+                        queries.accessFingerprint(ADMIN),
+                        model.version());
+        var truth =
+                new Truth(
+                        reference(REFERENCE, Order.ORDERED),
+                        queries.compile(request, ADMIN).fingerprint(),
+                        List.of("", "元"),
+                        List.of("paid_total", "store_key"));
+        var baseline =
+                new ExperienceBaseline(
+                        context,
+                        List.of(
+                                new Sample(
+                                        "case",
+                                        Split.ACCEPTANCE,
+                                        "sales",
+                                        "root",
+                                        "batch",
+                                        truth)));
+        var result = queries.execute(request, ADMIN);
+        var missing = queries.execute(request.edit().filters(null).build(), ADMIN);
+        var correct = new Observation(result, full(result, ADMIN));
+        var wrong = new Observation(missing, full(missing, ADMIN));
+        assertThat(correct.rows()).isNotEmpty().isEqualTo(wrong.rows());
+        var before = baseline.score(context, Map.of("case", correct));
+        var after = baseline.score(context, Map.of("case", wrong));
+        assertThat(after.digest()).isEqualTo(before.digest());
+        assertThat(before.counts()).isEqualTo(Map.of(Verdict.VERIFIED, 1));
+        assertThat(after.counts()).isEqualTo(Map.of(Verdict.WRONG_CONDITIONS, 1));
+        ledger.execute("insert into paid values (8,'A','01',150,date '2026-12-01')");
+        var drift = queries.execute(request, ADMIN);
+        var stale = new Observation(drift, full(drift, ADMIN));
+        assertThat(stale.rows()).isEqualTo(correct.rows());
+        var expired = baseline.score(context, Map.of("case", stale));
+        assertThat(expired.counts()).isEqualTo(Map.of(Verdict.STALE_CONTEXT, 1));
+        var dir = Files.createDirectories(Path.of("target", "question-eval"));
+        var summary = Map.of("baseline", before, "missingFilter", after, "changedData", expired);
+        Files.writeString(
+                dir.resolve("experience-ledger.json"),
+                JsonMapper.builder().build().writeValueAsString(summary) + "\n");
     }
 
     @Test
