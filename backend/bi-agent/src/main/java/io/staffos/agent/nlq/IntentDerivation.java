@@ -7,7 +7,9 @@ import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -69,6 +71,7 @@ record IntentDerivation(
     }
 
     QuestionFrame check(QuestionFrame frame, SemanticModel model, Scope scope, Day day) {
+        checkGroupsAndRank(frame, model);
         checkMetrics(frame, model);
         checkFormula(frame, model, day);
         var noTime = TimePhrases.without(plain, day);
@@ -79,6 +82,36 @@ record IntentDerivation(
             throw new VerificationException("排序、排名依据或返回条数与原问不一致");
         }
         return checkStreak(frame, day);
+    }
+
+    private void checkGroupsAndRank(QuestionFrame frame, SemanticModel model) {
+        var groups = new LinkedHashSet<String>();
+        for (var h : hits) {
+            if (h.kind() == Kind.DIMENSION
+                    && !GroupingTerms.excluded(text, h.matchedText())
+                    && !text.matches(
+                            "(?isu).*" + Pattern.quote(h.matchedText()) + "的?(?:条件|筛选|过滤|限制).*")
+                    && !GroupingTerms.onlyFilter(text, h.key(), model)) {
+                groups.add(h.key());
+            }
+        }
+        if (!groups.isEmpty() && !groups.equals(new LinkedHashSet<>(frame.dimensions()))) {
+            throw new VerificationException("分组维度与原问不一致");
+        }
+        if (frame.top() != null
+                && frame.metrics().size() > 1
+                && !QuestionFrame.RATIO.equals(frame.calc())) {
+            var first =
+                    Ranking.first(
+                                    new LinkedHashSet<>(frame.metrics()),
+                                    hits,
+                                    text.toLowerCase(Locale.ROOT),
+                                    Ranking.of(text).at())
+                            .getFirst();
+            if (!first.equals(frame.metrics().getFirst())) {
+                throw new VerificationException("排名指标与原问不一致");
+            }
+        }
     }
 
     private void checkMetrics(QuestionFrame frame, SemanticModel model) {

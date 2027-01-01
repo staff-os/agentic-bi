@@ -103,16 +103,7 @@ final class SemanticIntentVerifier {
                 new IntentOrder.OrderContext(
                         metricKeys, dimKeys, time.grain(), time.compare(), calc, thresholds);
         var order = IntentOrder.resolve(question, spec, prev, ctx);
-        var frame =
-                assembleFrame(
-                        metricKeys,
-                        dimKeys,
-                        boundFilters,
-                        thresholds,
-                        time,
-                        calc,
-                        plan.streak(),
-                        order);
+        var frame = assembleFrame(ctx, boundFilters, time, plan.streak(), order);
         frame = evidence.check(frame, model, scope, Day.of(queries, scope));
         return compileAndWrap(question, frame, target.crossFact(), model, scope, prev, queries);
     }
@@ -129,12 +120,9 @@ final class SemanticIntentVerifier {
     }
 
     private static QuestionFrame assembleFrame(
-            List<String> metricKeys,
-            List<String> dimKeys,
+            IntentOrder.OrderContext ctx,
             IntentFilterBinder.BoundFilters boundFilters,
-            List<Threshold> thresholds,
             ResolvedTimeIntent time,
-            @Nullable String calc,
             Extra.@Nullable Streak streak,
             IntentOrder.OrderPlan order) {
         Extra extra =
@@ -146,15 +134,15 @@ final class SemanticIntentVerifier {
                         time.days(),
                         order.sorted(),
                         time.cutoffPeriod());
-        return QuestionFrame.create(metricKeys)
-                .dimensions(dimKeys)
+        return QuestionFrame.create(ctx.metricKeys())
+                .dimensions(ctx.dimKeys())
                 .filters(boundFilters.filters())
                 .excluded(boundFilters.excluded())
-                .thresholds(thresholds)
+                .thresholds(ctx.thresholds())
                 .period(time.dates(), time.relative(), time.n())
                 .grain(time.grain())
                 .compare(time.compare())
-                .calc(calc)
+                .calc(ctx.calc())
                 .rank(order.top(), order.ascending(), order.by())
                 .extra(extra)
                 .build();
@@ -450,25 +438,15 @@ final class SemanticIntentVerifier {
                 || IntentFilterBinder.hasDerivedDropCue(question)) {
             return current;
         }
-        String calc = current.calc();
-        String prevCalc = prev.calc();
-        if (calc == null && prevCalc != null) {
-            boolean calcFits =
-                    switch (prevCalc) {
-                        case QuestionFrame.RATIO -> metricKeys.size() == 2;
-                        case QuestionFrame.SHARE -> !dimKeys.isEmpty() || time.grain() != null;
-                        case QuestionFrame.DAILY -> true;
-                        default -> false;
-                    };
-            if (calcFits) {
-                calc = prevCalc;
-            }
-        }
-        Extra.Streak streak = current.streak();
-        Extra.Streak prevStreak = prev.extra().streak();
-        if (streak == null && prevStreak != null && metricKeys.size() == 1 && !dimKeys.isEmpty()) {
-            streak = prevStreak;
-        }
+        String calc =
+                switch (String.valueOf(prev.calc())) {
+                    case QuestionFrame.RATIO -> metricKeys.size() == 2 ? QuestionFrame.RATIO : null;
+                    case QuestionFrame.SHARE ->
+                            !dimKeys.isEmpty() || time.grain() != null ? QuestionFrame.SHARE : null;
+                    case QuestionFrame.DAILY -> QuestionFrame.DAILY;
+                    default -> null;
+                };
+        var streak = metricKeys.size() == 1 && !dimKeys.isEmpty() ? prev.extra().streak() : null;
         return new DerivedPlan(calc, streak);
     }
 

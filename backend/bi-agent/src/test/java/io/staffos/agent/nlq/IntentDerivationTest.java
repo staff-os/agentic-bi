@@ -56,6 +56,11 @@ class IntentDerivationTest {
 
     private static ParseOutcome.Understood verify(
             String text, String metrics, String expr, String time, Turn turn) {
+        return grouped(text, metrics, expr, time, turn, "\"channel\"");
+    }
+
+    private static ParseOutcome.Understood grouped(
+            String text, String metrics, String expr, String time, Turn turn, String dims) {
         String extra =
                 expr.isEmpty()
                         ? ""
@@ -63,9 +68,9 @@ class IntentDerivationTest {
         String response =
                 """
                 {"status":"EXECUTABLE","follow_up":%s,"intent":{"dataset":"ds_trade",
-                 "metrics":[%s],"dimensions":["channel"]%s%s}}
+                 "metrics":[%s],"dimensions":[%s]%s%s}}
                 """
-                        .formatted(turn.previous() != null, metrics, extra, time);
+                        .formatted(turn.previous() != null, metrics, dims, extra, time);
         var intent = SemanticIntent.parse(JSON.readTree(response)).orElseThrow();
         var result =
                 SemanticIntentVerifier.verify(
@@ -74,6 +79,28 @@ class IntentDerivationTest {
         var answer = (ParseOutcome.Understood) result;
         assertThat(answer.frame().replays(answer.query())).isTrue();
         return answer;
+    }
+
+    @Test
+    void keepsRequestedGroupsAndTheNamedRankingMetric() {
+        String month = ",\"time\":{\"range\":\"this_month\"}";
+        String text = "本月各渠道GMV";
+        for (var group : java.util.List.of("", "\"area\"", "\"channel\",\"area\"")) {
+            assertThatThrownBy(() -> grouped(text, "\"gmv\"", "", month, Turn.NEW, group))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        var ranked = text + "和订单数，按GMV取前2名";
+        String order = month + ",\"order_by\":[{\"field\":\"gmv\",\"desc\":true}],\"limit\":2";
+        assertThatThrownBy(() ->
+                        verify(
+                                ranked,
+                                "\"order_cnt\",\"gmv\"",
+                                "",
+                                order.replace("gmv", "order_cnt"),
+                                Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(verify(ranked, "\"gmv\",\"order_cnt\"", "", order, Turn.NEW).frame().top())
+                .isEqualTo(2);
     }
 
     @Test
