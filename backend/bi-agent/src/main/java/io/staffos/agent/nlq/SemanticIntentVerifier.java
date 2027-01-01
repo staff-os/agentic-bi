@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import static io.staffos.agent.nlq.IntentBindings.boundOnAll;
 import static io.staffos.agent.nlq.IntentBindings.resolveDimension;
+import static io.staffos.agent.nlq.RuleBasedQuestionParser.named;
 
 import io.staffos.agent.nlq.IntentBindings.TargetDatasets;
 import io.staffos.agent.nlq.IntentBindings.VerificationException;
@@ -105,6 +106,11 @@ final class SemanticIntentVerifier {
         var order = IntentOrder.resolve(question, spec, prev, ctx);
         var frame = assembleFrame(ctx, boundFilters, time, plan.streak(), order);
         frame = evidence.check(frame, model, scope, Day.of(queries, scope));
+        if (question.matches("(?s).*\\p{IsHan}.*")
+                && new RuleBasedQuestionParser(queries)
+                        .unresolved(question, model, scope, turn, frame, boundMetrics)) {
+            throw new VerificationException("请确认尚未识别的业务范围或计量要求");
+        }
         return compileAndWrap(question, frame, target.crossFact(), model, scope, prev, queries);
     }
 
@@ -263,10 +269,7 @@ final class SemanticIntentVerifier {
         List<Metric> byName =
                 model.metrics().stream()
                         .filter(m -> SemanticSearch.queryable(model, m, scope))
-                        .filter(m ->
-                                m.name().equalsIgnoreCase(raw)
-                                        || m.synonyms().stream()
-                                                .anyMatch(s -> s.equalsIgnoreCase(raw)))
+                        .filter(m -> named(m, raw))
                         .toList();
         if (byName.size() == 1) {
             return byName.getFirst();
@@ -484,17 +487,12 @@ final class SemanticIntentVerifier {
             List<String> dimKeys,
             ResolvedTimeIntent time,
             @Nullable String calc) {
-        if (having.isEmpty()) {
-            return List.of();
-        }
-        if (dimKeys.isEmpty() && time.grain() == null) {
+        if (!having.isEmpty() && dimKeys.isEmpty() && time.grain() == null) {
             throw new VerificationException("汇总门槛 having 需要先指定分组维度 dimensions 或时间粒度 grain");
         }
-        List<Threshold> out = new ArrayList<>();
-        for (var h : having) {
-            out.add(bindSingleHaving(h, metrics, time.compare(), calc));
-        }
-        return List.copyOf(out);
+        return having.stream()
+                .map(h -> bindSingleHaving(h, metrics, time.compare(), calc))
+                .toList();
     }
 
     private static List<Threshold> inheritHaving(
@@ -543,23 +541,22 @@ final class SemanticIntentVerifier {
             BigDecimal scaled = normalizeDerivedUnit(h.value(), h.unit(), false);
             return new Threshold(h.field(), h.op(), scaled);
         }
-        Metric targetMetric = findMetricInList(h.field(), metrics);
-        if (targetMetric != null) {
+        for (Metric targetMetric : metrics) {
+            if (!targetMetric.key().equals(h.field()) && !named(targetMetric, h.field())) {
+                continue;
+            }
             BigDecimal scaled =
                     IntentFilterBinder.convertUnitIfPresent(
                             h.value(), h.unit(), Objects.toString(targetMetric.unit(), ""));
             return new Threshold(targetMetric.key(), h.op(), scaled);
         }
-        if (compare != null) {
-            Threshold comp = bindCompareHaving(h, metrics, compare, calc);
-            if (comp != null) {
-                return comp;
-            }
+        if (compare == null) {
+            throw new VerificationException("having 门槛字段未在 metrics 中声明: " + h.field());
         }
-        throw new VerificationException("having 门槛字段未在 metrics 中声明: " + h.field());
+        return bindCompareHaving(h, metrics, compare, calc);
     }
 
-    private static @Nullable Threshold bindCompareHaving(
+    private static Threshold bindCompareHaving(
             SemanticIntent.HavingCondition h,
             List<Metric> metrics,
             String compare,
@@ -569,22 +566,17 @@ final class SemanticIntentVerifier {
                         ? List.of(QuestionFrame.RATIO_COLUMN)
                         : metrics.stream().map(Metric::key).toList();
         for (String key : keys) {
-            if (h.field().equals(key + "_" + compare)) {
+            String change = key + "_" + compare;
+            boolean points = h.field().equals(change + "_diff");
+            if (points || h.field().equals(change)) {
                 return new Threshold(
                         key,
                         h.op(),
-                        normalizeDerivedUnit(h.value(), h.unit(), false),
-                        Threshold.CHANGE);
-            }
-            if (h.field().equals(key + "_" + compare + "_diff")) {
-                return new Threshold(
-                        key,
-                        h.op(),
-                        normalizeDerivedUnit(h.value(), h.unit(), true),
-                        Threshold.POINTS);
+                        normalizeDerivedUnit(h.value(), h.unit(), points),
+                        points ? Threshold.POINTS : Threshold.CHANGE);
             }
         }
-        return null;
+        throw new VerificationException("having 门槛字段不是已声明的指标或对比列");
     }
 
     private static BigDecimal normalizeDerivedUnit(
@@ -593,23 +585,10 @@ final class SemanticIntentVerifier {
             return value;
         }
         String norm = unit.strip().toLowerCase(Locale.ROOT);
-        if ("%".equals(norm) || "％".equals(norm) || "percent".equals(norm) || "pct".equals(norm)) {
-            return new BigDecimal(value.movePointLeft(2).stripTrailingZeros().toPlainString());
-        }
-        if (points && ("百分点".equals(norm) || "个百分点".equals(norm) || "pp".equals(norm))) {
+        if (Set.of("%", "％", "percent", "pct").contains(norm)
+                || points && Set.of("百分点", "个百分点", "pp").contains(norm)) {
             return new BigDecimal(value.movePointLeft(2).stripTrailingZeros().toPlainString());
         }
         throw new VerificationException("派生或对比门槛不支持单位「" + unit + "」");
-    }
-
-    private static @Nullable Metric findMetricInList(String raw, List<Metric> metrics) {
-        for (Metric m : metrics) {
-            if (m.key().equals(raw)
-                    || m.name().equalsIgnoreCase(raw)
-                    || m.synonyms().stream().anyMatch(s -> s.equalsIgnoreCase(raw))) {
-                return m;
-            }
-        }
-        return null;
     }
 }

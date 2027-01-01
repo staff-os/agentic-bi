@@ -202,6 +202,18 @@ class IntentDerivationTest {
     }
 
     @Test
+    void unresolvedScopeCannotDisappearFromTheRequestedMetric() {
+        var time = ",\"time\":{\"range\":\"this_month\"}";
+        for (var condition : java.util.List.of("新客", "首次到访的客户", "首次付款者", "自营网点", "未上架")) {
+            assertThatThrownBy(() ->
+                            verify("本月各渠道" + condition + "的GMV", "\"gmv\"", "", time, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThat(verify("本月各渠道GMV", "\"gmv\"", "", time, Turn.NEW).frame().metrics())
+                .containsExactly("gmv");
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

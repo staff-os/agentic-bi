@@ -5,6 +5,7 @@ import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.time.Today;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
+import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.SemanticModelLoader;
@@ -372,6 +373,32 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     }
 
     // ------------------------------------------------------------------ recognition
+
+    /** 行条件和输出可能重复提及同一个指标，只有已核实的指标和对应操作的语法能解释余词。 */
+    boolean unresolved(
+            String question,
+            SemanticModel model,
+            Scope scope,
+            Turn turn,
+            QuestionFrame frame,
+            List<Metric> metrics) {
+        if (!(recognize(question, model, scope, turn) instanceof Mentions m)) {
+            return true;
+        }
+        var grammar = Vocabulary.of("discourse");
+        return MetricRequirements.unmet(m.said(), model, frame.metrics()).stream()
+                .map(Leftover.Word::text)
+                .filter(word -> !grammar.is("command.context", word))
+                .filter(word -> turn.previous() == null || !grammar.is("command.edit", word))
+                .filter(word -> frame.extra().rows().isEmpty() || !grammar.is("command.row", word))
+                .filter(word -> !QuestionFrame.RATIO.equals(frame.calc()) || !word.equals("比率"))
+                .anyMatch(word -> metrics.stream().noneMatch(metric -> named(metric, word)));
+    }
+
+    static boolean named(Metric metric, String raw) {
+        return metric.name().equalsIgnoreCase(raw)
+                || metric.synonyms().stream().anyMatch(raw::equalsIgnoreCase);
+    }
 
     /** 先试「逐条列出」和「对单条记录的条件」两种理解，只有指标所在的表支持时才采用。不成立时按原文重新识别，这些词会作为未识别内容向用户确认。 */
     private Object recognize(String question, SemanticModel model, Scope scope, Turn turn) {
