@@ -1,17 +1,15 @@
 name: BI agent evaluation
 
+# 由 ci 调用，结果计入必需检查 result。也可以手工触发。
 on:
-  pull_request:
-  push:
-    branches: [main]
-  merge_group:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: bi-agent-eval-${{ github.event.pull_request.number || github.ref }}
+  group: bi-agent-eval-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
