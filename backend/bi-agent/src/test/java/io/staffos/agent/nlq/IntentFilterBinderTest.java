@@ -74,6 +74,17 @@ class IntentFilterBinderTest {
             List<String> metrics,
             List<SemanticIntent.HavingCondition> having,
             RowFilter... rows) {
+        return bindWithLogic(model, turn, text, metrics, having, "AND", rows);
+    }
+
+    private static IntentFilterBinder.BoundFilters bindWithLogic(
+            SemanticModel model,
+            Turn turn,
+            String text,
+            List<String> metrics,
+            List<SemanticIntent.HavingCondition> having,
+            String logic,
+            RowFilter... rows) {
         var ds = new TargetDatasets(List.of(model.dataset("ds_trade").orElseThrow()), false);
         var spec =
                 new SemanticIntent.QuerySpec(
@@ -81,7 +92,7 @@ class IntentFilterBinderTest {
                         metrics,
                         List.of(),
                         List.of(rows),
-                        "AND",
+                        logic,
                         having,
                         null,
                         List.of(),
@@ -379,6 +390,54 @@ class IntentFilterBinderTest {
                 .containsExactlyInAnyOrder("直播", "搜索");
         assertThat(bind(MODEL, turn, "改为排除搜索的进账", exclude).excluded().get("channel"))
                 .containsExactly("搜索");
+    }
+
+    @Test
+    void replacementIsLocalToTheEditedCondition() {
+        var high = new RowFilter("pay_amount", "gt", 500, "元");
+        var low = new RowFilter("pay_amount", "gt", 100, "元");
+        var turn = rows("单笔支付金额超过500元的进账", high);
+        var search = new RowFilter("channel", "eq", "搜索", null);
+        var result = bind(MODEL, turn, "渠道改为搜索，且单笔支付金额超过100元", search, low);
+        assertThat(result.rowLimits())
+                .extracting(Extra.RowLimit::value)
+                .containsExactlyInAnyOrder(
+                        java.math.BigDecimal.valueOf(100), java.math.BigDecimal.valueOf(500));
+        assertThat(result.filters()).containsEntry("channel", List.of("搜索"));
+    }
+
+    @Test
+    void orCannotReplaceAnOlderConjunctionSharingOnlyAKey() {
+        var prev =
+                QuestionFrame.create(List.of("gmv"))
+                        .filters(Map.of("channel", List.of("直播")))
+                        .build();
+        var search = new RowFilter("channel", "eq", "搜索", null);
+        var area = new RowFilter("area", "eq", "华东", null);
+        var text = "在原筛选基础上，仅保留搜索或华东的进账";
+        assertThat(
+                        bindWithLogic(
+                                        MODEL,
+                                        Turn.NEW,
+                                        text,
+                                        List.of("gmv"),
+                                        List.of(),
+                                        "OR",
+                                        search,
+                                        area)
+                                .either())
+                .isTrue();
+        assertThatThrownBy(() ->
+                        bindWithLogic(
+                                MODEL,
+                                new Turn(prev, null),
+                                text,
+                                List.of("gmv"),
+                                List.of(),
+                                "OR",
+                                search,
+                                area))
+                .isInstanceOf(VerificationException.class);
     }
 
     @Test

@@ -41,19 +41,15 @@ final class IntentOrder {
             return new OrderPlan(null, false, null, null);
         }
         String by = resolveOrderByChange(primary.field(), compare, metricKeys, derived, calc);
-        boolean metricOrder =
-                by != null
-                        || metricKeys.contains(primary.field())
-                        || QuestionFrame.RATIO.equals(calc)
-                                && QuestionFrame.RATIO_COLUMN.equals(primary.field());
-        if (!metricOrder && !dimKeys.contains(primary.field())) {
-            throw new VerificationException("排序字段 " + primary.field() + " 必须是已选指标或分组维度");
-        }
         if (limit != null) {
-            if (!metricOrder) {
-                throw new VerificationException("带 limit 的排名排序字段必须是指标或计算列");
+            var expected =
+                    QuestionFrame.RATIO.equals(calc)
+                            ? QuestionFrame.RATIO_COLUMN
+                            : metricKeys.getFirst();
+            if (by == null && !expected.equals(primary.field())) {
+                throw new VerificationException(
+                        "排序字段 " + primary.field() + " 必须是比率列或 metrics 首位的指标");
             }
-            verifyRankingTarget(primary.field(), by, metricKeys, calc);
             return new OrderPlan(limit, !primary.desc(), by, null);
         }
         return verifyUnlimitedSort(primary, by, metricKeys, dimKeys, grain, calc, thresholds);
@@ -81,19 +77,6 @@ final class IntentOrder {
                     "无 limit 排序当前仅支持单指标分组或纯时序按该指标排序，无法保留按 " + primary.field() + " 的无上限排序");
         }
         return new OrderPlan(null, false, null, primary.desc() ? Extra.HIGHEST : Extra.LOWEST);
-    }
-
-    private static void verifyRankingTarget(
-            String field, @Nullable String by, List<String> metricKeys, @Nullable String calc) {
-        if (by == null) {
-            String expected =
-                    QuestionFrame.RATIO.equals(calc)
-                            ? QuestionFrame.RATIO_COLUMN
-                            : metricKeys.getFirst();
-            if (!expected.equals(field)) {
-                throw new VerificationException("排名必须依据比率列或 metrics 首位的指标");
-            }
-        }
     }
 
     private static @Nullable String resolveOrderByChange(

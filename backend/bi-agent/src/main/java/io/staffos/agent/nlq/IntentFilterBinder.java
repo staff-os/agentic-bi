@@ -32,6 +32,8 @@ final class IntentFilterBinder {
     private static final Set<String> NUMERIC_OPS = Set.of("gt", "gte", "lt", "lte", "eq", "ne");
     private static final Pattern COMPARISON = NumericComparison.expression(true);
     private static final Vocabulary WORDS = Vocabulary.of("conditions");
+    private static final Pattern CLAUSE = Pattern.compile("[,，;；。]|" + WORDS.rx("join.and"));
+    private static final Pattern REPLACE = WORDS.pattern("edit.replace");
     private static final Pattern ROW = WORDS.pattern("scope.row");
     private static final Pattern OR = LanguageWindow.words(WORDS.rx("join.or"));
     private static final Pattern TOTAL = Pattern.compile(WORDS.rx("scope.total") + "|汇总|分组|求和");
@@ -151,15 +153,12 @@ final class IntentFilterBinder {
 
     private static void validateOrFollowUp(
             String question, BoundFilters bound, QuestionFrame prev, SemanticModel model) {
-        if (bound.either()) {
-            boolean keepsAll =
-                    prev.filters().entrySet().stream()
-                            .filter(e ->
-                                    !isDimensionDropped(question, e.getKey(), e.getValue(), model))
-                            .allMatch(e -> bound.filters().containsKey(e.getKey()));
-            if (!keepsAll) {
-                throw new VerificationException("上一轮包含其他维度筛选，无法与新增 OR 条件同时保留");
-            }
+        if (bound.either()
+                && !(prev.extra().either() && prev.filters().equals(bound.filters()))
+                && prev.filters().entrySet().stream()
+                        .anyMatch(e ->
+                                !isDimensionDropped(question, e.getKey(), e.getValue(), model))) {
+            throw new VerificationException("上一轮筛选无法与新增 OR 条件同时保留");
         }
         if (!bound.either() && prev.extra().either() && !bound.filters().isEmpty()) {
             throw new VerificationException("上一轮包含 OR 组合条件，请显式提供完整筛选逻辑与全部成员条件");
@@ -195,13 +194,20 @@ final class IntentFilterBinder {
     }
 
     static boolean replaces(String text, String old, String next) {
+        var numeric =
+                CLAUSE.splitAsStream(text)
+                        .filter(t ->
+                                ConditionalLimits.ORDERED.matcher(t).find()
+                                        || SpokenObservation.PRESENCE.matcher(t).find())
+                        .toList();
+        boolean change = numeric.size() == 1 && REPLACE.matcher(numeric.getFirst()).find();
         if ("is_null".equals(old) != "is_null".equals(next)) {
-            if (!WORDS.pattern("edit.replace").matcher(text).find()) {
+            if (!change) {
                 throw new VerificationException("请明确是否替换原有判空或数值条件");
             }
             return true;
         }
-        return WORDS.pattern("edit.replace").matcher(text).find() && overridesBound(old, next);
+        return change && overridesBound(old, next);
     }
 
     private static void checkRemovalTargets(String question, QuestionFrame prev) {
@@ -237,9 +243,14 @@ final class IntentFilterBinder {
             Scope scope) {
         var dest = new LinkedHashMap<>(inclusion ? bound.filters() : bound.excluded());
         var opposite = inclusion ? bound.excluded() : bound.filters();
-        boolean replace = WORDS.pattern("edit.replace").matcher(question).find();
         for (var entry : source.entrySet()) {
             String dimKey = entry.getKey();
+            var values = new ArrayList<>(dest.getOrDefault(dimKey, List.of()));
+            values.addAll(opposite.getOrDefault(dimKey, List.of()));
+            boolean replace =
+                    CLAUSE.splitAsStream(question)
+                            .filter(REPLACE.asPredicate())
+                            .anyMatch(s -> values.stream().anyMatch(s::contains));
             if (isDimensionDropped(question, dimKey, entry.getValue(), model)
                     || replace && dest.containsKey(dimKey)) {
                 continue;
