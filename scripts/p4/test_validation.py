@@ -191,6 +191,50 @@ class ScoringTests(unittest.TestCase):
         self.query["limit"] = 3
         self.assertEqual(score(self.gold, [self.response]), "待复核")
 
+    def test_numeric_contract_rejects_wrong_values_units_and_hidden_scope(self):
+        from copy import deepcopy
+
+        self.gold["result_contract"] = dict(
+            datasets=["sales"],
+            columns=dict(store=dict(role="dimension", unit=None), pay=dict(role="metric", unit="CNY")),
+        )
+        columns = [dict(name=k, **v) for k, v in self.gold["result_contract"]["columns"].items()]
+        result = self.response["payload"]["result"]
+        result.update(status="ok", columns=columns, lineage=dict(datasets=["sales"]))
+        self.response["payload"]["dataset"] = dict(key="sales")
+        columns[0]["unit"] = ""
+        validate_gold(dict(self.gold, reference="独立核对演练"))
+        self.assertEqual(score(self.gold, [self.response]), "正确")
+        for key, change, expected in (
+            ("rows", [{"store": "A", "pay": 12.01}, {"store": "B", "pay": 24}], "错误执行"),
+            ("rows", [{"store": "A", "pay": "12"}, {"store": "B", "pay": 24}], "错误执行"),
+            ("columns", [columns[0], dict(columns[1], unit="USD")], "错误执行"),
+            ("columns", [columns[0], dict(columns[1], name="unrelated")], "待复核"),
+            ("lineage", dict(datasets=["warehouse_private"]), "错误执行"),
+            ("lineage", dict(datasets=["sales", "warehouse_private"]), "错误执行"),
+            ("lineage", {}, "待复核"),
+            ("truncated", True, "待复核"),
+        ):
+            with self.subTest(key=key, change=change):
+                actual = deepcopy(self.response)
+                actual["payload"]["result"][key] = change
+                actual["payload"]["query"] = dict(self.query, limit=2)
+                self.assertEqual(score(self.gold, [actual]), expected)
+
+    def test_numeric_contract_binds_filters_and_rollup_even_if_values_match(self):
+        self.gold["result_contract"] = dict(
+            datasets=["sales"],
+            columns=dict(store=dict(role="dimension", unit=None), pay=dict(role="metric", unit="CNY")),
+        )
+        self.gold["query"] = dict(self.query, options={"rollup": "total"}, filters={"field": "city"})
+        result = self.response["payload"]["result"]
+        result.update(status="ok", lineage=dict(datasets=["sales"]), columns=[
+            dict(name="store", role="dimension"), dict(name="pay", role="metric", unit="CNY")])
+        self.response["payload"]["query"] = dict(self.query, options={"rollup": "total"})
+        self.assertEqual(score(self.gold, [self.response]), "错误执行")
+        self.response["payload"]["query"] = dict(self.gold["query"], options={"rollup": "detail"})
+        self.assertEqual(score(self.gold, [self.response]), "错误执行")
+
     def test_clarification(self):
         actual = [dict(type="clarification", payload=dict(options=[{"label": "金额"}]))]
         self.assertEqual(score(dict(type="clarification", forbidden=["金额"]), actual), "误推")

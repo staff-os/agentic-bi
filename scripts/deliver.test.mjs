@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Attention, allNodes, decide, deliver, latestChecks } from './deliver.mjs'
+import { Attention, allNodes, decide, deliver, fileEvidence, latestChecks } from './deliver.mjs'
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40)
 const check = (name, state = 'passed') => ({ name, state, url: 'https://example.test/' + name })
@@ -31,6 +31,7 @@ test('重跑后以最近一次检查为准，取消算失败', () => {
   assert.equal(latestChecks([node('FAILURE', '1'), node('SUCCESS', '2')])[0].state, 'passed')
   assert.equal(latestChecks([node('SUCCESS', '2'), node('FAILURE', '1')])[0].state, 'passed')
   assert.equal(latestChecks([node('CANCELLED', '1')])[0].state, 'failed')
+  assert.equal(latestChecks([node('SKIPPED', '1')])[0].state, 'failed')
   assert.equal(latestChecks([node(null, '1')])[0].state, 'pending')
   assert.equal(latestChecks([{ context: 'x', state: 'PENDING', createdAt: '1' }])[0].state, 'pending')
 })
@@ -39,6 +40,18 @@ test('讨论或检查没有读全时停下，不能只看第一页', () => {
   assert.deepEqual(allNodes({ pageInfo: { hasNextPage: false }, nodes: [1] }, '讨论'), [1])
   assert.deepEqual(allNodes(undefined, '检查'), [])
   assert.throws(() => allNodes({ pageInfo: { hasNextPage: true }, nodes: [1] }, '讨论'), error => error instanceof Attention && /讨论/.test(error.message))
+})
+
+test('交付文件逐个核对候选与合并树，覆盖改名、删除、文件模式变化和证据不全', () => {
+  const files = [{ filename: 'new', previous_filename: 'old', status: 'renamed' },
+    { filename: 'gone', status: 'removed' }, { filename: 'changed', status: 'modified' }]
+  const blob = (path, sha, mode = '100644') => ({ path, sha, mode, type: 'blob' })
+  const head = { tree: [blob('new', A), blob('changed', B)] }
+  assert.deepEqual(fileEvidence(files, 3, head, head).map(f => f.verified), [true, true, true])
+  const merge = { tree: [...head.tree, blob('old', A), blob('gone', B), blob('changed', B, '100755')] }
+  assert.deepEqual(fileEvidence(files, 3, head, merge).map(f => f.verified), [false, false, false])
+  assert.throws(() => fileEvidence(files, 4, head), Attention)
+  assert.throws(() => fileEvidence(files, 3, head, { truncated: true }), Attention)
 })
 
 /** 依次返回给定快照，最后一个重复使用，并记录所有写操作。 */

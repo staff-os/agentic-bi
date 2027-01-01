@@ -329,6 +329,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
+测试环境支持版本核验、权限与业务冒烟检查、失败后恢复。自动 PR 交付会保存包含检查、交付文件和镜像摘要的回执。重点问数可用已封存的独立数字金标做逐轮验收。见[测试发布](docs/design/container-publishing.md#测试环境部署与回滚)、[交付回执](docs/design/codex-delivery.md#自动交付命令)和[业务盲测](docs/design/business-blind-validation.md)。
+
 分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。在授权测试机的独立副本中，本轮前后端产物和浏览器环境就绪后，浏览器回归可与剩余检查并行。所有必需任务均通过后才放行，审查和合并沿用原门禁。
 
 使用 [`$bi-unattended`](docs/design/bi-unattended.md) 按需执行本地队列、独立复核和巡检。队列只准备候选，不写远端。

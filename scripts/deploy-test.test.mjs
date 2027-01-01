@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, ut
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { pickPlatform, target, verify } from './deploy-test.mjs'
+import { launchCommand, pickPlatform, target, verify } from './deploy-test.mjs'
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40)
 const temp = t => {
@@ -39,8 +39,28 @@ function release(t, name = '') {
   const bin = join(root, 'bin')
   mkdirSync(bin)
   const fake = (name, body) => { writeFileSync(join(bin, name), '#!/bin/sh\n' + body); chmodSync(join(bin, name), 0o755) }
-  fake('docker', 'echo "$BI_TEST_SHA $*" >> "$CALLS"\ncase "$*" in *"select count"*) echo "${MIGRATIONS:-1}";; *pg_dump*) echo dump;; esac\nexit 0\n')
-  fake('python3', 'case " $BROKEN " in *" $(basename "$(dirname "$1")") "*) exit 1;; esac\nexit 0\n')
+  fake('docker', `echo "$BI_TEST_SHA $*" >> "$CALLS"
+case "$*" in
+  *"image inspect"*revision*)
+    case "$*" in
+      *:sha-*) [ -z "$WRONG_REVISION" ] || { echo wrong; exit 0; }; echo "\${*##*:sha-}";;
+      *) running=$(cat "$PROBE_SHA"); [ "$running" != "$WRONG_RUNNING_REVISION" ] || { echo wrong; exit 0; }; echo "$running";;
+    esac;;
+  *"image inspect"*Id*|"inspect --format"*Image*) echo "sha256:1111111111111111111111111111111111111111111111111111111111111111";;
+  *"ps -q bi-"*) echo "$BI_TEST_SHA" > "$PROBE_SHA"; echo container;;
+  *"sha256sum /usr/share"*) echo "$BI_TEST_SHA" > "$PROBE_SHA"; echo "2222222222222222222222222222222222222222222222222222222222222222  /usr/share/nginx/html/index.html";;
+  *"copy (select"*flyway_schema_history*) printf '1\t1\tBase\tV1__base.sql\t%s\n' "\${MIGRATIONS:-1}";;
+  *"from flyway_schema_history"*) echo "1|1|Base|V1__base.sql|\${MIGRATIONS:-1}";;
+  *"pg_restore --data-only"*)
+    [ -z "$BROKEN_LEGACY" ] || exit 1
+    echo 'COPY public.flyway_schema_history (installed_rank, version, description, type, script, checksum, installed_by, installed_on, execution_time, success) FROM stdin;'
+    printf '1\t1\tBase\tSQL\tV1__base.sql\t1\tbi\t2026-01-01\t1\tt\n'
+    printf '%s\n' '\\.';;
+  *pg_dump*) echo dump;;
+esac
+exit 0
+`)
+  fake('python3', 'case " $BROKEN " in *" $(cat "$PROBE_SHA") "*) echo probe_failed; exit 1;; esac\nexit 0\n')
   for (const sha of [A, B]) {
     mkdirSync(join(root, 'releases', sha), { recursive: true })
     writeFileSync(join(root, 'releases', sha, 'release.sh'), readFileSync('deploy/test/release.sh'))
@@ -53,11 +73,62 @@ function release(t, name = '') {
     run: (sha, args, env = {}) => {
       writeFileSync(calls, '')
       return spawnSync('bash', [join(root, 'releases', sha, 'release.sh'), ...args],
-        { encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, CALLS: calls, ...env } })
+        { encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, CALLS: calls, PROBE_SHA: join(root, 'probe-sha'), ...env } })
     },
   }
 }
 const linux = { skip: process.platform !== 'linux' && '需要 Linux 的 flock 和 GNU 工具' }
+
+test('当前版本切回旧版后仍使用操作者提交的控制脚本', linux, t => {
+  const root = temp(t), local = temp(t)
+  mkdirSync(join(root, 'releases', A), { recursive: true })
+  writeFileSync(join(root, 'current'), A + '\n')
+  writeFileSync(join(root, 'releases', A, 'release.sh'), 'exit 42\n')
+  writeFileSync(join(local, 'release.sh'), 'printf "%s\\n" "$1 控制脚本正确"\n')
+  writeFileSync(join(local, 'smoke.py'), '')
+  const archive = spawnSync('tar', ['-cf', '-', 'release.sh', 'smoke.py'], { cwd: local })
+  assert.equal(archive.status, 0)
+  const result = spawnSync('bash', ['-c', launchCommand(root, B, 'rollback')], { input: archive.stdout, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /rollback 控制脚本正确/)
+  assert.equal(readFileSync(join(root, 'current'), 'utf8').trim(), A)
+})
+
+test('验收账号创建后中断时只重置本环境专用的临时账号', linux, () => {
+  const script = `
+import runpy
+smoke = runpy.run_path("deploy/test/smoke.py")
+account = dict(username=smoke["ANALYST"], displayName=smoke["ANALYST_NAME"], roles=["analyst"],
+               clearance=0, enabled=True, temporaryPassword=True)
+class Site(smoke["Site"]):
+    env = {"BI_TEST_ANALYST_PASSWORD": "permanent-fixture"}
+    resets = 0
+    def data(self, method, path, body=None, token=None, status=200):
+        if path == smoke["ACCOUNTS"]:
+            return [account]
+        if path.endswith("/password"):
+            assert method == "POST" and token == "admin-fixture"
+            self.resets += 1
+            return {"password": "temporary-fixture"}
+        return {"roles": ["analyst"]}
+    def login(self, username, password, temporary=None):
+        assert password == "permanent-fixture" and temporary == "temporary-fixture"
+        return "analyst-fixture"
+    def request(self, method, path, body=None, token=None, status=200, content_type=None):
+        assert status == 403
+site = Site.__new__(Site)
+assert site.analyst("admin-fixture") == "analyst-fixture" and site.resets == 1
+account["roles"] = ["admin"]
+try:
+    site.analyst("admin-fixture")
+except RuntimeError:
+    assert site.resets == 1
+else:
+    raise AssertionError("非验收账号不得重置密码")
+`
+  const result = spawnSync('python3', ['-B', '-c', script], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+})
 
 test('首次部署生成密钥且不输出，失败时不记录为当前版本', linux, t => {
   const env = release(t)
@@ -81,6 +152,26 @@ test('升级失败时恢复原版本和升级前的数据库', linux, t => {
   assert.ok(calls.indexOf('pg_dump') < calls.indexOf(B + ' compose'), '必须先备份再启动新版本')
   assert.match(calls, new RegExp(B + ' compose[\\s\\S]*dropdb[\\s\\S]*pg_restore[\\s\\S]*' + A + ' compose .* up '))
   assert.equal(env.run(B, ['deploy', B], { BROKEN: A + ' ' + B }).status, 1)
+  assert.match(env.state('pending'), new RegExp('^' + A))
+  assert.equal(env.run(B, ['deploy', B]).status, 0)
+  assert.equal(env.state('pending'), '')
+})
+
+test('镜像提交不符时不启动候选或备份数据库', linux, t => {
+  const env = release(t)
+  env.run(A, ['deploy', A])
+  assert.equal(env.run(B, ['deploy', B], { WRONG_REVISION: '1' }).status, 1)
+  assert.equal(env.state('current'), A)
+  assert.doesNotMatch(env.calls(), /pg_dump|compose/)
+})
+
+test('运行镜像标记错误时即使容器 ID 匹配也不能完成升级', linux, t => {
+  const env = release(t)
+  assert.equal(env.run(A, ['deploy', A]).status, 0)
+  const failed = env.run(B, ['deploy', B], { WRONG_RUNNING_REVISION: B })
+  assert.equal(failed.status, 3, failed.stderr)
+  assert.match(failed.stderr, /运行中的 api 镜像与目标版本不一致/)
+  assert.equal(env.state('current'), A)
 })
 
 test('不同部署目录使用不同的容器项目', linux, t => {
@@ -104,7 +195,8 @@ test('部署中断后先恢复升级前的数据，再继续部署', linux, t =>
   env.run(A, ['deploy', A])
   const saved = join(env.root, 'backups', 'interrupted.dump')
   writeFileSync(saved, 'dump')
-  writeFileSync(join(env.root, 'pending'), saved + '\n')
+  writeFileSync(join(env.root, 'pending'), [A, saved, '', '', ''].join('\n'))
+  writeFileSync(join(env.root, 'current'), B + '\n')
   assert.equal(env.run(B, ['deploy', B]).status, 0)
   assert.match(env.calls(), /dropdb[\s\S]*pg_restore[\s\S]*pg_dump/)
   assert.equal(env.state('pending'), '')
@@ -149,7 +241,7 @@ test('每套环境使用自己的镜像标签，清理时不影响同机其他�
   env.run(B, ['deploy', B])
   // 先删自己的标签。镜像仍被其他容器使用时，docker 会拒绝删除剩下的最后一个标签。
   const own = env.calls().indexOf('image rm ' + name + project + '-' + old), shared = env.calls().indexOf('image rm ' + name + 'sha-' + old)
-  assert.ok(own >= 0 && own < shared)
+  assert.ok(own >= 0 && shared === -1)
 })
 
 test('回滚只在表结构变化时恢复数据库，且不能连续回滚', linux, t => {
@@ -162,6 +254,26 @@ test('回滚只在表结构变化时恢复数据库，且不能连续回滚', li
   assert.equal(env.state('current'), A)
   assert.equal(env.run(A, ['rollback']).status, 1)
   env.run(B, ['deploy', B])
+  assert.equal(env.run(B, ['rollback'], { MIGRATIONS: '2' }).status, 0)
+  assert.match(env.calls(), /dropdb/)
+})
+
+test('旧备份迁移条数相同也按实际校验和判断是否恢复数据', linux, t => {
+  const env = release(t)
+  assert.equal(env.run(A, ['deploy', A]).status, 0)
+  const legacyUpgrade = () => {
+    assert.equal(env.run(B, ['deploy', B]).status, 0)
+    writeFileSync(env.state('previous-dump') + '.migrations', '1\n')
+  }
+  legacyUpgrade()
+  const unreadable = env.run(B, ['rollback'], { BROKEN_LEGACY: '1' })
+  assert.equal(unreadable.status, 1)
+  assert.match(unreadable.stderr, /无法从旧备份核对迁移历史/)
+  assert.equal(env.state('current'), B)
+  assert.doesNotMatch(env.calls(), /dropdb/)
+  assert.equal(env.run(B, ['rollback']).status, 0)
+  assert.doesNotMatch(env.calls(), /dropdb/)
+  legacyUpgrade()
   assert.equal(env.run(B, ['rollback'], { MIGRATIONS: '2' }).status, 0)
   assert.match(env.calls(), /dropdb/)
 })

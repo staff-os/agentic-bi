@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from rerun import FILES, Stage, business_day, compare, gold, grade, previous, report, seal
+from rerun import FILES, Stage, business_day, compare, gate, gold, grade, previous, report, seal
 
 
 def kit(folder):
@@ -101,14 +101,42 @@ class RerunTest(unittest.TestCase):
 
     def test_compares_with_the_latest_run_of_the_same_kit(self):
         with TemporaryDirectory() as temp:
-            for name, sha, digest in (("1", "old", "x"), ("2", "new", "x"), ("3", "other", "y")):
+            for name, sha, digest, scorer, passed in (
+                ("1", "old", "x", "v1", True), ("2", "new", "x", "v1", True),
+                ("3", "other", "y", "v1", True), ("4", "blocked", "x", "v1", False),
+                ("5", "different-rater", "x", "v2", True),
+            ):
                 folder = Path(temp) / name
                 folder.mkdir()
-                saved = dict(sha=sha, kits=dict(k=dict(seal=digest, verdicts=dict(a=sha))))
+                saved = dict(sha=sha, scorer=scorer, passed=passed, kits=dict(k=dict(seal=digest, verdicts=dict(a=sha))))
                 (folder / "scores.json").write_text(json.dumps(saved), encoding="utf-8")
-            (Path(temp) / "4").mkdir()
-            self.assertEqual(("new", dict(a="new")), previous(Path(temp), "k", "x"))
-            self.assertEqual((None, {}), previous(Path(temp), "k", "z"))
+            (Path(temp) / "6").mkdir()
+            self.assertEqual(("new", dict(a="new")), previous(Path(temp), "k", "x", "v1"))
+            self.assertEqual((None, {}), previous(Path(temp), "k", "z", "v1"))
+
+    def test_gate_rejects_first_run_errors_and_strict_mode_requires_every_turn(self):
+        for verdict in ("错误执行", "待复核", "未命中", "未完成"):
+            result = dict(a=verdict)
+            run = dict(kit=dict(verdicts=result, change=compare({}, result)))
+            self.assertFalse(gate(run, True))
+            if verdict == "错误执行":
+                self.assertFalse(gate(run, False))
+        correct = dict(a="正确")
+        self.assertTrue(gate(dict(kit=dict(verdicts=correct, change=compare({}, correct))), True))
+
+    def test_numeric_contract_keeps_independent_query_and_decimal_precision(self):
+        item = dict(action="answer", expected=[{"pay": 12.5000001}], range=ITEM["range"], reference="独立核对演练",
+                    query=dict(version="semq/v1", metrics=[{"metric": "pay"}], filters={"field": "city"}),
+                    result_contract=dict(columns=dict(pay=dict(role="metric", unit="CNY")), datasets=["trade"]))
+        actual = answer([[12.5000001]])
+        actual["payload"]["query"] = dict(item["query"])
+        result = actual["payload"]["result"]
+        result.update(status="ok", columns=[dict(name="c0", label="pay", role="metric", unit="CNY")])
+        result["lineage"]["datasets"] = ["trade"]
+        self.assertIsNone(gold(item)["decimals"])
+        self.assertEqual(grade(item, record(actual))[0], "正确")
+        result["rows"][0]["c0"] = 12.5
+        self.assertEqual(grade(item, record(actual))[0], "错误执行")
 
     def test_report_states_it_is_a_retest(self):
         data = dict(verdicts=dict(a="正确", b="错误执行"), model=dict(published=1, candidates=2), against="f" * 40,

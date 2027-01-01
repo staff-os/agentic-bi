@@ -189,6 +189,17 @@ def match_rows(gold, result):
         nothing = len(expected) == 1 and all(v is None or v == 0 for v in expected[0])
         return {"没有数据与 0 需人工区分"} if nothing else None
     ordered = gold.get("ordered") is True or bool((gold.get("query") or {}).get("order_by"))
+    if gold.get("result_contract"):
+        # 合同里的列已核对唯一名称或标签，匹配失败时不能寻找其他碰巧同值的列。
+        chosen = [grid.named(name)[0] for name in names]
+        if len(expected) != len(grid.rows):
+            return None
+        for i, column in enumerate(chosen):
+            kind = gold["result_contract"]["columns"][names[i]]["role"]
+            if kind in ("metric", "derived", "compare"):
+                if any(v is not None and not number(v) for v in (row[column] for row in grid.rows)):
+                    return None
+        return pair_up(expected, grid.rows, chosen, places, ordered, True)
     return align(names, expected, grid, places, ordered)
 
 

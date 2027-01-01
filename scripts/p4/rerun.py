@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """定时复跑已封存的盲测题，与上一次逐题比较并生成报告。只算复测，不改题目、答案和判分标准。
 
-在测试机执行：python3 -B rerun.py <工作目录> [--force]
+在测试机执行：python3 -B rerun.py <工作目录> [--force] [--require-pass]
 
 工作目录：
   config.json             模型地址等设置，见 docs/design/business-blind-validation.md
@@ -10,7 +10,7 @@
   current                 可选，要测试的完整提交号。没有时读取 config.json 的 version_file
   runs/<时间>-<提交>/     每次的原始回答和报告，仅所有者可读
 
-退出码：0 没有退步，1 环境或材料出错，2 有题目退步或新增错误执行，3 版本已测过。
+退出码：0 通过，1 环境或材料出错，2 退步、新增错误执行或严格门禁未通过，3 版本已测过。
 """
 
 import base64
@@ -30,7 +30,8 @@ import urllib.error
 import urllib.request
 import uuid
 
-from validation import judge
+from matching import table
+from validation import judge, validate_gold
 
 IMAGE = "ghcr.io/staff-os/agentic-bi-api:sha-"
 FILES = ("public.json", "reference.json", "loader.sql")
@@ -77,10 +78,19 @@ def gold(item):
     if item["action"] == "stop":
         return None
     rows = item["expected"]
-    width = len(rows[0]) if rows else 0
-    places = [6 if any(type(r[i]) in (int, float) for r in rows) else None for i in range(width)] or None
-    return dict(type="answer", rows=rows, period=item["range"], decimals=places,
-                ordered=bool(item.get("ordered") or item.get("sort")))
+    _, values = table(rows)
+    places = [6 if any(type(value) in (int, float) for value in column) else None
+              for column in zip(*values)] or None
+    contract = item.get("result_contract")
+    result = dict(type="answer", rows=rows, period=item["range"],
+                  decimals=item.get("decimals", None if contract else places),
+                  ordered=bool(item.get("ordered") or item.get("sort")))
+    for key in ("query", "expected_dataset", "days", "total", "match", "result_contract", "reference"):
+        if key in item:
+            result[key] = item[key]
+    if contract is not None:
+        validate_gold(result)
+    return result
 
 
 def grade(item, record):
@@ -103,7 +113,7 @@ def compare(before, now):
     return dict(
         worse=[k for k in both if before[k] == "正确" and now[k] != "正确"],
         better=[k for k in both if before[k] != "正确" and now[k] == "正确"],
-        wrong=[k for k in both if now[k] == "错误执行" and before[k] != "错误执行"],
+        wrong=[k for k in now if now[k] == "错误执行" and before.get(k) != "错误执行"],
     )
 
 
@@ -273,13 +283,15 @@ class Stage:
         return records
 
 
-def previous(runs, kit, digest):
-    """最近一次使用同一份封存材料的成绩。"""
+def previous(runs, kit, digest, scorer):
+    """最近一次通过门槛且使用同一封存材料、同一评分程序的成绩。"""
     for folder in sorted(runs.iterdir(), reverse=True):
         path = folder / "scores.json"
         saved = read(path) if path.exists() else {}
-        if saved.get("kits", {}).get(kit, {}).get("seal") == digest:
-            return saved["sha"], saved["kits"][kit]["verdicts"]
+        result = saved.get("kits", {}).get(kit, {})
+        if (saved.get("scorer") == scorer and saved.get("passed") is True
+                and result.get("seal") == digest):
+            return saved["sha"], result["verdicts"]
     return None, {}
 
 
@@ -304,7 +316,15 @@ def report(sha, kits):
     return "\n".join(lines)
 
 
-def main(root, force):
+def gate(results, require_pass):
+    return bool(results) and all(
+        result["verdicts"] and not result["change"]["worse"] and not result["change"]["wrong"]
+        and (not require_pass or all(v == "正确" for v in result["verdicts"].values()))
+        for result in results.values()
+    )
+
+
+def main(root, force, require_pass):
     os.umask(0o077)
     # 被终止时也要走清理流程，不遗留容器。
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
@@ -321,7 +341,10 @@ def main(root, force):
     kits = sorted(p for p in (root / "kits").iterdir() if p.is_dir())
     need(kits and all(re.fullmatch(r"[a-z][a-z0-9_]{0,20}", k.name) for k in kits), "材料目录名须为小写字母、数字或下划线")
     seals = {k.name: seal(k) for k in kits}
-    if not force and all(previous(runs, name, digest)[0] == sha for name, digest in seals.items()):
+    tool = Path(__file__).resolve().parent
+    scorer = hashlib.sha256(b"".join(hashlib.sha256((tool / name).read_bytes()).digest()
+        for name in ("rerun.py", "validation.py", "matching.py"))).hexdigest()
+    if not force and not require_pass and all(previous(runs, name, digest, scorer)[0] == sha for name, digest in seals.items()):
         print("版本 " + sha[:12] + " 已用同一份材料测过")
         return 3
     folder = runs / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + sha[:12])
@@ -329,39 +352,54 @@ def main(root, force):
     results = {}
     days = {k.name: read(k / "kit.json")["as_of"] for k in kits}
     for kit in kits:
+        public = read(kit / "public.json")
+        reference = read(kit / "reference.json")
+        keys = [(item["id"], item["turn"]) for item in reference]
+        turns = [(case["id"], i) for case in public for i in range(1, len(case["turns"]) + 1)]
+        need(keys and len(set(keys)) == len(keys) == len(turns) == len(set(turns)) and set(keys) == set(turns),
+             "材料的题号与标注轮次缺失、重复或不对应")
+        if require_pass:
+            need(any(item.get("action") == "answer" for item in reference) and
+                 all(item.get("result_contract") for item in reference if item.get("action") == "answer"),
+                 "数字验收门禁需要具备独立结果契约的出数题")
+        for item in reference:
+            need(item.get("action") in ("answer", "stop"), "未知标注动作")
+            gold(item)
         started = business_day()
         with Stage(sha, config, [kit], days[kit.name]) as stage:
             model = stage.model(kit)
             with ThreadPoolExecutor(config.get("workers", 4)) as pool:
-                records = [r for group in pool.map(stage.ask, read(kit / "public.json")) for r in group]
+                records = [r for group in pool.map(stage.ask, public) for r in group]
         # 固定日期从启动当天算起，跨过零点后系统日期会多一天，答案不再可比。
         need(business_day() == started, "复跑跨过零点，本次不计成绩，请重新执行")
         write(folder / (kit.name + "-raw.json"), records)
         by_turn = {(r["id"], r["turn"]): r for r in records}
         verdicts, reasons = {}, {}
-        for item in read(kit / "reference.json"):
+        for item in reference:
             key = "%s-%d" % (item["id"], item["turn"])
             verdicts[key], reasons[key] = grade(item, by_turn[item["id"], item["turn"]])
         lost = sum(v == "未完成" for v in verdicts.values())
         # 大量问题没有结束说明模型或环境故障，这样的成绩不能留作比较基准。
         need(lost * 10 <= len(verdicts), "%s 有 %d/%d 轮没有完成，按环境故障处理" % (kit.name, lost, len(verdicts)))
-        against, before = previous(runs, kit.name, seals[kit.name])
+        against, before = previous(runs, kit.name, seals[kit.name], scorer)
         results[kit.name] = dict(seal=seals[kit.name], model=model, verdicts=verdicts, reasons=reasons,
                                  against=against, change=compare(before, verdicts))
         # 复跑过程不得改动封存材料。
         need(seal(kit) == seals[kit.name], kit.name + " 在复跑期间被改动")
-    write(folder / "scores.json", dict(sha=sha, kits=results))
-    text = report(sha, results)
+    passed = gate(results, require_pass)
+    write(folder / "scores.json", dict(sha=sha, scorer=scorer, passed=passed, require_pass=require_pass, kits=results))
+    text = report(sha, results) + ("\n本轮校验通过。\n" if passed else "\n本轮校验未通过。\n")
     write(folder / "report.md", text)
     print(text)
-    return 2 if any(r["change"]["worse"] or r["change"]["wrong"] for r in results.values()) else 0
+    return 0 if passed else 2
 
 
 if __name__ == "__main__":
     try:
-        if not 2 <= len(sys.argv) <= 3 or sys.argv[2:] not in ([], ["--force"]):
-            raise RuntimeError("用法：python3 -B rerun.py <工作目录> [--force]")
-        sys.exit(main(sys.argv[1], len(sys.argv) == 3))
+        flags = sys.argv[2:]
+        if len(sys.argv) < 2 or len(flags) != len(set(flags)) or set(flags) - {"--force", "--require-pass"}:
+            raise RuntimeError("用法：python3 -B rerun.py <工作目录> [--force] [--require-pass]")
+        sys.exit(main(sys.argv[1], "--force" in flags, "--require-pass" in flags))
     except BlockingIOError:
         print("上一次复跑仍在进行", file=sys.stderr)
         sys.exit(1)

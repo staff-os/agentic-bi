@@ -96,6 +96,28 @@ function send(host, cwd, names, command) {
   } finally { rmSync(temp, { recursive: true, force: true }) }
 }
 
+/** 版本可回退，操作脚本始终来自操作者当前提交。恢复点的格式不会随运行版本切换。 */
+export function launchCommand(dir, revision, command, prepare = '') {
+  if (!/^[0-9a-f]{40}$/.test(revision)) throw new Error('控制脚本需要完整提交号')
+  const slot = dir + '/controllers/' + revision
+  return 'set -e; umask 077; mkdir -p ' + dir + '/controllers; ' +
+    'stage=$(mktemp -d ' + dir + '/controllers/.incoming.XXXXXXXX); ' +
+    'trap \'rm -f "$stage/release.sh" "$stage/smoke.py"; rmdir "$stage" 2>/dev/null || true\' EXIT; ' +
+    'tar -xf - -C "$stage"; ' +
+    // 上传中断时原控制脚本仍可用。同一提交并发上传时只使用完整的目录。
+    'if [ ! -d ' + slot + ' ]; then mv -T "$stage" ' + slot + ' 2>/dev/null || test -d ' + slot + '; fi; ' +
+    prepare + 'bash ' + slot + '/release.sh ' + command
+}
+
+function operate({ host, dir }, stage, command, prepare = '') {
+  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  for (const name of ['release.sh', 'smoke.py']) {
+    const source = execFileSync('git', ['show', revision + ':deploy/test/' + name])
+    writeFileSync(join(stage, name), source)
+  }
+  return send(host, stage, ['release.sh', 'smoke.py'], launchCommand(dir, revision, command, prepare))
+}
+
 async function deploy({ host, dir, port }, ref) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
   git('fetch', '-q', '--no-tags', 'origin', 'main')
@@ -115,17 +137,17 @@ async function deploy({ host, dir, port }, ref) {
   const root = git('rev-parse', '--show-toplevel')
   const temp = mkdtempSync(join(tmpdir(), 'bi-release-'))
   try {
-    // 用被部署提交自己的文件，前后端镜像和编排保持同一版本。早于本功能的提交用当前文件。
-    for (const [from, to] of [['deploy/test/docker-compose.yml', 'docker-compose.yml'], ['deploy/test/release.sh', 'release.sh'],
-      ['deploy/test/smoke.py', 'smoke.py'], ['deploy/nginx.quickstart.conf', 'nginx.conf']]) {
+    // 用被部署提交自己的编排。早于本功能的提交用当前文件。
+    for (const [from, to] of [['deploy/test/docker-compose.yml', 'docker-compose.yml'], ['deploy/nginx.quickstart.conf', 'nginx.conf']]) {
       const saved = spawnSync('git', ['show', sha + ':' + from], { cwd: root })
       writeFileSync(join(temp, to), saved.status === 0 ? saved.stdout : readFileSync(join(root, from)))
     }
     const release = dir + '/releases/' + sha
     const listen = 'BI_TEST_PORT=' + port + (isIPv4(host) ? ' BI_TEST_LISTEN=' + host : '') + ' '
-    const code = send(host, temp, ['docker-compose.yml', 'release.sh', 'smoke.py', 'nginx.conf'],
-      'set -e; umask 077; mkdir -p ' + release + '; tar -xf - -C ' + release + '; chmod 644 ' + release + '/nginx.conf; ' +
-      listen + 'bash ' + release + '/release.sh deploy ' + sha)
+    const staged = send(host, temp, ['docker-compose.yml', 'nginx.conf'],
+      'set -e; umask 077; mkdir -p ' + release + '; tar -xf - -C ' + release + '; chmod 644 ' + release + '/nginx.conf')
+    if (staged !== 0) throw new Error('测试机无法接收发布编排')
+    const code = operate({ host, dir }, temp, 'deploy ' + sha, listen)
     if (code === 3) throw new Error('新版本没有通过验收，已恢复原版本')
     if (code !== 0) throw new Error('部署失败，退出码 ' + code)
   } finally { rmSync(temp, { recursive: true, force: true }) }
@@ -138,8 +160,11 @@ async function main([command, ref = 'origin/main', ...rest]) {
   const config = key => spawnSync('git', ['config', '--get', key], { encoding: 'utf8' }).stdout.trim()
   const place = target(config('bi.testHost') || config('bi.preprHost'), process.env.BI_TEST_DIR || '/opt/staffos-test/bi-accept', process.env.BI_TEST_PORT || undefined)
   if (command === 'deploy') return deploy(place, ref)
-  const code = ssh(place.host, 'set -e; cd ' + place.dir + '; [ -s current ] || { echo "还没有部署过" >&2; exit 1; }; bash "releases/$(cat current)/release.sh" ' + command)
-  if (code !== 0) throw new Error(command + ' 失败，退出码 ' + code)
+  const temp = mkdtempSync(join(tmpdir(), 'bi-control-'))
+  try {
+    const code = operate(place, temp, command)
+    if (code !== 0) throw new Error(command + ' 失败，退出码 ' + code)
+  } finally { rmSync(temp, { recursive: true, force: true }) }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
