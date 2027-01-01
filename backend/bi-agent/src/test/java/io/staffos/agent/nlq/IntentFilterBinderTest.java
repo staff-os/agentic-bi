@@ -354,6 +354,34 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void explicitlyAddedBoundsCannotWidenThePreviousWindow() {
+        var high = new RowFilter("pay_amount", "gt", 500, "元");
+        var low = new RowFilter("pay_amount", "gt", 100, "元");
+        var initial = rows("单笔支付金额超过500元的进账", high);
+        assertThat(bind(MODEL, initial, "且单笔支付金额超过100元", low).rowLimits())
+                .extracting(Extra.RowLimit::value)
+                .containsExactlyInAnyOrder(
+                        java.math.BigDecimal.valueOf(100), java.math.BigDecimal.valueOf(500));
+        assertThat(bind(MODEL, initial, "改为单笔支付金额超过100元", low).rowLimits())
+                .extracting(Extra.RowLimit::value)
+                .containsExactly(java.math.BigDecimal.valueOf(100));
+    }
+
+    @Test
+    void extraExclusionsAreCumulativeAndReplacementIsExplicit() {
+        var original =
+                QuestionFrame.create(List.of("gmv"))
+                        .excluded(Map.of("channel", List.of("直播")))
+                        .build();
+        var turn = new Turn(original, null);
+        var exclude = new RowFilter("channel", "ne", "搜索", null);
+        assertThat(bind(MODEL, turn, "再排除搜索的进账", exclude).excluded().get("channel"))
+                .containsExactlyInAnyOrder("直播", "搜索");
+        assertThat(bind(MODEL, turn, "改为排除搜索的进账", exclude).excluded().get("channel"))
+                .containsExactly("搜索");
+    }
+
+    @Test
     void removalMustBeAffirmativeAndSpecificToTheCondition() {
         var prev =
                 QuestionFrame.create(List.of("gmv"))

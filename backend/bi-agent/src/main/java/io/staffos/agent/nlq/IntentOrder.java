@@ -85,22 +85,14 @@ final class IntentOrder {
 
     private static void verifyRankingTarget(
             String field, @Nullable String by, List<String> metricKeys, @Nullable String calc) {
-        if (by != null) {
-            return;
-        }
-        if (QuestionFrame.RATIO.equals(calc)) {
-            if (!QuestionFrame.RATIO_COLUMN.equals(field)) {
-                throw new VerificationException("比率排名只能按 " + QuestionFrame.RATIO_COLUMN + " 排序");
+        if (by == null) {
+            String expected =
+                    QuestionFrame.RATIO.equals(calc)
+                            ? QuestionFrame.RATIO_COLUMN
+                            : metricKeys.getFirst();
+            if (!expected.equals(field)) {
+                throw new VerificationException("排名必须依据比率列或 metrics 首位的指标");
             }
-            return;
-        }
-        if (!metricKeys.isEmpty() && !metricKeys.getFirst().equals(field)) {
-            throw new VerificationException(
-                    "按指标 "
-                            + field
-                            + " 排名时必须将其放在 metrics 首位，不能静默改按 "
-                            + metricKeys.getFirst()
-                            + " 排名");
         }
     }
 

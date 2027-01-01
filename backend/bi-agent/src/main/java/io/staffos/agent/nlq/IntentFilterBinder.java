@@ -124,22 +124,14 @@ final class IntentFilterBinder {
             throw new VerificationException("请明确要取消或保留的条件");
         }
         validateOrFollowUp(question, bound, prev, model);
-        Map<String, List<String>> filters = new LinkedHashMap<>(bound.filters());
-        Map<String, List<String>> excluded = new LinkedHashMap<>(bound.excluded());
+        var filters =
+                bound.either()
+                        ? bound.filters()
+                        : inheritMemberMap(
+                                question, prev.filters(), bound, true, target, model, scope);
+        var excluded =
+                inheritMemberMap(question, prev.excluded(), bound, false, target, model, scope);
         List<Extra.RowLimit> rowLimits = new ArrayList<>(bound.rowLimits());
-        if (!bound.either()) {
-            inheritMemberMap(
-                    question,
-                    prev.filters(),
-                    filters,
-                    bound.excluded(),
-                    true,
-                    target,
-                    model,
-                    scope);
-        }
-        inheritMemberMap(
-                question, prev.excluded(), excluded, bound.filters(), false, target, model, scope);
         if (!prev.extra().rows().isEmpty()
                 && prev.metrics().stream()
                         .anyMatch(metric ->
@@ -202,14 +194,14 @@ final class IntentFilterBinder {
         }
     }
 
-    private static boolean replaces(String text, String old, String next) {
+    static boolean replaces(String text, String old, String next) {
         if ("is_null".equals(old) != "is_null".equals(next)) {
             if (!WORDS.pattern("edit.replace").matcher(text).find()) {
                 throw new VerificationException("请明确是否替换原有判空或数值条件");
             }
             return true;
         }
-        return overridesBound(old, next);
+        return WORDS.pattern("edit.replace").matcher(text).find() && overridesBound(old, next);
     }
 
     private static void checkRemovalTargets(String question, QuestionFrame prev) {
@@ -227,7 +219,7 @@ final class IntentFilterBinder {
         }
     }
 
-    static boolean overridesBound(String priorOp, String nextOp) {
+    private static boolean overridesBound(String priorOp, String nextOp) {
         return priorOp.equals(nextOp)
                 || "eq".equals(nextOp)
                 || "is_null".equals(nextOp)
@@ -235,37 +227,52 @@ final class IntentFilterBinder {
                 || priorOp.startsWith("lt") && nextOp.startsWith("lt");
     }
 
-    private static void inheritMemberMap(
+    private static Map<String, List<String>> inheritMemberMap(
             String question,
             Map<String, List<String>> source,
-            Map<String, List<String>> dest,
-            Map<String, List<String>> opposite,
+            BoundFilters bound,
             boolean inclusion,
             TargetDatasets target,
             SemanticModel model,
             Scope scope) {
+        var dest = new LinkedHashMap<>(inclusion ? bound.filters() : bound.excluded());
+        var opposite = inclusion ? bound.excluded() : bound.filters();
+        boolean replace = WORDS.pattern("edit.replace").matcher(question).find();
         for (var entry : source.entrySet()) {
             String dimKey = entry.getKey();
-            if (dest.containsKey(dimKey)
-                    || isDimensionDropped(question, dimKey, entry.getValue(), model)) {
+            if (isDimensionDropped(question, dimKey, entry.getValue(), model)
+                    || replace && dest.containsKey(dimKey)) {
                 continue;
             }
             if (tryResolveDimension(dimKey, target.datasets(), model, scope) == null) {
                 throw new VerificationException("上一轮筛选无法在全部目标数据集上继续使用");
             }
             var retained = new ArrayList<>(entry.getValue());
-            if (retained.removeAll(opposite.getOrDefault(dimKey, List.of()))
-                    && !WORDS.pattern("edit.replace").matcher(question).find()) {
+            if (retained.removeAll(opposite.getOrDefault(dimKey, List.of())) && !replace) {
                 if (!inclusion || retained.isEmpty()) {
                     throw new VerificationException("同一成员同时包含与排除，请明确要替换的条件");
                 }
                 // 对原有范围追加部分排除时保留原集合，以便后续取消排除。
                 retained = new ArrayList<>(entry.getValue());
             }
+            var added = dest.get(dimKey);
+            if (added != null) {
+                if (inclusion) {
+                    if (!retained.containsAll(added)) {
+                        throw new VerificationException("请明确是否要替换上轮的成员范围");
+                    }
+                    retained.retainAll(added);
+                } else {
+                    for (String v : added) {
+                        addUnique(retained, v);
+                    }
+                }
+            }
             if (!retained.isEmpty()) {
                 dest.put(dimKey, retained);
             }
         }
+        return dest;
     }
 
     private static boolean isDimensionDropped(
