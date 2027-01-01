@@ -249,9 +249,7 @@ final class IntentFilterBinder {
                     || replace && dest.containsKey(dimKey)) {
                 continue;
             }
-            if (tryResolveDimension(dimKey, target.datasets(), model, scope) == null) {
-                throw new VerificationException("上一轮筛选无法在全部目标数据集上继续使用");
-            }
+            IntentBindings.resolveDimension(dimKey, target.datasets(), model, scope);
             var retained = new ArrayList<>(entry.getValue());
             if (retained.removeAll(opposite.getOrDefault(dimKey, List.of())) && !replace) {
                 if (!inclusion || retained.isEmpty()) {
@@ -348,8 +346,9 @@ final class IntentFilterBinder {
             bindNullFilter(rf, ctx, rowLimits);
             return;
         }
-        Dimension dim =
-                tryResolveDimension(rf.field(), ctx.target().datasets(), ctx.model(), ctx.scope());
+        var dim =
+                IntentBindings.findDimension(
+                        rf.field(), ctx.target().datasets(), ctx.model(), ctx.scope());
         if (dim != null && MEMBER_OPS.contains(op)) {
             bindMemberFilter(rf, dim, ctx, filters, excluded, submitted);
             return;
@@ -762,15 +761,6 @@ final class IntentFilterBinder {
         }
         return previous.filters().getOrDefault(dimension, List.of()).contains(value)
                 || previous.excluded().getOrDefault(dimension, List.of()).contains(value);
-    }
-
-    private static @Nullable Dimension tryResolveDimension(
-            String raw, List<Dataset> datasets, SemanticModel model, Scope scope) {
-        try {
-            return IntentBindings.resolveDimension(raw, datasets, model, scope);
-        } catch (VerificationException ignored) {
-            return null;
-        }
     }
 
     /** 模型字段名和原文中的字段称呼共用同一套当前表、当前权限的绑定。 */
