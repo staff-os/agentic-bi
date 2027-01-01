@@ -133,20 +133,20 @@ final class QueryEdits {
     }
 
     private SemanticQuery build() {
-        return new SemanticQuery(
-                original.version(),
-                original.dataset(),
-                List.copyOf(metrics),
-                derived,
-                List.copyOf(groups),
-                clauses.isEmpty()
-                        ? null
-                        : clauses.size() == 1 ? clauses.getFirst() : FilterNode.and(clauses),
-                original.having(),
-                time,
-                order,
-                limit,
-                original.options());
+        return original.edit()
+                .metrics(metrics)
+                .derived(derived)
+                .dimensions(groups)
+                .filters(
+                        clauses.isEmpty()
+                                ? null
+                                : clauses.size() == 1
+                                        ? clauses.getFirst()
+                                        : FilterNode.and(clauses))
+                .time(time)
+                .orderBy(order)
+                .limit(limit)
+                .build();
     }
 
     private boolean one(String word) {

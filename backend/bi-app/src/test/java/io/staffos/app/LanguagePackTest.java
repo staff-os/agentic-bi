@@ -7,11 +7,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
-/** 约束源码和生产资源的组织，不读取用户数据或测试问题。 */
+/** 只读取源码、生产资源和仓库内公开的固定回归集。 */
 class LanguagePackTest {
     private static final Path BACKEND = Path.of("..");
     private static final Path PACKS =
@@ -34,6 +36,47 @@ class LanguagePackTest {
     private static final Pattern COLLECTION =
             Pattern.compile(
                     "(?:List|Set)\\.of\\(\\s*((?:\"" + TERM + "\",\\s*){5,}\"" + TERM + "\")");
+
+    @Test
+    void productCodeDoesNotSpecialCaseRegressionQuestions() throws IOException {
+        var forbidden = new HashSet<String>();
+        var questions =
+                YAMLMapper.builder()
+                        .build()
+                        .readTree(
+                                Files.readString(Path.of("src/test/resources/eval/questions.yaml")))
+                        .get("questions");
+        for (var question : questions) {
+            forbidden.add(question.get("id").asString());
+            // 短词可能同时是合法的指标名称或词义。整句复制和题号由门禁拦截。
+            String text = question.get("q").asString().strip();
+            if (text.length() > 6) {
+                forbidden.add(text);
+            }
+        }
+        assertThat(forbidden).isNotEmpty();
+        var violations = new ArrayList<String>();
+        try (var sources = Files.walk(BACKEND, 16)) {
+            for (var file :
+                    sources.filter(p ->
+                                    p.toString()
+                                            .replace('\\', '/')
+                                            .matches(".*/src/main/.*\\.(java|json)"))
+                            .toList()) {
+                var strings = STRING.matcher(Files.readString(file));
+                while (strings.find()) {
+                    String raw = strings.group();
+                    String text =
+                            raw.substring(1, raw.length() - 1).replaceAll("\"\\s*\\+\\s*\"", "");
+                    if (forbidden.contains(text.strip())) {
+                        violations.add(file.toString());
+                        break;
+                    }
+                }
+            }
+        }
+        assertThat(violations).as("生产代码和词义配置中不得写入固定回归题").isEmpty();
+    }
 
     @Test
     void everyLanguageDirectoryIsRegisteredAndCanBeRead() throws IOException {

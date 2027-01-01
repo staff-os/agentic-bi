@@ -325,20 +325,12 @@ record SpokenCalculations(
             hints.add("共同条件：" + part.dimension().name() + (exclude ? "不为" : "为") + part.value());
         }
         var next =
-                new SemanticQuery(
-                        q.version(),
-                        q.dataset(),
-                        q.metrics(),
-                        q.derived(),
-                        q.dimensions(),
-                        filters.size() == 1
-                                ? filters.getFirst()
-                                : io.staffos.query.protocol.FilterNode.and(filters),
-                        q.having(),
-                        q.time(),
-                        q.orderBy(),
-                        q.limit(),
-                        q.options());
+                q.edit()
+                        .filters(
+                                filters.size() == 1
+                                        ? filters.getFirst()
+                                        : io.staffos.query.protocol.FilterNode.and(filters))
+                        .build();
         queries.compile(next, model, scope);
         return new ParseOutcome.Understood(next, QuestionFrame.fromQuery(next, hints), "rule");
     }
@@ -395,19 +387,7 @@ record SpokenCalculations(
         var q = parsed.query();
         var refs = new ArrayList<>(q.metrics());
         refs.add(1 - index, MetricRef.of(sum.key()));
-        var combined =
-                new SemanticQuery(
-                        q.version(),
-                        q.dataset(),
-                        refs,
-                        q.derived(),
-                        q.dimensions(),
-                        q.filters(),
-                        q.having(),
-                        q.time(),
-                        q.orderBy(),
-                        q.limit(),
-                        q.options());
+        var combined = q.edit().metrics(refs).build();
         queries.compile(combined, model, scope);
         var hints = new ArrayList<>(parsed.frame().understood());
         hints.add("合计：" + sum.name());
@@ -465,18 +445,7 @@ record SpokenCalculations(
                                         denom == null ? field : QuestionFrame.RATIO_COLUMN, true))
                         : List.<OrderBy>of();
         var query =
-                new SemanticQuery(
-                        q.version(),
-                        ds.key(),
-                        refs,
-                        derived,
-                        q.dimensions(),
-                        q.filters(),
-                        null,
-                        q.time(),
-                        order,
-                        q.limit(),
-                        q.options());
+                q.edit().dataset(ds.key()).metrics(refs).derived(derived).orderBy(order).build();
         queries.compile(query, model, scope);
         List<String> hints = new ArrayList<>();
         hints.add("计算：" + plan.label());

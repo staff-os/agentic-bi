@@ -305,20 +305,7 @@ public class AnswerEvidence {
                             dates.timezone(),
                             dates.calendar(),
                             t == null ? null : t.days());
-            return new Fixed(
-                    new SemanticQuery(
-                            q.version(),
-                            q.dataset(),
-                            q.metrics(),
-                            q.derived(),
-                            q.dimensions(),
-                            q.filters(),
-                            q.having(),
-                            locked,
-                            q.orderBy(),
-                            q.limit(),
-                            q.options()),
-                    dates);
+            return new Fixed(q.withTime(locked), dates);
         } catch (RuntimeException missing) {
             return null;
         }

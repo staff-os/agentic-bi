@@ -12,6 +12,8 @@
 
 ## 条件守恒
 
+修改已有查询从 `SemanticQuery.edit()` 或 `QuestionFrame.edit()` 起步。新增协议字段须在 QuestionConservationTest 登记可执行的删除反例或豁免原因。直接构造查询和追问帧的位置受 `scripts/no-new-violations.mjs` 约束。用临时新增字段、额外排序、投影、明细及无法回放的派生式做反例，核对正确候选仍可采纳。LanguagePackTest 额外拦截后端生产 Java、JSON 中复制的题号和超过六个字符的固定问句字面量。
+
 修改问句解析、模型结果核对或查询结构时运行 QuestionConservationTest。它用替身模型返回改动过的查询，确认都不会被采纳：
 
 - **少一个条件**：逐类删除时间、范围、粒度、日期类型、对比、筛选、分组、门槛、公式、指标、条数和排名，并把“或者”改成“并且”。

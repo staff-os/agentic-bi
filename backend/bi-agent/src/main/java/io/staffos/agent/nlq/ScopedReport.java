@@ -2,7 +2,6 @@ package io.staffos.agent.nlq;
 
 import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.FilterNode;
-import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
 import java.math.BigDecimal;
@@ -177,19 +176,7 @@ record ScopedReport(CatalogRequest request) {
         if (filter == null) {
             return parsed;
         }
-        var query =
-                new SemanticQuery(
-                        q.version(),
-                        q.dataset(),
-                        q.metrics(),
-                        q.derived(),
-                        q.dimensions(),
-                        filter,
-                        null,
-                        q.time(),
-                        q.orderBy(),
-                        q.limit(),
-                        q.options());
+        var query = q.edit().filters(filter).build();
         src.queries().compile(query, src.model(), src.scope());
         var hints = new ArrayList<>(parsed.frame().understood());
         hints.add("共同条件：" + request.describe(filter));

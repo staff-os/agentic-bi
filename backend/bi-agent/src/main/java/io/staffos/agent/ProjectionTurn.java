@@ -171,19 +171,7 @@ record ProjectionTurn(
         }
         var q = queries.parser().parse(JSON.valueToTree(EditHistory.effectiveQuery(last)));
         return !q.dimensions().equals(target.dimensions())
-                && target.equals(
-                        new SemanticQuery(
-                                q.version(),
-                                q.dataset(),
-                                q.metrics(),
-                                q.derived(),
-                                target.dimensions(),
-                                q.filters(),
-                                q.having(),
-                                q.time(),
-                                q.orderBy(),
-                                q.limit(),
-                                q.options()));
+                && target.equals(q.edit().dimensions(target.dimensions()).build());
     }
 
     private boolean lastDateOnly(EditHistory state, SemanticQuery target) {
@@ -206,19 +194,7 @@ record ProjectionTurn(
                         t.timezone(),
                         t.calendar(),
                         t.days());
-        return target.equals(
-                new SemanticQuery(
-                        q.version(),
-                        q.dataset(),
-                        q.metrics(),
-                        q.derived(),
-                        q.dimensions(),
-                        q.filters(),
-                        q.having(),
-                        restored,
-                        q.orderBy(),
-                        q.limit(),
-                        q.options()));
+        return target.equals(q.withTime(restored));
     }
 
     private boolean requested(EditHistory state, String text, Scope scope) {

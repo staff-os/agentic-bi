@@ -28,7 +28,7 @@ final class WidgetExecution {
             // The cached path: dashboards are opened often with the same filters. Every row up to
             // the
             // widget's own limit, not the short preview 问数 shows.
-            QueryResult result = queries.page(c.query(), s);
+            QueryResult result = queries.page(c.query(), s).result();
             return new WidgetData(
                     result,
                     c.applied(),

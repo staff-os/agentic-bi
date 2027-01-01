@@ -325,18 +325,10 @@ public final class DashboardRules {
                     default -> limit;
                 };
         SemanticQuery query =
-                new SemanticQuery(
-                        q.version() == null ? SemanticQuery.VERSION : q.version(),
-                        q.dataset(),
-                        q.metrics(),
-                        q.derived(),
-                        q.dimensions(),
-                        q.filters(),
-                        q.having(),
-                        q.time(),
-                        q.orderBy(),
-                        next,
-                        q.options());
+                q.edit()
+                        .version(q.version() == null ? SemanticQuery.VERSION : q.version())
+                        .limit(next)
+                        .build();
         String title = w.title().isBlank() ? title(query, model) : w.title().strip();
         return new Widget(
                 w.id(),

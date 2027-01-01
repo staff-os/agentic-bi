@@ -8,6 +8,7 @@ import io.staffos.freshness.FreshnessService;
 import io.staffos.goal.GoalProgress.Control;
 import io.staffos.goal.GoalProgress.Facts;
 import io.staffos.goal.GoalProgress.Freshness;
+import io.staffos.query.QueryRows;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
@@ -63,16 +64,14 @@ final class GoalActuals {
             throw GoalCatalog.hidden();
         }
         var q = query(goal, day, binding.dataset());
-        var result = queries.allRows(q, model, scope, true);
-        var lineage = result.lineage();
+        QueryRows page = queries.allRows(q, model, scope, true);
+        var lineage = page.result().lineage();
         if (lineage.unverified() || !lineage.calibers().equals(List.of(plan.caliberId()))) {
             throw changed();
         }
         var source = model.dataset(binding.dataset()).orElseThrow(GoalCatalog::hidden).dataSource();
         return new Read(
-                amount(
-                        result.withFreshness(freshness.of(scope.tenant(), lineage.datasets())),
-                        members),
+                amount(page, members, freshness.of(scope.tenant(), lineage.datasets())),
                 source,
                 lineage.dataAsOf(),
                 lineage.aclFingerprint(),
@@ -117,8 +116,9 @@ final class GoalActuals {
                 new SemanticQuery.Options("none", null, "bypass", null));
     }
 
-    static Facts amount(QueryResult result, List<String> members) {
-        if (result.truncated() || result.rowCount() != result.rows().size() || result.cached()) {
+    static Facts amount(QueryRows page, List<String> members, List<DataFreshness> freshness) {
+        var result = page.result().withFreshness(freshness);
+        if (!page.complete() || result.cached()) {
             return incomplete(result);
         }
         var missing = new HashSet<>(members);
@@ -129,7 +129,7 @@ final class GoalActuals {
         }
         BigDecimal total = BigDecimal.ZERO;
         boolean noValue = false;
-        for (var row : result.rows()) {
+        for (var row : page.rows()) {
             Object raw = row.get(cols.getFirst().name());
             Object code = row.get(keys.getFirst().name());
             if (!(code instanceof String name) || !missing.remove(name)) {
@@ -144,7 +144,7 @@ final class GoalActuals {
             }
             total = total.add(new BigDecimal(raw.toString()));
         }
-        if (result.rows().isEmpty() || noValue && members.size() == 1) {
+        if (page.rows().isEmpty() || noValue && members.size() == 1) {
             return new Facts(null, true, freshness(result), result.quality(), Control.NOT_REQUIRED);
         }
         if (noValue || !missing.isEmpty()) {

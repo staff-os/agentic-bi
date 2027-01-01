@@ -316,19 +316,7 @@ final class OutputRequirements {
         if (sorted.equals(q.metrics())) {
             return parsed;
         }
-        var ordered =
-                new io.staffos.query.protocol.SemanticQuery(
-                        q.version(),
-                        q.dataset(),
-                        sorted,
-                        q.derived(),
-                        q.dimensions(),
-                        q.filters(),
-                        q.having(),
-                        q.time(),
-                        q.orderBy(),
-                        q.limit(),
-                        q.options());
+        var ordered = q.edit().metrics(sorted).build();
         var hints = new java.util.ArrayList<String>();
         for (var ref : sorted) {
             hints.add("指标：" + model.metric(ref.metric()).orElseThrow().name());

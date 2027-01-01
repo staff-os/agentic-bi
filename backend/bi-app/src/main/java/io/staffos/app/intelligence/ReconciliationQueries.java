@@ -4,6 +4,7 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
+import io.staffos.query.QueryRows;
 import io.staffos.query.QueryService;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.acl.RowFilter;
@@ -257,13 +258,14 @@ public class ReconciliationQueries {
     }
 
     private List<Entry> read(SemanticQuery query, SemanticModel model, Scope scope) {
-        QueryResult r = queries.allRows(query, model, scope, true);
-        if (r.truncated() || r.rowCount() != r.rows().size()) {
+        QueryRows page = queries.allRows(query, model, scope, true);
+        if (!page.complete()) {
             throw new Incomplete("TRUNCATED");
         }
-        if (r.rows().isEmpty()) {
+        if (page.rows().isEmpty()) {
             throw new Incomplete("MISSING_ROWS");
         }
+        QueryResult r = page.result();
         var checkStatus = r.quality();
         if (checkStatus != null && checkStatus.held()) {
             throw new Incomplete("QUALITY_HOLD");
@@ -284,7 +286,7 @@ public class ReconciliationQueries {
             throw new Incomplete("MISSING_KEY");
         }
         List<Entry> result = new ArrayList<>();
-        for (Map<String, Object> row : r.rows()) {
+        for (Map<String, Object> row : page.rows()) {
             Object value = row.get(name);
             if (value instanceof Double || value instanceof Float) {
                 throw new Incomplete("INEXACT_AMOUNT");

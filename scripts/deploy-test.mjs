@@ -3,7 +3,7 @@
  * 把主线已发布的镜像部署到测试机，验收不通过时自动恢复原版本和数据库。
  *
  *   node scripts/deploy-test.mjs deploy [提交，默认 origin/main]
- *   node scripts/deploy-test.mjs rollback | status
+ *   node scripts/deploy-test.mjs rollback | status | evidence
  *
  * 测试机取 Git 配置 bi.testHost，没有时用 bi.preprHost。部署目录可用 BI_TEST_DIR 指定，
  * 首次部署的端口可用 BI_TEST_PORT 指定，默认 8092。
@@ -153,12 +153,56 @@ async function deploy({ host, dir, port }, ref) {
   } finally { rmSync(temp, { recursive: true, force: true }) }
 }
 
-async function main([command, ref = 'origin/main', ...rest]) {
-  if (!['deploy', 'rollback', 'status'].includes(command) || rest.length) {
-    throw new Error('用法：node scripts/deploy-test.mjs deploy [提交] | rollback | status')
-  }
+function configuredTarget() {
   const config = key => spawnSync('git', ['config', '--get', key], { encoding: 'utf8' }).stdout.trim()
-  const place = target(config('bi.testHost') || config('bi.preprHost'), process.env.BI_TEST_DIR || '/opt/staffos-test/bi-accept', process.env.BI_TEST_PORT || undefined)
+  const host = config('bi.testHost') || config('bi.preprHost')
+  return host && target(host, process.env.BI_TEST_DIR || '/opt/staffos-test/bi-accept', process.env.BI_TEST_PORT || undefined)
+}
+
+/** 用本地提交中的探针只读查询，旧环境没有证据时沿用原交付流程。 */
+export function deploymentEvidence() {
+  try {
+    const place = configuredTarget()
+    if (!place) return { state: 'not_checked' }
+    const input = execFileSync('git', ['show', 'HEAD:deploy/test/smoke.py'])
+    const response = execFileSync('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', place.host,
+      'cd ' + place.dir + ' && python3 -IB - --evidence'], {
+      input, stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000, maxBuffer: 16384,
+    })
+    return JSON.parse(response)
+  } catch { return { state: 'unavailable' } }
+}
+
+// 注册表返回多平台索引，Docker 实例的 Image 字段也可能是平台清单或其配置摘要。
+export async function publishedImage(part, digest, image) {
+  if (!/^sha256:[0-9a-f]{64}$/.test(digest)) return false
+  if (image === digest) return true
+  const name = 'staff-os/agentic-bi-' + part
+  const { token } = JSON.parse(await curl('https://ghcr.io/token?scope=repository:' + name + ':pull'))
+  const manifest = async (id, accept) => {
+    const data = await curl('https://ghcr.io/v2/' + name + '/manifests/' + id,
+      ['-H', 'Authorization: Bearer ' + token, '-H', 'Accept: ' + accept])
+    if ('sha256:' + createHash('sha256').update(data).digest('hex') !== id) throw new Error('镜像清单校验不一致')
+    return JSON.parse(data)
+  }
+  const index = await manifest(digest, INDEX + ', ' + MANIFEST)
+  if (!index.manifests) return image === index.config.digest
+  const platform = pickPlatform(index)
+  return image === platform || image === (await manifest(platform, MANIFEST)).config.digest
+}
+
+async function main([command, ref = 'origin/main', ...rest]) {
+  if (!['deploy', 'rollback', 'status', 'evidence'].includes(command) || rest.length) {
+    throw new Error('用法：node scripts/deploy-test.mjs deploy [提交] | rollback | status | evidence')
+  }
+  if (command === 'evidence') {
+    const proof = deploymentEvidence()
+    console.log(JSON.stringify(proof))
+    if (proof.state !== 'verified') process.exitCode = 2
+    return
+  }
+  const place = configuredTarget()
+  if (!place) throw new Error('请先设置测试机：git config bi.testHost SSH别名')
   if (command === 'deploy') return deploy(place, ref)
   const temp = mkdtempSync(join(tmpdir(), 'bi-control-'))
   try {
