@@ -119,7 +119,7 @@ def answer(events, dataset, expected):
 def check(site, index_sha):
     _, index = site.request("GET", "/")
     need(hashlib.sha256(index).hexdigest() == index_sha, "服务返回的首页与运行镜像不一致")
-    asset = re.search(rb'<script[^>]+src="(/assets/[A-Za-z0-9._-]+\.js)"', index)
+    asset = re.search(rb'<script[^>]+src="\.?(/assets/[A-Za-z0-9._-]+\.js)"', index)
     need(asset, "首页缺少脚本入口")
     site.request("GET", asset[1].decode())
     site.request("GET", "/api/v1/auth/me", status=401)
