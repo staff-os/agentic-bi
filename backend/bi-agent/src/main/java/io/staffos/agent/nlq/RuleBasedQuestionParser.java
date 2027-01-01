@@ -742,7 +742,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     }
 
     /** The text with the names of a kind, or of every kind, replaced by spaces. */
-    private static String without(String text, List<Hit> hits, SemanticSearch.@Nullable Kind kind) {
+    static String without(String text, List<Hit> hits, SemanticSearch.@Nullable Kind kind) {
         String s = text.toLowerCase(Locale.ROOT);
         StringBuilder out = new StringBuilder(text);
         for (Hit h : hits) {

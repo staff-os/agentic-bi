@@ -192,6 +192,16 @@ class IntentDerivationTest {
     }
 
     @Test
+    void unsupportedAggregateCannotBecomeTheRawMetric() {
+        String time = ",\"time\":{\"range\":\"this_month\"}";
+        for (var op : java.util.List.of("中位数", "平均值", "均值", "月均", "贡献度")) {
+            assertThatThrownBy(() -> verify("本月各渠道GMV" + op, "\"gmv\"", "", time, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThat(verify("本月各渠道GMV合计", "\"gmv\"", "", time, Turn.NEW).frame().calc()).isNull();
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

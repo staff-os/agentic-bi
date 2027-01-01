@@ -38,15 +38,7 @@ record IntentDerivation(
             String question, SemanticModel model, Scope scope, @Nullable QuestionFrame previous) {
         String text = LanguageInput.read(question).text();
         var hits = new SemanticSearch().mentions(model, text, scope);
-        String plain = text;
-        for (var hit : hits) {
-            if (hit.kind() == Kind.METRIC) {
-                plain =
-                        plain.replaceAll(
-                                "(?iu)" + Pattern.quote(hit.matchedText()),
-                                " ".repeat(hit.matchedText().length()));
-            }
-        }
+        String plain = RuleBasedQuestionParser.without(text, hits, Kind.METRIC);
         var compound = Compound.read(plain);
         var expected = compound.streak();
         if (expected != null && Compound.read(compound.rest()).streak() != null) {
@@ -252,6 +244,10 @@ record IntentDerivation(
             return;
         }
         var said = Calculations.read(plain, TimePhrases.without(plain, day));
+        var rest = RuleBasedQuestionParser.without(said.rest(), hits, null);
+        if (Leftover.computed(rest, frame.compare() != null) != null) {
+            throw new VerificationException("原问中的计算要求未被完整表达");
+        }
         String requested = said.calc();
         if (ratio != null) {
             said = said.dividing(ratio.ranked(Ranking.of(text).at(), text, hits));
