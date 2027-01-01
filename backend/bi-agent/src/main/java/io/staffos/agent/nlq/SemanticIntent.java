@@ -141,22 +141,23 @@ public record SemanticIntent(
         String dataset = blankToNull(node.path("dataset").asString(""));
         List<String> metrics = readStrings(node.get("metrics"));
         List<String> dimensions = readStrings(node.get("dimensions"));
-        List<RowFilter> rowFilters = readRowFilters(node.get("row_filters"));
+        List<RowFilter> rowFilters =
+                readItems(node.get("row_filters"), SemanticIntent::addRowFilter);
         if (node.has("filters")) {
             if (!rowFilters.isEmpty()) {
                 throw new IllegalArgumentException("不能同时指定两组筛选");
             }
-            rowFilters = readRowFilters(node.get("filters"));
+            rowFilters = readItems(node.get("filters"), SemanticIntent::addRowFilter);
         }
         String filterLogic =
                 node.path("filter_logic").asString("AND").strip().toUpperCase(Locale.ROOT);
         if (!"AND".equals(filterLogic) && !"OR".equals(filterLogic)) {
             throw new IllegalArgumentException("不支持的筛选逻辑: " + filterLogic);
         }
-        List<HavingCondition> having = readHaving(node.get("having"));
+        List<HavingCondition> having = readItems(node.get("having"), SemanticIntent::addHaving);
         TimeIntent time = parseTime(node.get("time"));
         List<DerivedIntent> derived = readDerived(node.get("derived"));
-        List<OrderIntent> orderBy = readOrderBy(node.get("order_by"));
+        List<OrderIntent> orderBy = readItems(node.get("order_by"), SemanticIntent::addOrder);
         Integer limit = readOptionalInt(node, "limit");
         boolean detail = node.path("detail").asBoolean(false);
         boolean crossFact = node.path("cross_fact").asBoolean(false);
@@ -175,19 +176,20 @@ public record SemanticIntent(
                 crossFact);
     }
 
-    private static List<RowFilter> readRowFilters(@Nullable JsonNode node) {
+    private static <T> List<T> readItems(
+            @Nullable JsonNode node, java.util.function.BiConsumer<List<T>, JsonNode> add) {
         if (node == null || node.isNull()) {
             return List.of();
         }
-        List<RowFilter> out = new ArrayList<>();
+        List<T> out = new ArrayList<>();
         if (node.isArray()) {
-            for (JsonNode item : node) {
-                addRowFilter(out, item);
+            for (var item : node) {
+                add.accept(out, item);
             }
         } else if (node.isObject()) {
-            addRowFilter(out, node);
+            add.accept(out, node);
         } else {
-            throw new IllegalArgumentException("筛选格式有误");
+            throw new IllegalArgumentException("查询条件须为对象或对象列表");
         }
         return List.copyOf(out);
     }
@@ -213,23 +215,6 @@ public record SemanticIntent(
         }
         String unit = blankToNull(item.path("unit").asString(""));
         out.add(new RowFilter(field, op, value, unit));
-    }
-
-    private static List<HavingCondition> readHaving(@Nullable JsonNode node) {
-        if (node == null || node.isNull()) {
-            return List.of();
-        }
-        List<HavingCondition> out = new ArrayList<>();
-        if (node.isArray()) {
-            for (JsonNode item : node) {
-                addHaving(out, item);
-            }
-        } else if (node.isObject()) {
-            addHaving(out, node);
-        } else {
-            throw new IllegalArgumentException("汇总条件格式有误");
-        }
-        return List.copyOf(out);
     }
 
     private static void addHaving(List<HavingCondition> out, JsonNode item) {
@@ -351,23 +336,6 @@ public record SemanticIntent(
                 throw new IllegalArgumentException("派生计算缺少名称或表达式");
             }
             out.add(new DerivedIntent(name, expr));
-        }
-        return List.copyOf(out);
-    }
-
-    private static List<OrderIntent> readOrderBy(@Nullable JsonNode node) {
-        if (node == null || node.isNull()) {
-            return List.of();
-        }
-        List<OrderIntent> out = new ArrayList<>();
-        if (node.isArray()) {
-            for (JsonNode item : node) {
-                addOrder(out, item);
-            }
-        } else if (node.isObject()) {
-            addOrder(out, node);
-        } else {
-            throw new IllegalArgumentException("排序格式有误");
         }
         return List.copyOf(out);
     }

@@ -1,4 +1,8 @@
 {
+  "series.trend": ["trend", "trends", "over time", "time series"],
+  "calendarKind.workday": ["workday", "workdays", "working day", "working days", "business day", "business days"],
+  "calendarKind.offday": ["offday", "offdays", "off day", "off days", "non-working day", "non-working days"],
+  "calendarKind.holiday": ["holiday", "holidays", "public holiday", "public holidays"],
   "period.today": ["today"],
   "period.yesterday": ["yesterday"],
   "period.day_minus_two": ["the day before yesterday", "day before yesterday"],

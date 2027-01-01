@@ -282,6 +282,29 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"business days", "working days", "workdays"})
+    void keepsTheCalendarKindEvenWithoutACount(String days) {
+        var text = "sales last month on " + days;
+        assertThat(verify(text, "last_month", ",\"days\":\"workday\"").days()).isEqualTo("workday");
+        assertThatThrownBy(() -> verify(text, "last_month"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "last_month", ",\"days\":\"offday\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"trend", "trends", "over time"})
+    void keepsRequiredTrendGrain(String word) {
+        String text = "sales last 7 days " + word;
+        assertThat(verify(text, "last_n_days", ",\"n\":7,\"grain\":\"day\"").grain())
+                .isEqualTo("day");
+        assertThatThrownBy(() -> verify(text, "last_n_days", ",\"n\":7"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "last_n_days", ",\"n\":7,\"grain\":\"year\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();

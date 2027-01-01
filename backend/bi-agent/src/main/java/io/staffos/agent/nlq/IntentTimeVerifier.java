@@ -46,21 +46,21 @@ final class IntentTimeVerifier {
     private static final Pattern GRAIN_WORD = LanguageWindow.words(TIME_WORDS.rxGroup("grain"));
     private static final Pattern EXCLUDE =
             LanguageWindow.words(Vocabulary.of("conditions").rx("filter.exclude") + "|not");
-    private static final Pattern TREND_CUE = Pattern.compile("(?iu)趋势|走势|曲线|trend|over\\s+time");
+    private static final Pattern TREND_CUE = LanguageWindow.words(TIME_WORDS.rx("series.trend"));
     private static final Pattern MONTH_CUE = monthCuePattern();
     private static final Pattern DROP_GRAIN =
             Pattern.compile("(?:去掉|取消|不看|不按)[^，,。；;]{0,6}(?:趋势|走势|分期|[日天周月季年])");
     private static final Pattern DROP_COMPARE =
             Pattern.compile("(?:去掉|取消|不看|不要)[^，,。；;]{0,6}(?:同期|同比|环比|对比)");
-    private static final Pattern EN_WORKDAY = Pattern.compile("(?i)\\bworkdays?\\b");
-    private static final Pattern EN_OFFDAY = Pattern.compile("(?i)\\boffdays?\\b");
-    private static final Pattern EN_HOLIDAY = Pattern.compile("(?i)\\bholidays?\\b");
+    private static final Pattern CALENDAR_DAY =
+            LanguageWindow.words(TIME_WORDS.rxGroup("calendarKind"));
     private static final Pattern COUNTED_DAYS =
             LanguageWindow.words(
                     "(?:[0-9]+|(?:"
                             + TIME_WORDS.rx("rolling.start")
-                            + ")(?: +[a-z0-9]+)?) +(?:(?:business|working|non-working)"
-                            + " +days?|(?:workday|offday|holiday)s?)");
+                            + ")(?: +[a-z0-9]+)?) +(?:"
+                            + TIME_WORDS.rxGroup("calendarKind")
+                            + ")");
 
     private IntentTimeVerifier() {}
 
@@ -149,27 +149,16 @@ final class IntentTimeVerifier {
         String grain = validatedEnum(rawGrain, GRAINS, "不支持的时间粒度: ");
         boolean dropped = DROP_GRAIN.matcher(question).find();
         String explicitGrain = dropped ? null : explicitGrain(question, askedRange);
-        if (grain == null) {
-            String prevGrain = followUp && prev != null && !dropped ? prev.grain() : null;
-            if (explicitGrain != null && !explicitGrain.equals(prevGrain)) {
-                throw new VerificationException(
-                        "原问题明确要求按 " + explicitGrain + " 粒度统计，请提供 time.grain");
+        String old = followUp && prev != null && !dropped ? prev.grain() : null;
+        String required = explicitGrain == null ? old : explicitGrain;
+        String actual = grain == null ? old : grain;
+        if (!Objects.equals(required, actual)) {
+            if (required == null) {
+                throw new VerificationException("原问题未要求按时间粒度分期或看趋势，请省略 time.grain");
             }
-            return prevGrain;
+            throw new VerificationException("time.grain 与原问题要求的粒度(" + required + ")不一致");
         }
-        if (dropped) {
-            throw new VerificationException("原问题已取消按时间分期或趋势统计，请省略 time.grain");
-        }
-        if (explicitGrain != null && !explicitGrain.equals(grain)) {
-            throw new VerificationException(
-                    "time.grain(" + grain + ") 与原问题要求的粒度(" + explicitGrain + ")不一致");
-        }
-        if (explicitGrain == null
-                && !TREND_CUE.matcher(question).find()
-                && (!followUp || prev == null || !grain.equals(prev.grain()))) {
-            throw new VerificationException("原问题未要求按时间粒度分期或看趋势，请省略 time.grain");
-        }
-        return grain;
+        return actual;
     }
 
     private static @Nullable String resolveCompare(
@@ -259,7 +248,7 @@ final class IntentTimeVerifier {
             String question, TimePhrases.@Nullable Range askedRange) {
         var words = GRAIN_WORD.matcher(question);
         if (!words.find()) {
-            return TimePhrases.grain(question, askedRange);
+            return TimePhrases.grain(TREND_CUE.matcher(question).replaceAll("趋势"), askedRange);
         }
         String grain = TIME_WORDS.meaning("grain", words.group());
         while (words.find()) {
@@ -278,14 +267,9 @@ final class IntentTimeVerifier {
         } else if (question.matches("(?s).*(?:工作日|休息日|法定假日|节假日).*")) {
             throw new VerificationException("无法核实日历口径");
         }
-        if (EN_WORKDAY.matcher(question).find()) {
-            kinds.add(TimeSpec.WORKDAY);
-        }
-        if (EN_OFFDAY.matcher(question).find()) {
-            kinds.add(TimeSpec.OFFDAY);
-        }
-        if (EN_HOLIDAY.matcher(question).find()) {
-            kinds.add(TimeSpec.HOLIDAY);
+        var day = CALENDAR_DAY.matcher(question);
+        while (day.find()) {
+            kinds.add(TIME_WORDS.meaning("calendarKind", day.group()));
         }
         if (kinds.size() > 1 || !kinds.isEmpty() && EXCLUDE.matcher(question).find()) {
             throw new VerificationException("请明确唯一的日历口径");
