@@ -183,7 +183,8 @@ final class TraceSink {
                     Thread.currentThread().interrupt();
                     loss("shutdown");
                 } catch (IOException | RuntimeException ignored) {
-                    loss("transport");
+                    // 停止时关闭客户端引起的连接错误可能先于中断到达，仍属于停止造成的丢弃。
+                    loss(writer.isShutdown() ? "shutdown" : "transport");
                 }
             });
         } catch (RuntimeException unavailable) {
