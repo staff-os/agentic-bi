@@ -285,16 +285,16 @@ export function matches(report, snapshot) {
   const required = [...guards]
   const jobs = plan(snapshot.paths, report.mode)
   if (!isDeepStrictEqual(report.plan, jobs)) return false
-  if (jobs.backend) {
-    required.push('Docker 可用性', '后端完整验证', 'SQL 和 API 快照')
-    try { requireTests(report.classes) } catch { return false }
-  }
-  if (jobs.web) required.push('frontend check')
   if (jobs.agent) required.push('评分规则', '本地执行器', '基线回放', '历史回放', '逐题比较', '当前回放')
-  if (jobs.browser) {
-    if (!jobs.backend) required.push('浏览器后端构建')
-    required.push('Maven 预取', 'frontend ci', 'frontend build', 'e2e ci', 'e2e lint', 'e2e type-check',
-      'e2e check:scenarios', '启动测试', 'Chromium', '默认场景清单')
+  if (jobs.backend) required.push('Maven 预取')
+  if (jobs.web) required.push('frontend ci', 'frontend build')
+  if (jobs.e2e) required.push('e2e ci', 'e2e lint', 'e2e type-check', 'e2e check:scenarios')
+  if (!jobs.full) {
+    if (jobs.backend) required.push('后端快速检查')
+    if (jobs.web) required.push('frontend lint', 'frontend format:check')
+  } else {
+    required.push('Docker 可用性', '后端完整验证', 'SQL 和 API 快照', 'frontend check', '启动测试', 'Chromium', '默认场景清单')
+    try { requireTests(report.classes) } catch { return false }
     for (let n = 1; n <= 8; n++) required.push('浏览器 ' + n + '/8')
     if (!Array.isArray(report.scenarios) || !report.expected || report.scenarios.length !== report.expected ||
       new Set(report.scenarios).size !== report.expected) return false
@@ -302,7 +302,7 @@ export function matches(report, snapshot) {
   return required.every(name => report.steps.some(step => step.label === name))
 }
 
-export function remoteCommand(base, head, mode) {
+export function remoteCommand(base, head, mode, full = true) {
   if (!/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(head) || !['auto', 'full'].includes(mode)) {
     throw new Error('无效的远端预检参数')
   }
@@ -312,7 +312,8 @@ export function remoteCommand(base, head, mode) {
     'd=$(mktemp -d)', 'trap \'rm -rf -- "$d"\' EXIT',
     'cd "$d"', 'cat > source.bundle',
     'command -v flock >/dev/null || { echo "[预检] 测试机缺少 flock，无法串行排队" >&2; exit 1; }',
-    'lock="${BI_PRE_PR_LOCK:-$HOME/.cache/bi-pre-pr.lock}"',
+    // 快速检查只占用一两分钟，单独排队，不等正在运行的完整预检。
+    'lock="${BI_PRE_PR_LOCK:-$HOME/.cache/bi-pre-pr.lock}' + (full ? '' : '.quick') + '"',
     'mkdir -p "$(dirname "$lock")"',
     'exec 9>>"$lock"',
     'if ! flock -n 9; then echo "[预检] 测试机已有其他预检运行，正在排队等待…" >&2; if [ -n "${BI_PRE_PR_LOCK_TIMEOUT:-}" ]; then flock -w "$BI_PRE_PR_LOCK_TIMEOUT" 9 || { echo "[预检] 等待测试机预检锁超时" >&2; exit 1; }; else flock 9; fi; fi',
@@ -321,7 +322,7 @@ export function remoteCommand(base, head, mode) {
   ].join('; ')
 }
 
-function remote({ host, head, base }, mode) {
+function remote({ host, head, base, paths }, mode) {
   // 只打包当前提交可达的源码历史。测试机不需要开发者的 GitHub 令牌。
   const temp = mkdtempSync(join(tmpdir(), 'bi-pre-pr-'))
   const bundle = join(temp, 'source.bundle')
@@ -329,7 +330,7 @@ function remote({ host, head, base }, mode) {
     git('bundle', 'create', bundle, 'HEAD')
     const fd = openSync(bundle, 'r')
     try {
-      const command = remoteCommand(base, head, mode)
+      const command = remoteCommand(base, head, mode, plan(paths, mode).full)
       const result = spawnSync('ssh', ['-T', '-o', 'BatchMode=yes', host, command], {
         encoding: 'utf8', stdio: [fd, 'pipe', 'inherit'], maxBuffer: 8 * 1024 * 1024,
       })
@@ -353,8 +354,10 @@ function reusableReport(saved, state) {
   }
   const drift = checkDrift(saved.base, state.main, state.head, paths)
   if (!drift.ok) return { ok: false, reason: drift.reason }
-  return { ok: true, drifted: saved.base !== state.main, base: saved.base, currentBase: state.main, paths }
+  return { ok: true, drifted: saved.base !== state.main, base: saved.base, currentBase: state.main, paths, full: saved.plan.full }
 }
+
+const label = full => full ? '完整预检' : '快速预检'
 
 export function gate(mode, reuse, expectedHead) {
   const state = localState(expectedHead)
@@ -365,12 +368,12 @@ export function gate(mode, reuse, expectedHead) {
   if (reuse && existsSync(latest)) {
     const check = reusableReport(JSON.parse(readFileSync(latest, 'utf8')), state)
     if (check.ok) {
-      console.log('已核对本次预检 ' + latest)
+      console.log('已核对本次' + label(check.full) + ' ' + latest)
       if (check.drifted) {
         console.log('[预检] origin/main 已从 ' + check.base.slice(0, 8) + ' 无冲突推进至 ' +
           check.currentBase.slice(0, 8) + '，沿用本次通过结果；合并前仍由 GitHub 同步主线与 CI 把关')
       }
-      return { head: state.head, base: check.base, currentBase: check.currentBase, paths: check.paths, host: state.host }
+      return { head: state.head, base: check.base, currentBase: check.currentBase, paths: check.paths, host: state.host, full: check.full }
     }
     reuseReject = check.reason
   }
@@ -384,7 +387,8 @@ export function gate(mode, reuse, expectedHead) {
     writeFileSync(filename + '.tmp', readFileSync(filename))
     renameSync(filename + '.tmp', latest)
   }
-  console.log('预检报告 ' + filename)
+  const { full } = plan(candidate.paths, mode)
+  console.log(label(full) + '报告 ' + filename)
   save({ ...candidate, mode, passed: false })
   let report
   let currentBase = candidate.base
@@ -406,11 +410,12 @@ export function gate(mode, reuse, expectedHead) {
   }
   save(report)
   if (currentBase !== candidate.base) {
-    console.log('预检通过 ' + candidate.head + '，基线 ' + candidate.base + '（主线已无冲突推进至 ' + currentBase + '）')
+    console.log(label(full) + '通过 ' + candidate.head + '，基线 ' + candidate.base + '（主线已无冲突推进至 ' + currentBase + '）')
   } else {
-    console.log('预检通过 ' + candidate.head + '，基线 ' + candidate.base)
+    console.log(label(full) + '通过 ' + candidate.head + '，基线 ' + candidate.base)
   }
-  return { ...candidate, currentBase }
+  if (!full) console.log('单元、数据库和浏览器测试由 CI 执行，result 通过后才能合并')
+  return { ...candidate, currentBase, full }
 }
 
 function create(title, file) {
@@ -419,7 +424,7 @@ function create(title, file) {
   const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim()
   if (gh('api', 'user', '--jq', '.login') !== 'staff-os') throw new Error('GitHub 身份不符')
   const body = readFileSync(file, 'utf8')
-  const { head, base, currentBase, paths } = gate('auto', true)
+  const { head, base, currentBase, paths, full } = gate('auto', true)
   const sha = name => gh('api', 'repos/' + repo + '/git/ref/heads/' + name.split('/').map(encodeURIComponent).join('/'), '--jq', '.object.sha')
   if (git('branch', '--show-current') !== branch || sha(branch) !== head) throw new Error('远端分支或主线版本不符')
   let remoteMain = sha('main')
@@ -433,9 +438,10 @@ function create(title, file) {
   const existing = gh('pr', 'list', '-R', repo, '--head', branch, '--base', 'main', '--json', 'url,isCrossRepository',
     '--jq', 'map(select(.isCrossRepository == false))[0].url // empty')
   if (existing) return console.log('复用现有 PR ' + existing)
+  const passed = '\n\n' + label(full) + '通过' + (full ? '' : '，单元、数据库和浏览器测试以 CI 为准') + '。候选 `'
   const evidence = remoteMain === base
-    ? '\n\n预检通过。候选 `' + head + '`，基线 `' + base + '`。\n'
-    : '\n\n预检通过。候选 `' + head + '`，基线 `' + base + '`（创建 PR 时主线已无冲突推进至 `' + remoteMain + '`）。\n'
+    ? passed + head + '`，基线 `' + base + '`。\n'
+    : passed + head + '`，基线 `' + base + '`（创建 PR 时主线已无冲突推进至 `' + remoteMain + '`）。\n'
   execFileSync('gh', ['pr', 'create', '-R', repo, '--head', branch, '--base', 'main', '--title', title, '--body-file', '-'],
     { input: body + evidence, stdio: ['pipe', 'inherit', 'inherit'] })
 }

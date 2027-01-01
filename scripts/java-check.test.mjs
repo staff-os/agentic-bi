@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { changedModules, findings } from './java-check.mjs'
+import { changedFolders, changedModules, changedPackages, findings } from './java-check.mjs'
 
 const modules = ['bi-core', 'bi-engine', 'bi-agent']
 
@@ -10,6 +10,21 @@ test('只检查改动的模块，公共配置变化检查全部', () => {
   assert.deepEqual(changedModules(['backend/bi-core/pom.xml'], modules), ['bi-core'])
   assert.deepEqual(changedModules(['config/spotbugs/exclude.xml'], modules), modules)
   assert.deepEqual(changedModules(['backend/pom.xml'], modules), modules)
+})
+
+test('静态分析限定在改动的包，公共配置或模块依赖变化时分析全部', () => {
+  const agent = 'backend/bi-agent/src/main/java/io/staffos/agent/'
+  assert.deepEqual(changedPackages([agent + 'B.java', agent + 'A.java', agent + 'nlq/C.java',
+    'backend/bi-agent/src/test/java/io/staffos/x/T.java', 'docs/a.md']), ['io.staffos.agent.*', 'io.staffos.agent.nlq.*'])
+  for (const path of ['backend/pom.xml', 'backend/bi-agent/pom.xml', 'config/spotbugs/exclude.xml']) {
+    assert.deepEqual(changedPackages([agent + 'A.java', path]), [])
+  }
+})
+
+test('代码规范核对改动的目录并包含测试，规则变化时核对全部', () => {
+  const files = ['backend/bi-app/src/main/java/io/staffos/app/A.java', 'backend/bi-app/src/test/java/io/staffos/app/web/T.java', 'docs/a.md']
+  assert.deepEqual(changedFolders(files), ['io/staffos/app/*.java', 'io/staffos/app/web/*.java'])
+  for (const path of ['backend/pom.xml', 'config/checkstyle/checkstyle.xml']) assert.deepEqual(changedFolders([...files, path]), [])
 })
 
 const report = (total, body) => `<BugCollection version='4'>${body}<FindBugsSummary total_classes='2' total_bugs='${total}'></FindBugsSummary></BugCollection>`

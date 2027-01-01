@@ -50,7 +50,7 @@
 | `scripts/nlu`、`scripts/p4`、语义 IR 与多语言意图实验、盲测 | [多语言实验与盲测](docs/regression/experiments.md) |
 | 测试基类、`backend/verify.mjs`、CI、预检与钩子、镜像与部署、无人值守、Agent 评测 | [测试基座、CI 与交付工具](docs/regression/engineering.md) |
 
-预检按改动范围执行完整后端验证、前端检查和默认浏览器套件，领域文档中的测试清单用于开发时先行回归。**以下专项预检不会执行，命中时须另跑并在交付说明中报告**：
+推送前的预检只做快速检查，完整后端验证、前端单测和默认浏览器套件由 CI 执行。领域文档中的测试清单须在开发时先行回归。**以下专项预检和 CI 都不会执行，命中时须另跑并在交付说明中报告**：
 
 - `-Dbi.eval.nlu=true` 对照，以及 OFF、SHADOW、ACTIVE 的逐题比较
 - `scripts/nlu`、`scripts/p4`、`scripts/observability` 的 Python 单测，`deploy/observability` 的 `promtool` 检查
@@ -61,9 +61,9 @@
 
 ## 5. 构建与验证门禁
 
-**推送与建 PR 自动预检**。按[预检手册](docs/design/pre-pr.md)每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。仅向授权测试机发送已审阅的本项目提交。提交候选后执行 `node scripts/pre-pr.mjs --auto`，普通推送由 pre-push 核验版本，缺有效报告自动执行。获准建 PR 时统一用 `node scripts/pre-pr.mjs --create "标题" 仓库外正文文件`。修复、变基或主线更新后重新预检。不得跳过钩子、直接创建 PR 或拿快速检查、旧报告放行。[领域文档](#4-按改动范围读取回归规则)中的专项预检未覆盖时另跑。
+**推送与建 PR 自动预检**。按[预检手册](docs/design/pre-pr.md)每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。仅向授权测试机发送已审阅的本项目提交。提交候选后执行 `node scripts/pre-pr.mjs --auto`，普通推送由 pre-push 核验版本，缺有效报告自动执行。获准建 PR 时统一用 `node scripts/pre-pr.mjs --create "标题" 仓库外正文文件`。修复、变基或主线更新后重新预检。改动预检、CI、测试编排或数据库容器测试时自动执行完整预检，也可用 `--full` 主动执行。CI 的 `result` 通过后才能合并。不得跳过钩子、直接创建 PR 或拿 `--quick`、旧报告放行。[领域文档](#4-按改动范围读取回归规则)中的专项预检未覆盖时另跑。
 
-后端必须覆盖 SpotBugs、契约、SQL 快照和 Docker 测试。
+合并前后端必须覆盖 SpotBugs、契约、SQL 快照和 Docker 测试。
 
 - **前端门禁**（在 `frontend/` 下执行）：
   ```bash

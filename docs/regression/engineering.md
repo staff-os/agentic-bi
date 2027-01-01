@@ -24,7 +24,7 @@
 
 ## 提交前 Java 检查与 PR 规模
 
-修改 `scripts/java-check.mjs` 时运行 `node --test scripts/java-check.test.mjs`，并在一个后端模块里临时写入“先判空再重复调用可空访问器”，确认命令失败且指出正确行号，删除后恢复通过。读到的条数必须与报告里的 `total_bugs` 一致，报告缺失、残缺或格式变化都要报错，不能当作没有问题。修改 `scripts/pr-size.mjs` 时运行 `node --test scripts/pr-size.test.mjs`。
+修改 `scripts/java-check.mjs` 时运行 `node --test scripts/java-check.test.mjs`，并在一个后端模块里临时写入“先判空再重复调用可空访问器”，确认命令失败且指出正确行号，删除后恢复通过。调整分析范围时，用历史提交 `a1d2cf26` 与完整分析对照，两者都应报出同样的 14 条。读到的条数必须与报告里的 `total_bugs` 一致，报告缺失、残缺或格式变化都要报错，不能当作没有问题。修改 `scripts/pr-size.mjs` 时运行 `node --test scripts/pr-size.test.mjs`。
 
 ## 测试环境部署
 
@@ -42,7 +42,9 @@
 
 ## 预检、钩子与 Maven 预取
 
-修改 `.githooks/shared-pre-push` 后重新执行 `--install-shared`，已安装的副本不会自动更新。修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、测试机 `flock` 串行排队、动态端口分配与释放、`origin/main` 漂移判定（无冲突放行、同文件/冲突/门禁变更阻断）和分片并集。
+调整快速预检的范围时，先确认移出的检查已计入 CI 的 `result`。密钥扫描必须留在推送前。CI 无法验证检查脚本自身的改动，这类路径须保留在 `plan` 的完整预检名单里。
+
+修改 `.githooks/shared-pre-push` 后重新执行 `--install-shared`，已安装的副本不会自动更新。修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、测试机 `flock` 串行排队（快速与完整预检分开排队）、动态端口分配与释放、`origin/main` 漂移判定（无冲突放行、同文件/冲突/门禁变更阻断）和分片并集。
 
 ## 镜像发布与部署
 
