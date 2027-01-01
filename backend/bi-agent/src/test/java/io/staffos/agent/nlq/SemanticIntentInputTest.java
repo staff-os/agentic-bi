@@ -457,6 +457,19 @@ class SemanticIntentInputTest {
                 .isEqualTo("week");
     }
 
+    @Test
+    void namedReferenceMustFitTheRequestedShift() {
+        assertThatThrownBy(() -> verify("本月销售额比上周", "this_month", ",\"compare\":\"mom\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify("本周销售额比上月", "this_week", ",\"compare\":\"wow\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify("上月销售额比上月", "last_month", ",\"compare\":\"mom\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(verify("本周销售额比上周", "this_week", ",\"compare\":\"wow\"").compare())
+                .isEqualTo("wow");
+        assertThat(verify("今天销售额比昨天", "today", ",\"compare\":\"dod\"").compare()).isEqualTo("dod");
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();

@@ -88,7 +88,7 @@ final class TimePhrases {
     /** The period a figure is compared with, which is not the period asked for. */
     private static final String REFERENCE = "(?:上上?个?(?:周|星期|礼拜|月|季度)|前一天|前天|前一周|昨[天日]|去年)";
 
-    private static final Pattern COMPARED_WITH =
+    static final Pattern COMPARED_WITH =
             Pattern.compile(
                     "(?:[和与跟同比较]|相比)?(?:去年|上年)同期|(?<!占)(?:比|较)于?"
                             + REFERENCE

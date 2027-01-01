@@ -214,6 +214,7 @@ final class IntentTimeVerifier {
             throw new VerificationException("无法核实对比周期，请明确期间和比较方式");
         }
         String asked = TimePhrases.compare(question, period, day);
+        checkReference(question, period, day, asked);
         var matcher = LanguageWindow.COMPARE.matcher(question);
         if (!matcher.find()) {
             if (LanguageWindow.words(TIME_WORDS.rx("comparison.start")).matcher(question).find()) {
@@ -238,6 +239,41 @@ final class IntentTimeVerifier {
             throw new VerificationException("无法确认唯一的对比方式，请明确比较周期");
         }
         return mode;
+    }
+
+    /** 对照期必须与主期间相邻且单位一致，不能只根据主期间推测比较方式。 */
+    private static void checkReference(
+            String text, TimePhrases.@Nullable Range period, Day day, @Nullable String mode) {
+        var references = TimePhrases.COMPARED_WITH.matcher(text);
+        if (!references.find()) {
+            return;
+        }
+        String word = references.group();
+        if (references.find() || mode == null) {
+            throw new VerificationException("请指定唯一可核实的参照期间");
+        }
+        if ("yoy".equals(mode) && (word.contains("去年") || word.contains("上年"))) {
+            return;
+        }
+        if (period == null || period.cutoffPeriod() != null) {
+            throw new VerificationException("无法核实参照期间");
+        }
+        var reference = TimePhrases.range(word, day);
+        String before = reference == null ? null : reference.relative();
+        String current = period.relative();
+        boolean matches =
+                switch (mode) {
+                    case "mom" -> "this_month".equals(current) && "last_month".equals(before);
+                    case "wow" -> "this_week".equals(current) && "last_week".equals(before);
+                    case "dod" ->
+                            "today".equals(current) && "yesterday".equals(before)
+                                    || "yesterday".equals(current) && word.endsWith("前天")
+                                    || word.endsWith("前一天");
+                    default -> false;
+                };
+        if (!matches) {
+            throw new VerificationException("参照期间与查询的对比范围不一致");
+        }
     }
 
     private static @Nullable String resolveDays(
