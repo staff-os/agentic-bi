@@ -31,6 +31,7 @@ final class IntentTimeVerifier {
                     "this_quarter",
                     "last_quarter",
                     "this_year",
+                    "ytd",
                     "last_year",
                     "last_n_days",
                     "last_n_weeks",
@@ -241,12 +242,17 @@ final class IntentTimeVerifier {
 
     private static @Nullable String explicitGrain(
             String question, TimePhrases.@Nullable Range askedRange) {
-        String fromPhrases = TimePhrases.grain(question, askedRange);
-        if (fromPhrases != null) {
-            return fromPhrases;
+        var words = GRAIN_WORD.matcher(question);
+        if (!words.find()) {
+            return TimePhrases.grain(question, askedRange);
         }
-        var m = GRAIN_WORD.matcher(question);
-        return m.find() ? TIME_WORDS.meaning("grain", m.group()) : null;
+        String grain = TIME_WORDS.meaning("grain", words.group());
+        while (words.find()) {
+            if (!grain.equals(TIME_WORDS.meaning("grain", words.group()))) {
+                throw new VerificationException("请明确唯一的时间粒度");
+            }
+        }
+        return grain;
     }
 
     private static @Nullable String askedDayKind(String question) {
@@ -283,6 +289,12 @@ final class IntentTimeVerifier {
             boolean followUp,
             boolean mentionedTime) {
         QuestionFrame prev = turn.previous();
+        if (time.range() != null && (time.start() != null || time.end() != null)) {
+            throw new VerificationException("绝对日期与相对时间范围不能同时指定");
+        }
+        if (time.n() != null && (time.range() == null || !time.range().startsWith("last_n_"))) {
+            throw new VerificationException("仅滚动时间范围可以指定期数");
+        }
         boolean hasRange = time.range() != null || time.start() != null || time.end() != null;
         if (!hasRange) {
             return handleOmittedRange(prev, followUp, mentionedTime);
@@ -360,37 +372,9 @@ final class IntentTimeVerifier {
         var resolver = new TimeResolver(clock, utc, 1);
         var exp = resolver.resolve(new TimeSpec(null, null, expTr, List.of(), null, null, null));
         var act = resolver.resolve(new TimeSpec(null, null, actTr, List.of(), null, null, null));
-        boolean matches =
-                exp.start().equals(act.start())
-                        && (exp.end().equals(act.end())
-                                || isSameOpenCalendarPeriod(asked, day, exp.end(), act.end()));
-        if (!matches) {
+        if (!exp.start().equals(act.start()) || !exp.end().equals(act.end())) {
             throw new VerificationException("时间范围与原问题指定的时间段冲突，请严格按原问题时间段设置 time");
         }
-    }
-
-    private static boolean isSameOpenCalendarPeriod(
-            TimePhrases.Range asked, Day day, LocalDate expEnd, LocalDate actEnd) {
-        if (!actEnd.isAfter(expEnd)) {
-            return false;
-        }
-        String rel = asked.relative();
-        if ("this_year".equals(rel) || "ytd".equals(rel)) {
-            return actEnd.equals(LocalDate.of(expEnd.getYear(), 12, 31));
-        }
-        if ("this_month".equals(rel)) {
-            return actEnd.equals(expEnd.withDayOfMonth(expEnd.lengthOfMonth()));
-        }
-        if ("this_quarter".equals(rel)) {
-            int qEndMonth = ((expEnd.getMonthValue() - 1) / 3 + 1) * 3;
-            LocalDate qEnd = LocalDate.of(expEnd.getYear(), qEndMonth, 1);
-            return actEnd.equals(qEnd.withDayOfMonth(qEnd.lengthOfMonth()));
-        }
-        Dates askedDates = asked.dates();
-        return askedDates != null
-                && asked.label().matches("[0-9]{4}年")
-                && askedDates.end().equals(day.date())
-                && actEnd.equals(LocalDate.of(expEnd.getYear(), 12, 31));
     }
 
     private static TimeRangeValues parseAbsoluteRange(

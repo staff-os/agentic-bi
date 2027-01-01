@@ -176,6 +176,52 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @Test
+    void explicitGrainTakesPriorityOverTrendDefault() {
+        var text = "去年按年销售额趋势";
+        assertThat(verify(text, "last_year", ",\"grain\":\"year\"").grain()).isEqualTo("year");
+        assertThatThrownBy(() -> verify(text, "last_year", ",\"grain\":\"week\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify("去年按月和按年销售额", "last_year", ",\"grain\":\"year\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"今年销售额", "年初至今销售额", "sales this year"})
+    void yearToDateEndsOnBusinessDay(String text) {
+        assertThat(verify(text, "ytd").relative()).isEqualTo("ytd");
+        assertThatThrownBy(() -> absolute(text, "2026-01-01", "2026-12-31"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void sameCalendarPeriodCannotExtendARequestedCutoff() {
+        assertThatThrownBy(() -> verify("本月销售额", "this_month", ",\"n\":1"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() ->
+                        verify(
+                                "本月销售额",
+                                "last_month",
+                                ",\"start\":\"2026-12-01\",\"end\":\"2026-12-15\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> absolute("本月销售额", "2026-12-01", "2026-12-31"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> absolute("本季度销售额", "2026-10-01", "2026-12-31"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    private static void absolute(String text, String start, String end) {
+        var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
+        assertThat(spec).isNotNull();
+        IntentTimeVerifier.verify(
+                text,
+                spec.time(),
+                Turn.NEW,
+                false,
+                DemoModel.steward("sam"),
+                () -> LocalDate.of(2026, 12, 15));
+    }
+
     private static IntentTimeVerifier.ResolvedTimeIntent verify(String question, String range) {
         return verify(question, range, "");
     }
