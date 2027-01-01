@@ -49,7 +49,8 @@ final class SemanticIntentVerifier {
         if (intent.status() != SemanticIntent.Status.EXECUTABLE) {
             return buildClarification(question, intent, model, scope);
         }
-        SemanticIntent.QuerySpec spec = requireSpec(intent);
+        var spec = requireSpec(intent);
+        var prev = intent.followUp() ? turn.previous() : null;
         if (spec.detail()) {
             throw new VerificationException("当前结构化语义查询不支持 detail=true 逐条明细模式");
         }
@@ -58,8 +59,7 @@ final class SemanticIntentVerifier {
         TargetDatasets target = resolveDatasets(spec.dataset(), boundMetrics, model, scope);
         List<String> dimKeys =
                 resolveDimensions(spec.dimensions(), target.datasets(), model, scope);
-        dimKeys =
-                inheritDimensions(question, dimKeys, turn, intent.followUp(), target, model, scope);
+        dimKeys = inheritDimensions(question, dimKeys, prev, target, model, scope);
         if (target.crossFact()) {
             verifyCrossFact(boundMetrics, target.datasets(), dimKeys, spec.time(), model);
         }
@@ -67,14 +67,7 @@ final class SemanticIntentVerifier {
         try {
             boundFilters =
                     IntentFilterBinder.bindAll(
-                            question,
-                            intent.followUp() ? turn.previous() : null,
-                            spec,
-                            target,
-                            boundMetrics,
-                            model,
-                            scope,
-                            queries);
+                            question, prev, spec, target, boundMetrics, model, scope, queries);
             boundFilters =
                     IntentFilterBinder.inheritFollowUp(
                             question, boundFilters, turn, intent.followUp(), target, model, scope);
@@ -84,16 +77,14 @@ final class SemanticIntentVerifier {
                 verifySharedDimensions(
                         List.copyOf(boundFilters.excluded().keySet()), target.datasets());
             }
-            if (turn.previous() != null && intent.followUp()) {
+            if (prev != null) {
                 IntentFilterBinder.verifyInherited(boundFilters, target, model, scope, queries);
             }
         } catch (IntentFilterBinder.NoMemberEvidence missing) {
             return new ParseOutcome.Clarify(
                     "无法在全部目标数据集核实筛选取值，请确认筛选条件或缩小数据范围。", "revise", question, List.of());
         }
-        var evidence =
-                IntentDerivation.read(
-                        question, model, scope, intent.followUp() ? turn.previous() : null);
+        var evidence = IntentDerivation.read(question, model, scope, prev);
         ResolvedTimeIntent time =
                 IntentTimeVerifier.verify(
                         evidence.streak() == null ? question : evidence.plain(),
@@ -102,76 +93,28 @@ final class SemanticIntentVerifier {
                         intent.followUp(),
                         new LanguageCatalog(model, scope, false),
                         queries);
-        DerivedPlan derivedPlan =
-                verifyDerived(
-                        spec.derived(),
-                        metricKeys,
-                        dimKeys,
-                        time,
-                        spec.orderBy(),
-                        spec.limit(),
-                        evidence);
-        derivedPlan =
-                inheritDerived(
-                        question,
-                        derivedPlan,
-                        spec.derived(),
-                        turn,
-                        intent.followUp(),
-                        metricKeys,
-                        dimKeys,
-                        time);
-        String calc = derivedPlan.calc();
-        List<Threshold> thresholds = verifyHaving(spec.having(), boundMetrics, dimKeys, time, calc);
-        thresholds =
-                inheritHaving(
-                        question,
-                        thresholds,
-                        turn,
-                        intent.followUp(),
-                        metricKeys,
-                        dimKeys,
-                        time,
-                        calc);
-        Extra.Streak streak = derivedPlan.streak();
-        IntentOrder.OrderPlan order =
-                IntentOrder.verifyOrder(
-                        spec.orderBy(),
-                        spec.limit(),
-                        spec.derived(),
-                        metricKeys,
-                        dimKeys,
-                        time.grain(),
-                        time.compare(),
-                        calc,
-                        thresholds);
-        order =
-                IntentOrder.inheritOrder(
-                        question,
-                        order,
-                        spec,
-                        turn,
-                        intent.followUp(),
-                        new IntentOrder.OrderContext(
-                                metricKeys,
-                                dimKeys,
-                                time.grain(),
-                                time.compare(),
-                                calc,
-                                thresholds));
-        QuestionFrame frame =
+        var current = verifyDerived(spec, metricKeys, dimKeys, time, evidence);
+        var plan =
+                inheritDerived(question, current, spec.derived(), prev, metricKeys, dimKeys, time);
+        var calc = plan.calc();
+        var submitted = verifyHaving(spec.having(), boundMetrics, dimKeys, time, calc);
+        var thresholds = inheritHaving(question, submitted, prev, metricKeys, dimKeys, time, calc);
+        var ctx =
+                new IntentOrder.OrderContext(
+                        metricKeys, dimKeys, time.grain(), time.compare(), calc, thresholds);
+        var order = IntentOrder.resolve(question, spec, prev, ctx);
+        var frame =
                 assembleFrame(
-                        metricKeys, dimKeys, boundFilters, thresholds, time, calc, streak, order);
+                        metricKeys,
+                        dimKeys,
+                        boundFilters,
+                        thresholds,
+                        time,
+                        calc,
+                        plan.streak(),
+                        order);
         frame = evidence.check(frame, model, scope, Day.of(queries, scope));
-        return compileAndWrap(
-                question,
-                frame,
-                target.crossFact(),
-                intent.followUp(),
-                model,
-                scope,
-                turn,
-                queries);
+        return compileAndWrap(question, frame, target.crossFact(), model, scope, prev, queries);
     }
 
     private static SemanticIntent.QuerySpec requireSpec(SemanticIntent intent) {
@@ -221,10 +164,9 @@ final class SemanticIntentVerifier {
             String question,
             QuestionFrame frame,
             boolean crossFact,
-            boolean followUpFlag,
             SemanticModel model,
             Scope scope,
-            Turn turn,
+            @Nullable QuestionFrame prev,
             QueryService queries) {
         Dates frameDates = frame.dates();
         Dates.Holiday frameHoliday = frameDates == null ? null : frameDates.holiday();
@@ -261,9 +203,7 @@ final class SemanticIntentVerifier {
         if (restored == null || !restored.toQuery().equals(query)) {
             throw new VerificationException("生成的查询包含追问帧无法完整还原的条件");
         }
-        QuestionFrame prev = turn.previous();
-        ParseOutcome.FollowUp followUp =
-                prev != null && followUpFlag ? FollowUps.difference(prev, frame, model) : null;
+        var followUp = prev == null ? null : FollowUps.difference(prev, frame, model);
         List<String> understood = new ArrayList<>(FrameText.understood(frame, model));
         understood.add(0, followUp != null ? "由模型解析追问" : "由模型解析为语义查询");
         return new ParseOutcome.Understood(
@@ -290,13 +230,9 @@ final class SemanticIntentVerifier {
             List<String> candidates, SemanticModel model, Scope scope) {
         List<String> names = new ArrayList<>();
         for (String cand : candidates) {
-            model.metric(cand)
-                    .filter(m -> SemanticSearch.queryable(model, m, scope))
-                    .map(Metric::name)
-                    .ifPresent(name -> IntentFilterBinder.addUnique(names, name));
             model.metrics().stream()
                     .filter(m -> SemanticSearch.queryable(model, m, scope))
-                    .filter(m -> m.name().equalsIgnoreCase(cand))
+                    .filter(m -> m.key().equals(cand) || m.name().equalsIgnoreCase(cand))
                     .map(Metric::name)
                     .forEach(name -> IntentFilterBinder.addUnique(names, name));
             model.dimension(cand)
@@ -328,14 +264,7 @@ final class SemanticIntentVerifier {
 
     private static List<Metric> resolveMetrics(
             List<String> rawMetrics, SemanticModel model, Scope scope) {
-        List<Metric> bound = new ArrayList<>();
-        for (String raw : rawMetrics) {
-            Metric m = resolveMetric(raw, model, scope);
-            if (!bound.contains(m)) {
-                bound.add(m);
-            }
-        }
-        return bound;
+        return rawMetrics.stream().map(raw -> resolveMetric(raw, model, scope)).distinct().toList();
     }
 
     private static Metric resolveMetric(String raw, SemanticModel model, Scope scope) {
@@ -359,14 +288,10 @@ final class SemanticIntentVerifier {
 
     private static List<String> resolveDimensions(
             List<String> rawDims, List<Dataset> datasets, SemanticModel model, Scope scope) {
-        List<String> keys = new ArrayList<>();
-        for (String raw : rawDims) {
-            Dimension d = resolveDimension(raw, datasets, model, scope);
-            if (!keys.contains(d.key())) {
-                keys.add(d.key());
-            }
-        }
-        return keys;
+        return rawDims.stream()
+                .map(raw -> resolveDimension(raw, datasets, model, scope).key())
+                .distinct()
+                .toList();
     }
 
     private static TargetDatasets resolveDatasets(
@@ -449,16 +374,14 @@ final class SemanticIntentVerifier {
     private record DerivedPlan(@Nullable String calc, Extra.@Nullable Streak streak) {}
 
     private static DerivedPlan verifyDerived(
-            List<SemanticIntent.DerivedIntent> derived,
+            SemanticIntent.QuerySpec spec,
             List<String> metricKeys,
             List<String> dimKeys,
             ResolvedTimeIntent time,
-            List<SemanticIntent.OrderIntent> orderBy,
-            @Nullable Integer limit,
             IntentDerivation evidence) {
         String calc = null;
         Extra.Streak streak = null;
-        for (var d : derived) {
+        for (var d : spec.derived()) {
             String expr = d.expr().replaceAll("\\s+", "");
             if (expr.startsWith("ratio(") && expr.endsWith(")")) {
                 verifyRatioOperands(expr, metricKeys);
@@ -478,7 +401,7 @@ final class SemanticIntentVerifier {
                 }
                 streak = evidence.requireStreak(expr, metricKeys, dimKeys);
             } else if (expr.startsWith("delta(") && expr.endsWith(")")) {
-                verifyDeltaDerived(d, expr, metricKeys, time, orderBy, limit);
+                verifyDeltaDerived(d, expr, metricKeys, time, spec.orderBy(), spec.limit());
             } else {
                 throw new VerificationException("当前不支持的派生计算表达式: " + d.expr());
             }
@@ -489,14 +412,11 @@ final class SemanticIntentVerifier {
     private static List<String> inheritDimensions(
             String question,
             List<String> dimKeys,
-            Turn turn,
-            boolean followUp,
+            @Nullable QuestionFrame prev,
             TargetDatasets target,
             SemanticModel model,
             Scope scope) {
-        QuestionFrame prev = turn.previous();
-        if (!followUp
-                || prev == null
+        if (prev == null
                 || !dimKeys.isEmpty()
                 || prev.dimensions().isEmpty()
                 || IntentFilterBinder.hasGroupDropCue(question)) {
@@ -521,14 +441,11 @@ final class SemanticIntentVerifier {
             String question,
             DerivedPlan current,
             List<SemanticIntent.DerivedIntent> rawDerived,
-            Turn turn,
-            boolean followUp,
+            @Nullable QuestionFrame prev,
             List<String> metricKeys,
             List<String> dimKeys,
             ResolvedTimeIntent time) {
-        QuestionFrame prev = turn.previous();
-        if (!followUp
-                || prev == null
+        if (prev == null
                 || !rawDerived.isEmpty()
                 || IntentFilterBinder.hasDerivedDropCue(question)) {
             return current;
@@ -631,15 +548,12 @@ final class SemanticIntentVerifier {
     private static List<Threshold> inheritHaving(
             String question,
             List<Threshold> thresholds,
-            Turn turn,
-            boolean followUp,
+            @Nullable QuestionFrame prev,
             List<String> metricKeys,
             List<String> dimKeys,
             ResolvedTimeIntent time,
             @Nullable String calc) {
-        QuestionFrame prev = turn.previous();
-        if (!followUp
-                || prev == null
+        if (prev == null
                 || prev.thresholds().isEmpty()
                 || IntentFilterBinder.hasHavingDropCue(question)
                 || (dimKeys.isEmpty() && time.grain() == null)) {

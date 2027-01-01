@@ -21,6 +21,17 @@ record IntentDerivation(
         Extra.@Nullable Streak streak) {
     private static final Vocabulary QUERY = Vocabulary.of("query");
 
+    private static final Vocabulary FOREIGN = QUERY.except("zh");
+    private static final Pattern SORT =
+            LanguageWindow.words(QUERY.rx("sort.ascending") + "|" + QUERY.rx("sort.descending"));
+    private static final Pattern RANK =
+            LanguageWindow.words(
+                    "("
+                            + FOREIGN.rx("rank.top")
+                            + "|"
+                            + FOREIGN.rx("rank.bottom")
+                            + ") *([1-9][0-9]{0,2})");
+
     static IntentDerivation read(
             String question, SemanticModel model, Scope scope, @Nullable QuestionFrame previous) {
         String text = LanguageInput.read(question).text();
@@ -58,32 +69,111 @@ record IntentDerivation(
     }
 
     QuestionFrame check(QuestionFrame frame, SemanticModel model, Scope scope, Day day) {
-        if ((frame.calc() != null || streak != null)
-                && hits.stream()
-                        .anyMatch(h ->
-                                h.kind() == Kind.METRIC && !frame.metrics().contains(h.key()))) {
-            throw new VerificationException("派生计算的指标与原问不一致");
-        }
+        checkMetrics(frame, model);
         checkFormula(frame, model, day);
-        if (QuestionFrame.AMOUNT.equals(frame.by())
-                && !(previous != null
-                        && previous.metrics().equals(frame.metrics())
-                        && QuestionFrame.AMOUNT.equals(previous.by()))) {
-            var conditions =
-                    Conditions.read(
-                            text,
-                            TimePhrases.without(plain, day),
-                            hits,
-                            frame.metrics(),
-                            frame.calc(),
-                            null,
-                            model,
-                            scope);
-            if (!QuestionFrame.AMOUNT.equals(conditions.rankedBy())) {
-                throw new VerificationException("原问未指定按变化量排名");
-            }
+        var noTime = TimePhrases.without(plain, day);
+        var conditions =
+                Conditions.read(
+                        text, noTime, hits, frame.metrics(), frame.calc(), null, model, scope);
+        if (!ordering(noTime, frame, previous, conditions)) {
+            throw new VerificationException("排序、排名依据或返回条数与原问不一致");
         }
         return checkStreak(frame, day);
+    }
+
+    private void checkMetrics(QuestionFrame frame, SemanticModel model) {
+        var requested =
+                hits.stream()
+                        .filter(h -> h.kind() == Kind.METRIC)
+                        .map(Hit::key)
+                        .distinct()
+                        .toList();
+        for (var key : requested) {
+            if (frame.metrics().contains(key)) {
+                continue;
+            }
+            var metric = model.metric(key).orElseThrow();
+            var c = IntentCatalogContext.defaultCaliber(model, metric);
+            var agg = c == null ? null : c.aggregation();
+            if (agg == null
+                    || frame.extra().rows().stream()
+                            .noneMatch(r -> r.field().equals(agg.field()))) {
+                throw new VerificationException("候选指标与原问不一致");
+            }
+        }
+        if (!requested.isEmpty()
+                && frame.metrics().stream()
+                        .anyMatch(k ->
+                                !requested.contains(k)
+                                        && (previous == null || !previous.metrics().contains(k)))) {
+            throw new VerificationException("候选包含未要求的指标");
+        }
+    }
+
+    static boolean ordering(
+            String text,
+            QuestionFrame frame,
+            @Nullable QuestionFrame previous,
+            Conditions conditions) {
+        var rank = Ranking.of(text.replaceAll("[前后]一个(?!名)", "")).by(conditions.rank());
+        Integer count = rank.top();
+        boolean ascending = rank.ascending();
+        var number = RANK.matcher(text);
+        if (count == null && number.find()) {
+            count = Integer.valueOf(number.group(2));
+            ascending = QUERY.is("rank.bottom", number.group(1));
+        }
+        var sort = SORT.matcher(text);
+        Boolean direction = SpokenOrder.mentioned(text);
+        if (sort.find()) {
+            direction = QUERY.is("sort.ascending", sort.group());
+            if (sort.find()) {
+                return false;
+            }
+        }
+        if (count != null) {
+            if (!count.equals(frame.top()) || !Objects.equals(frame.by(), conditions.rankedBy())) {
+                return false;
+            }
+            if (direction != null) {
+                ascending = direction;
+            } else if (previous != null
+                    && !IntentFilterBinder.hasOrderDropCue(text)
+                    && Objects.equals(previous.by(), frame.by())
+                    && previous.top() != null
+                    && text.matches(".*前[0-9一二两三四五六七八九十]+名?[。?？]?$")) {
+                ascending = previous.ascending();
+            }
+            return ascending == frame.ascending();
+        }
+        return orderWithoutNewLimit(text, frame, previous, direction);
+    }
+
+    private static boolean orderWithoutNewLimit(
+            String text,
+            QuestionFrame frame,
+            @Nullable QuestionFrame previous,
+            @Nullable Boolean direction) {
+        var top = frame.top();
+        var sorted = frame.extra().sorted();
+        if (top != null) {
+            return previous != null
+                    && !IntentFilterBinder.hasOrderDropCue(text)
+                    && Objects.equals(previous.by(), frame.by())
+                    && top.equals(previous.top())
+                    && frame.ascending() == (direction == null ? previous.ascending() : direction);
+        }
+        if (direction != null) {
+            return (direction ? Extra.LOWEST : Extra.HIGHEST).equals(sorted);
+        }
+        var end = Ranking.end(text);
+        if (end != null) {
+            return end.equals(sorted);
+        }
+        if (previous != null && !IntentFilterBinder.hasOrderDropCue(text)) {
+            return previous.top() == null && Objects.equals(previous.extra().sorted(), sorted);
+        }
+        return sorted == null;
     }
 
     private QuestionFrame checkStreak(QuestionFrame frame, Day day) {

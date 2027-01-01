@@ -76,6 +76,46 @@ class IntentDerivationTest {
         return answer;
     }
 
+    @Test
+    void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
+        String month = ",\"time\":{\"range\":\"this_month\"}";
+        String text = "本月各渠道GMV";
+        assertThat(verify(text, "\"gmv\"", "", month, Turn.NEW).frame().metrics())
+                .containsExactly("gmv");
+        assertThatThrownBy(() -> verify(text, "\"order_cnt\"", "", month, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "\"gmv\",\"order_cnt\"", "", month, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text + "和订单数", "\"gmv\"", "", month, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void ordinaryGroupsCannotBeTruncatedOrReorderedWithoutEvidence() {
+        String order =
+                ",\"time\":{\"range\":\"this_month\"},\"order_by\":[{\"field\":\"gmv\",\"desc\":true}]";
+        String ranked = order + ",\"limit\":1";
+        String text = "本月各渠道GMV";
+        assertThatThrownBy(() -> verify(text, "\"gmv\"", "", ranked, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "\"gmv\"", "", order, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text + "前2名", "\"gmv\"", "", ranked, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        var top = verify(text + "前1名", "\"gmv\"", "", ranked, Turn.NEW);
+        assertThat(top.query().limit()).isEqualTo(1);
+        assertThat(
+                        verify(
+                                        "上月呢",
+                                        "\"gmv\"",
+                                        "",
+                                        ",\"time\":{\"range\":\"last_month\"}",
+                                        new Turn(top.frame(), null))
+                                .query()
+                                .limit())
+                .isEqualTo(1);
+    }
+
     private static ParseOutcome.Understood single(String text, String expression, Turn turn) {
         return verify(text, "\"gmv\"", expression, "", turn);
     }

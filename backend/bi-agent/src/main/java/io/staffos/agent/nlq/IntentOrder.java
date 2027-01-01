@@ -22,16 +22,23 @@ final class IntentOrder {
             @Nullable String calc,
             List<Threshold> thresholds) {}
 
-    static OrderPlan inheritOrder(
+    static OrderPlan resolve(
             String question,
-            OrderPlan order,
             SemanticIntent.QuerySpec spec,
-            Turn turn,
-            boolean followUp,
+            @Nullable QuestionFrame prev,
             OrderContext ctx) {
-        QuestionFrame prev = turn.previous();
-        if (!followUp
-                || prev == null
+        var order =
+                verifyOrder(
+                        spec.orderBy(),
+                        spec.limit(),
+                        spec.derived(),
+                        ctx.metricKeys(),
+                        ctx.dimKeys(),
+                        ctx.grain(),
+                        ctx.compare(),
+                        ctx.calc(),
+                        ctx.thresholds());
+        if (prev == null
                 || !spec.orderBy().isEmpty()
                 || spec.limit() != null
                 || IntentFilterBinder.hasOrderDropCue(question)) {
