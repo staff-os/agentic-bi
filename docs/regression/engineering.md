@@ -36,6 +36,8 @@
 
 修改 `scripts/deliver.mjs` 时运行 `node --test scripts/deliver.test.mjs`，并对一个开放和一个已合并的 PR 只读核对 `live().read()` 的结果。覆盖起步时已落后、合并后中断再执行、同一提交重复申请复审三种情况。必需检查没有上报、审查对应旧提交、合并状态未知都只能继续等待，不能当作通过。
 
+交付回执覆盖同提交检查、合并树的文件内容与模式、改名和删除，以及该合并提交对应的主线 CI 和 API、Web 镜像摘要。使用 `--inspect` 只读核对真实 PR 的开放和合并状态。
+
 ## 预检、钩子与 Maven 预取
 
 修改 `.githooks/shared-pre-push` 后重新执行 `--install-shared`，已安装的副本不会自动更新。修改预检、钩子或 Maven 预取时运行 `node --test scripts/pre-pr.test.mjs`、`bash scripts/prepare-maven.test.sh` 和测试机全量预检，核对失败拦截、测试机 `flock` 串行排队、动态端口分配与释放、`origin/main` 漂移判定（无冲突放行、同文件/冲突/门禁变更阻断）和分片并集。
