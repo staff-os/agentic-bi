@@ -18,7 +18,7 @@ node scripts/pre-pr.mjs --install-shared bi-test
 - 只想让单个工作树使用另一台测试机时，在该工作树执行 `node scripts/pre-pr.mjs --install 测试机SSH别名`，它的设置优先于共享配置。该方式需要启用 extensions.worktreeConfig。
 - 停用共享入口时，删除 `git rev-parse --git-common-dir` 下的 `hooks/pre-push`，再执行 `git config --file 该目录/config --unset bi.preprHost`。
 
-测试机的临时目录必须可执行脚本。测试机需 Git、Node 24、npm、Python 3、JDK 21、Bash、flock（util-linux）、unzip 或 tar、Docker、Chromium 系统依赖、yamllint 1.35.1、codespell 2.4.1、Gitleaks 8.28 和 actionlint。可在测试账号的 `~/.config/bi-pre-pr/env` 设置 PATH、JAVA_HOME、Maven、Playwright 缓存路径，以及可选的 `BI_PRE_PR_LOCK`（默认 `$HOME/.cache/bi-pre-pr.lock`）和 `BI_PRE_PR_LOCK_TIMEOUT`（等待锁超时秒数）。不要写入令牌。每次使用新的临时目录和动态分配的空闲回环端口，不复用旧服务、JAR、dist 或浏览器报告。
+测试机的临时目录必须可执行脚本。测试机需 Git、Node 24、npm、Python 3、JDK 21、Bash、flock 和 unshare（util-linux）、ip（iproute2）、unzip 或 tar、Docker、Chromium 系统依赖、yamllint 1.35.1、codespell 2.4.1、Gitleaks 8.28 和 actionlint。可在测试账号的 `~/.config/bi-pre-pr/env` 设置 PATH、JAVA_HOME、Maven、Playwright 缓存路径，以及可选的 `BI_PRE_PR_LOCK`（默认 `$HOME/.cache/bi-pre-pr.lock`）和 `BI_PRE_PR_LOCK_TIMEOUT`（等待锁超时秒数）。不要写入令牌。每次使用新的临时目录和动态分配的空闲回环端口，不复用旧服务、JAR、dist 或浏览器报告。
 
 ## 使用
 
@@ -67,7 +67,7 @@ node scripts/pre-pr.mjs --create "变更标题" ../pr-body.md
 
 公共检查通过后，后端验证、前端、浏览器准备和按需评测并行执行。前端按 `npm ci → npm run build → npm run check` 排列，两个 TypeScript 编译步骤不会同时写同一增量文件。只需构建前端的任务仍按上表执行。
 
-后端整个打包步骤成功后通过进程消息确认 JAR 就绪。编排器还要收到前端构建成功、浏览器准备完成并核实两份产物，才会启动八个分片。分片可与测试和静态分析重叠执行。每片在启动前动态向系统申请 4 个互不重复且 IPv4/IPv6 均空闲的回环端口（并在释放探测句柄后再启动服务），空闲时领取下一片。分片失败仍会汇总其余结果，所有已启动任务退出后才清理副本。任何必需检查失败都不能放行，浏览器已通过也一样。
+后端整个打包步骤成功后通过进程消息确认 JAR 就绪。编排器还要收到前端构建成功、浏览器准备完成并核实两份产物，才会启动八个分片。分片可与测试和静态分析重叠执行。每片在只有回环网卡的独立网络命名空间中运行，避免后端 Docker 测试或同机其他容器增删网卡时，Chromium 以 `ERR_NETWORK_CHANGED` 中断请求、页面缺少样式。非 root 账号需允许创建用户命名空间，创建失败时该分片直接失败。每片在启动前动态向系统申请 4 个互不重复且 IPv4/IPv6 均空闲的回环端口（并在释放探测句柄后再启动服务），空闲时领取下一片。分片失败仍会汇总其余结果，所有已启动任务退出后才清理副本。任何必需检查失败都不能放行，浏览器已通过也一样。
 
 可见 CPU 数至少 32 且内存上限至少 64 GiB 的测试机默认启用[后端分组](backend-verification.md#预检并行模式)，其他机器沿用后端常规模式。浏览器默认同时跑 4 片，为数据库初始化和前端测试保留资源。可在测试账号环境文件中设置 `BI_PRE_PR_BROWSER_WORKERS` 为 1 到 8，改变并发上限不会减少场景。共享主机不要仅按 CPU 数开满并发。
 
