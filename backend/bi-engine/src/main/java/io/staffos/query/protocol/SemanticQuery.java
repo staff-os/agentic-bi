@@ -66,36 +66,115 @@ public record SemanticQuery(
                                         || "calculated_value".equals(d.name()));
     }
 
-    /** 仅替换时间条件，保留筛选树、排序、投影和上限。 */
-    public SemanticQuery withTime(TimeSpec next) {
-        return new SemanticQuery(
-                version,
-                dataset,
-                metrics,
-                derived,
-                dimensions,
-                filters,
-                having,
-                next,
-                orderBy,
-                limit,
-                options);
+    /** 从当前查询起步，只有显式设置的字段才会改变。构建时经原构造器复制集合。 */
+    public Editor edit() {
+        return new Editor(this);
     }
 
-    /** The same query with another row limit. */
+    public SemanticQuery withTime(TimeSpec next) {
+        return edit().time(next).build();
+    }
+
     public SemanticQuery withLimit(int rows) {
-        return new SemanticQuery(
-                version,
-                dataset,
-                metrics,
-                derived,
-                dimensions,
-                filters,
-                having,
-                time,
-                orderBy,
-                rows,
-                options);
+        return edit().limit(rows).build();
+    }
+
+    public static final class Editor {
+        private String version;
+        private @Nullable String dataset;
+        private List<MetricRef> metrics;
+        private List<Derived> derived;
+        private List<DimensionRef> dimensions;
+        private @Nullable FilterNode filters;
+        private @Nullable FilterNode having;
+        private @Nullable TimeSpec time;
+        private List<OrderBy> orderBy;
+        private @Nullable Integer limit;
+        private @Nullable Options options;
+
+        private Editor(SemanticQuery source) {
+            version = source.version();
+            dataset = source.dataset();
+            metrics = source.metrics();
+            derived = source.derived();
+            dimensions = source.dimensions();
+            filters = source.filters();
+            having = source.having();
+            time = source.time();
+            orderBy = source.orderBy();
+            limit = source.limit();
+            options = source.options();
+        }
+
+        public Editor version(String value) {
+            version = value;
+            return this;
+        }
+
+        public Editor dataset(@Nullable String value) {
+            dataset = value;
+            return this;
+        }
+
+        public Editor metrics(List<MetricRef> value) {
+            metrics = value;
+            return this;
+        }
+
+        public Editor derived(List<Derived> value) {
+            derived = value;
+            return this;
+        }
+
+        public Editor dimensions(List<DimensionRef> value) {
+            dimensions = value;
+            return this;
+        }
+
+        public Editor filters(@Nullable FilterNode value) {
+            filters = value;
+            return this;
+        }
+
+        public Editor having(@Nullable FilterNode value) {
+            having = value;
+            return this;
+        }
+
+        public Editor time(@Nullable TimeSpec value) {
+            time = value;
+            return this;
+        }
+
+        public Editor orderBy(List<OrderBy> value) {
+            orderBy = value;
+            return this;
+        }
+
+        public Editor limit(@Nullable Integer value) {
+            limit = value;
+            return this;
+        }
+
+        public Editor options(@Nullable Options value) {
+            options = value;
+            return this;
+        }
+
+        public SemanticQuery build() {
+            return new SemanticQuery(
+                    version,
+                    dataset,
+                    metrics,
+                    derived,
+                    dimensions,
+                    filters,
+                    having,
+                    time,
+                    orderBy,
+                    limit,
+                    options);
+        }
     }
 
     /**

@@ -16,6 +16,8 @@
 
 ## 归因计划与审查
 
+完整计算经 `QueryRows.rows()` 读取，取不全时拒绝或给出明确提示。用户指定前 N 名可按指定范围取全。展示分组或窗口、告警逐组判断用 `pageRows()`，保留截断证据。变更这些入口时联跑 QueryRowsTest、ArchitectureTest、EvolutionServiceTest、GoalActualsTest、MetricApiTest、ReconciliationTest 和 DashboardCalculationsTest。用预览入口替换下钻取数时，编译或架构门禁必须失败。
+
 修改归因计划或问数数据集选择逻辑时，回归 AgentServiceTest、AgentApiTest、PhaseThreeApiTest、@auto-analysis、@plan-isolation 和 @attribution-alert。核对工作台自动执行、主动停止、调整维度后的独立回放、变化不显著时提前结束和无指标数据集。归因工具的时间范围统一由 `ToolCall.range` 还原，相对时间和起止日期只能保留一种，滚动周期缺少 N 时必须报错，不得按 1 计算。新增带数字的分析工具时，证据须填写 `Evidence.period`，供审查核对日期；含贡献度的证据还须在 `ToolOutput.SHAPE` 中说明结构，审查自行重算，不得传入计算结果。修改审查或归因结论时回归 ReviewAgentTest、StructureReviewTest、ReviewsTest 和 AttributionGraphTest：错误归因在图谱开关任何模式下都必须为 0，结构说明不得进入会话事件，告警的自动分析不受 `BI_REVIEW_STRUCTURE` 影响。对比期检查统一使用 `Baseline`，缺数据时不得输出变化率结论，修改时回归 BaselineTest 和 @rolling-compare。修改维度拆解或逐层定位时另跑 DrilldownTest 和 LayeredDrillTest：拆解须经 `QueryService.page` 读取全部取值，不得用预览行计算贡献度，超过 200 个取值时不得给出变化最大的取值；逐层定位只用于可加指标，最多三层，不得据此判定原因。MCP 的 plan_attribution 仍只生成待确认计划。
 
 ## 图谱辅助归因
@@ -32,7 +34,7 @@
 
 ## 告警条件与异常跟踪
 
-修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，拆分后的每个取值都要判断，不受问数预览行数（`bi.limits.preview-rows`）影响，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
+修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，拆分后读到的每个取值都要判断，不受问数预览行数（`bi.limits.preview-rows`）影响，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
 
 ## 周报投递与全文访问
 

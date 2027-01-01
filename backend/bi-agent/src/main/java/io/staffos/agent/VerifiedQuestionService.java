@@ -462,19 +462,7 @@ public final class VerifiedQuestionService {
 
     /** The query as the semq/v1 parser reads it back; cache and timeout are the asker's business. */
     private String write(SemanticQuery q) {
-        SemanticQuery plain =
-                new SemanticQuery(
-                        q.version(),
-                        q.dataset(),
-                        q.metrics(),
-                        q.derived(),
-                        q.dimensions(),
-                        q.filters(),
-                        q.having(),
-                        q.time(),
-                        q.orderBy(),
-                        q.limit(),
-                        null);
+        SemanticQuery plain = q.edit().options(null).build();
         ObjectNode tree = json.valueToTree(plain);
         SemanticQuery.Options options = q.options();
         if (options != null) {

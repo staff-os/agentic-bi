@@ -5,10 +5,10 @@ import io.staffos.common.Scope;
 import io.staffos.monitor.AlertHistory.Judgement;
 import io.staffos.monitor.ConditionGroup.Match;
 import io.staffos.monitor.MonitorSpec.AlertSpec;
+import io.staffos.query.QueryRows;
 import io.staffos.query.QueryService;
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
-import io.staffos.query.result.FullRows;
 import io.staffos.query.result.QueryChecks;
 import io.staffos.query.result.QueryQuality;
 import io.staffos.query.result.QueryResult;
@@ -179,8 +179,9 @@ final class AlertEvaluator {
     }
 
     private Outcome evaluated(AlertSpec a, Scope scope, LocalDate today, QueryChecks trace) {
-        FullRows full = queries.page(query(a), scope);
-        QueryResult r = full.result();
+        // 分组数达到上限时仍逐个判断已读到的分组，但不能只看预览。
+        QueryRows page = queries.page(query(a), scope);
+        QueryResult r = page.result();
         OutputColumn metric =
                 r.columns().stream()
                         .filter(c -> "metric".equals(c.role()))
@@ -198,9 +199,9 @@ final class AlertEvaluator {
                         .findFirst()
                         .orElse(null);
         LocalDate[] period = a.grain().period(today);
-        Map<@Nullable Object, Judgement> judged = judge(a, scope, period[0], full, member);
+        Map<@Nullable Object, Judgement> judged = judge(a, scope, period[0], page, member);
         List<Check> checks = new ArrayList<>();
-        for (Map<String, Object> row : full.rows()) {
+        for (Map<String, Object> row : page.pageRows()) {
             Double value = Values.toDouble(row.get(metric.name()));
             Object raw = member == null ? null : row.get(member.name());
             List<Finding> findings = new ArrayList<>();
@@ -237,15 +238,19 @@ final class AlertEvaluator {
     }
 
     private Map<@Nullable Object, Judgement> judge(
-            AlertSpec a, Scope scope, LocalDate start, FullRows r, @Nullable OutputColumn member) {
-        if (!a.conditions().anomaly() || r.rows().isEmpty()) {
+            AlertSpec a,
+            Scope scope,
+            LocalDate start,
+            QueryRows page,
+            @Nullable OutputColumn member) {
+        if (!a.conditions().anomaly() || page.pageRows().isEmpty()) {
             return Map.of();
         }
         List<@Nullable Object> members = new ArrayList<>();
-        for (Map<String, Object> row : r.rows()) {
+        for (Map<String, Object> row : page.pageRows()) {
             members.add(member == null ? null : row.get(member.name()));
         }
-        if (member != null && !r.result().lineage().maskedFields().isEmpty()) {
+        if (member != null && !page.result().lineage().maskedFields().isEmpty()) {
             // Masked values cannot be looked up again, and two of them may read the same.
             Map<@Nullable Object, Judgement> out = new HashMap<>();
             members.forEach(m -> out.put(m, new Judgement(null, "拆分维度已脱敏，无法读取历史数据")));

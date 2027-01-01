@@ -146,7 +146,63 @@ def pair_up(expected, actual, chosen, places, ordered, strict):
     return found - {""}
 
 
-def align(names, expected, grid, places, ordered):
+def tie_column(gold, expected):
+    """只从封存的参考查询识别唯一的聚合排序键。复杂表达式和多重排序仍逐行检查。"""
+    sql = gold.get("sql")
+    if not isinstance(sql, str) or gold.get("sort") or (gold.get("query") or {}).get("order_by"):
+        return None
+    # 仅列表行按 SELECT 位置对应。去掉字符串常量后拒绝注释、子查询和多语句。
+    if isinstance(gold["rows"][0], dict):
+        return None
+    sql = re.sub(r"'(?:''|[^'])*'", "?", sql.strip().removesuffix(";")).lower()
+    if re.search(r"""['";]|--|/\*|\b(union|intersect|except)\b""", sql):
+        return None
+    if len(re.findall(r"\bselect\b|\border\s+by\b", sql)) != 2:
+        return None
+    field = r"[a-z_]\w*(?:\.[a-z_]\w*)?"
+    aggregate = rf"(?:count|sum|avg|min|max)\s*\(\s*(?:\*|{field})\s*\)"
+    match = re.fullmatch(
+        rf"select\s+(.+?)\s+from\s+.+?\border\s+by\s+({aggregate})"
+        r"(?:\s+(asc|desc))?(?:\s+limit\s+\d+)?", sql, re.S,
+    )
+    if not match:
+        return None
+    expressions = [value.strip() for value in match[1].split(",")]
+    if len(expressions) != len(expected[0]) or any(
+        not re.fullmatch(rf"{field}|{aggregate}", value) for value in expressions
+    ):
+        return None
+    keys = [i for i, expr in enumerate(expressions) if expr.replace(" ", "") == match[2].replace(" ", "")]
+    if len(keys) != 1:
+        return None
+    key = keys[0]
+    values = [row[key] for row in expected]
+    if not all(number(v) and math.isfinite(v) for v in values):
+        return None
+    return key if values == sorted(values, reverse=match[3] == "desc") else None
+
+
+def ranked_pairs(expected, actual, chosen, places, strict, key):
+    """按金标划定连续等值段。只在同段内一对一匹配，所有段共用同一列映射。"""
+    start, notes = 0, set()
+    while start < len(expected):
+        end = start + 1
+        value = expected[start][key]
+        while end < len(expected) and expected[end][key] == value:
+            end += 1
+        # 搜索列映射时排序列可能尚未选中，选中后必须核对原始值，不能靠舍入制造并列。
+        tied = end > start + 1 and (key >= len(chosen) or all(
+            number(row[chosen[key]]) and row[chosen[key]] == value for row in actual[start:end]
+        ))
+        found = pair_up(expected[start:end], actual[start:end], chosen, places, not tied, strict)
+        if found is None:
+            return None
+        notes |= found
+        start = end
+    return notes
+
+
+def align(names, expected, grid, places, ordered, key=None):
     """找出每列标注对应的结果列。先要求完全相同，再接受需要人工判断的差别。"""
     if len(expected) != len(grid.rows):
         return None
@@ -158,7 +214,10 @@ def align(names, expected, grid, places, ordered):
     def search(chosen, strict):
         notes = set()
         if chosen:
-            notes = pair_up(expected, grid.rows, chosen, places, ordered, strict)
+            if key is None:
+                notes = pair_up(expected, grid.rows, chosen, places, ordered, strict)
+            else:
+                notes = ranked_pairs(expected, grid.rows, chosen, places, strict, key)
             if notes is None:
                 return None
         if len(chosen) == width:
@@ -200,7 +259,8 @@ def match_rows(gold, result):
                 if any(v is not None and not number(v) for v in (row[column] for row in grid.rows)):
                     return None
         return pair_up(expected, grid.rows, chosen, places, ordered, True)
-    return align(names, expected, grid, places, ordered)
+    key = tie_column(gold, expected) if ordered else None
+    return align(names, expected, grid, places, ordered, key)
 
 
 def match_names(gold, result):

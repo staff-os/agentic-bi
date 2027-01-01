@@ -143,7 +143,7 @@ start() {
   done
   index_sha=$(dc "$sha" exec -T bi-web sha256sum /usr/share/nginx/html/index.html < /dev/null) || return 1
   [[ ${index_sha%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
-  BI_TEST_SHA=$sha python3 "$controller/smoke.py" "$root/env" "${index_sha%% *}" 2>&1 | tee -a "$report"
+  BI_TEST_SHA=$sha python3 "$controller/smoke.py" "$root/env" "${index_sha%% *}" "$report" 2>&1 | tee -a "$report"
 }
 
 deploy() {

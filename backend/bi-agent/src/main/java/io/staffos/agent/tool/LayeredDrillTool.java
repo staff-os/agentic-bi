@@ -1,5 +1,6 @@
 package io.staffos.agent.tool;
 
+import io.staffos.query.QueryRows;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
@@ -208,12 +209,13 @@ public final class LayeredDrillTool implements AnalysisTool {
             // 指标不支持这个维度，换下一个。取数失败不在此列，会使本步骤失败。
             return null;
         }
-        QueryResult r = queries.page(q, call.scope()).result();
-        if (r.truncated()) {
+        QueryRows page = queries.page(q, call.scope());
+        QueryResult r = page.result();
+        if (!page.complete()) {
             skipped.add(r.columns().getFirst().label());
             return null;
         }
-        if (r.rows().size() < 2 || !r.lineage().maskedFields().isEmpty()) {
+        if (page.rows().size() < 2 || !r.lineage().maskedFields().isEmpty()) {
             return null;
         }
         String column = r.columns().getFirst().name();
@@ -222,13 +224,15 @@ public final class LayeredDrillTool implements AnalysisTool {
                         call.nodeId() + "/" + (path.size() + 1),
                         "「" + path.getLast().value() + "」按" + r.columns().getFirst().label() + "拆解",
                         List.of(column, "current", "previous", "delta"),
-                        r.rows().stream().map(row -> cells(row, column, metric, compare)).toList(),
+                        page.rows().stream()
+                                .map(row -> cells(row, column, metric, compare))
+                                .toList(),
                         false,
                         r.lineage().queryFingerprint(),
                         Fmt.period(r.lineage().resolvedTime()));
         Layer top = null;
         double total = path.getLast().delta();
-        for (Map<String, Object> row : r.rows()) {
+        for (Map<String, Object> row : page.rows()) {
             double current = MetricChangeTool.num(row.get(metric));
             double previous = MetricChangeTool.num(row.get(metric + "_" + compare + "_prev"));
             double delta = current - previous;

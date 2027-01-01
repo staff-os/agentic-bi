@@ -1,6 +1,7 @@
 package io.staffos.metrics;
 
 import io.staffos.common.Scope;
+import io.staffos.query.QueryRows;
 import io.staffos.query.QueryService;
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
@@ -9,7 +10,6 @@ import io.staffos.query.protocol.SemanticQuery.MetricRef;
 import io.staffos.query.protocol.SemanticQuery.Options;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
-import io.staffos.query.result.FullRows;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
@@ -73,8 +73,8 @@ final class Replayer {
         List<Replay.Compared> split = List.of();
         Replay.Coverage coverage = null;
         if (dimension != null) {
-            FullRows r = byDimension(model, metric, before, after, dimension, scope);
-            coverage = new Replay.Coverage(r.rows().size(), r.truncated());
+            QueryRows r = byDimension(model, metric, before, after, dimension, scope);
+            coverage = new Replay.Coverage(r.result().rowCount(), !r.complete());
             split =
                     pairs(r, metric).stream()
                             .sorted(before == null ? HIGHEST_VALUE_FIRST : LARGEST_DIFFERENCE_FIRST)
@@ -116,7 +116,7 @@ final class Replayer {
      * 上周按维度拆开的值，新旧口径在一条查询里算出，由数据库按维度原值配对。不能分别查询再按显示的名称配对：
      * 脱敏后不同的取值可能名称相同，分别取数时还可能被行数上限截在不同位置。
      */
-    private FullRows byDimension(
+    private QueryRows byDimension(
             SemanticModel model,
             String metric,
             @Nullable String before,
@@ -136,6 +136,7 @@ final class Replayer {
             trial = model.toBuilder().putMetric(old).putCaliber(caliber).build();
             metrics.add(new MetricRef(old.key(), caliber.id(), null));
         }
+        // execute 只返回预览行，须取全部行再比较。
         return queries.allRows(query(metrics, dims, time), trial, scope);
     }
 
@@ -184,16 +185,18 @@ final class Replayer {
     }
 
     /** 每行一个取值。名称相同的行是不同的取值，不能合并。 */
-    private static List<Replay.Compared> pairs(FullRows r, String metric) {
-        String label = column(r.result(), "dimension");
+    private static List<Replay.Compared> pairs(QueryRows page, String metric) {
+        // 同一行内两侧已由数据库配对。只展示已读到的配对，覆盖范围随试算一起保存。
+        QueryResult r = page.result();
+        String label = column(r, "dimension");
         String before =
-                r.result().columns().stream()
+                r.columns().stream()
                         .filter(c -> "metric".equals(c.role()) && !metric.equals(c.name()))
                         .map(OutputColumn::name)
                         .findFirst()
                         .orElse(null);
         List<Replay.Compared> out = new ArrayList<>();
-        for (Map<String, Object> row : r.rows()) {
+        for (Map<String, Object> row : page.pageRows()) {
             out.add(
                     Replay.Compared.of(
                             String.valueOf(row.get(label)),
@@ -231,7 +234,7 @@ final class Replayer {
                 NO_CACHE);
     }
 
-    private static Map<String, Double> values(FullRows r) {
+    private static Map<String, Double> values(QueryRows r) {
         String value = column(r.result(), "metric");
         Map<String, Double> out = new LinkedHashMap<>();
         for (Map<String, Object> row : r.rows()) {

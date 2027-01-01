@@ -54,9 +54,49 @@ class RerunTest(unittest.TestCase):
         self.assertEqual("正确", grade(dict(action="stop"), record(dict(type="clarification", payload={})))[0])
         self.assertEqual("未命中", grade(ITEM, record(dict(type="clarification", payload={})))[0])
 
+    def test_sealed_date_is_checked_before_execution(self):
+        with TemporaryDirectory() as temp:
+            folder = kit(Path(temp))
+            date_file = folder / "kit.json"
+            with (folder / "SHA256SUMS").open("a", encoding="utf-8") as stream:
+                stream.write(hashlib.sha256(date_file.read_bytes()).hexdigest() + "  kit.json\n")
+            seal(folder)
+            date_file.write_text('{"as_of":"2026-02-02"}', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "日期配置"):
+                seal(folder)
+
     def test_unfinished_turn_is_never_correct(self):
         self.assertEqual("未完成", grade(ITEM, record(answer([["甲", 12.5]]), complete=False))[0])
         self.assertEqual("未完成", grade(dict(action="stop"), record(complete=False))[0])
+
+    def test_only_equal_sort_keys_can_exchange_rows(self):
+        sql = "SELECT cat, count(*) FROM bins GROUP BY cat ORDER BY COUNT(*) DESC"
+        rows = [["甲", 8], ["乙", 5], ["丙", 5], ["丁", 1]]
+        tied = [rows[0], rows[2], rows[1], rows[3]]
+        item = dict(ITEM, ordered=True, sql=sql, expected=rows)
+        self.assertEqual("正确", grade(item, record(answer(tied)))[0])
+        for wrong in (
+            [rows[1], rows[0], rows[2], rows[3]], [rows[0], rows[1], rows[1], rows[3]],
+            [rows[0], ["丙", 6], rows[1], rows[3]], tied[:-1],
+        ):
+            self.assertEqual("错误执行", grade(item, record(answer(wrong)))[0])
+        for ambiguous in (None, sql + ", cat", sql.replace("COUNT(*)", "sum(cost)"),
+                          sql + " /* ORDER BY count(*) */", sql.replace("cat,", "lower(cat),")):
+            self.assertEqual("错误执行", grade(dict(item, sql=ambiguous), record(answer(tied)))[0])
+        self.assertEqual("错误执行", grade(dict(item, sort=["n", "cat"]), record(answer(tied)))[0])
+
+    def test_equal_key_must_come_from_the_reference_not_the_actual_query(self):
+        sql = "select sum(cost), city from orders group by city order by sum(cost) asc limit 3"
+        rows = [[1, "甲"], [1, "乙"], [2, "丙"]]
+        item = dict(ITEM, ordered=True, sql=sql, expected=rows)
+        self.assertEqual("正确", grade(item, record(answer([rows[1], rows[0], rows[2]])))[0])
+        different = [[1.00000001, "甲"], [1.00000002, "乙"], [2, "丙"]]
+        self.assertNotEqual("正确", grade(dict(item, expected=different), record(answer(
+            [different[1], different[0], different[2]])))[0])
+        self.assertNotEqual("正确", grade(item, record(answer(
+            [[1.00000001, "乙"], [1.00000002, "甲"], rows[2]])))[0])
+        query = dict(version="semq/v1", metrics=[{"metric": "cost"}], order_by=[{"field": "cost"}, {"field": "city"}])
+        self.assertEqual("错误执行", grade(dict(item, query=query), record(answer([rows[1], rows[0], rows[2]])))[0])
 
     def test_an_error_is_not_a_correct_refusal(self):
         stop = dict(action="stop")

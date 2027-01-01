@@ -175,8 +175,8 @@ public final class LlmQuestionParser implements QuestionParser {
                 SemanticQuery q = queries.parser().parse(extractJson(answer));
                 queries.compile(q, model, scope);
                 QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
-                // 不接纳追问帧无法还原的内容，包括第二个对比期、日期字段、时区、财年设置和用户没说过的计算。
-                if (!frame.expresses(q) || restricted(q, frame)) {
+                // 模型给出的每一个条件都必须能保存并回放，避免在转换时丢失次级排序或投影。
+                if (!frame.replays(q) || restricted(q, frame)) {
                     ModelCallTrace.note(Result.REJECTED);
                     return ruled;
                 }
@@ -215,18 +215,15 @@ public final class LlmQuestionParser implements QuestionParser {
             SemanticQuery query,
             QuestionFrame frame) {
         if (ruled instanceof ParseOutcome.Understood expected) {
-            if (!preserves(expected.frame(), frame) || !ordered(expected.frame(), query)) {
+            // 对原查询也做还原校验，避免从已经丢失明细、公式或投影的帧反推出“完整”条件。
+            if (!expected.frame().replays(expected.query())
+                    || !expected.frame().replays(query)
+                    || !sameExtra(expected.frame(), frame)) {
                 return null;
             }
             return frame.extended(frame.extra().withCutoff(TimePhrases.Range.of(expected.frame())));
         }
         return rules.checkedCompletion(question, model, scope, frame);
-    }
-
-    /** 「哪天GMV最低」没有条数限制，排列方向和依据的指标也不能被模型改掉。 */
-    private static boolean ordered(QuestionFrame expected, SemanticQuery actual) {
-        return expected.extra().sorted() == null
-                || actual.limit() == null && actual.orderBy().equals(expected.toQuery().orderBy());
     }
 
     /** 条件子集、逐条明细和没有排名依据的条数不会出现在理解说明中，不能由模型自行加上。 */
@@ -242,21 +239,6 @@ public final class LlmQuestionParser implements QuestionParser {
                 .withSorted(null)
                 .withCutoff(null)
                 .equals(actual.extra().withSorted(null).withCutoff(null));
-    }
-
-    private static boolean preserves(QuestionFrame expected, QuestionFrame actual) {
-        return actual.metrics().equals(expected.metrics())
-                && sameExtra(expected, actual)
-                && actual.dimensions().equals(expected.dimensions())
-                && actual.filters().equals(expected.filters())
-                && actual.excluded().equals(expected.excluded())
-                && actual.thresholds().equals(expected.thresholds())
-                && sameTime(expected, actual)
-                && java.util.Objects.equals(expected.calc(), actual.calc())
-                && (expected.top() == null
-                        || java.util.Objects.equals(expected.top(), actual.top())
-                                && expected.ascending() == actual.ascending()
-                                && java.util.Objects.equals(expected.by(), actual.by()));
     }
 
     @Override
@@ -386,6 +368,7 @@ public final class LlmQuestionParser implements QuestionParser {
         return sameTime(base, next)
                 && (java.util.Objects.equals(base.top(), next.top())
                                 && base.ascending() == next.ascending()
+                                && java.util.Objects.equals(base.by(), next.by())
                         || base.top() == null && RANK_HINT.matcher(question).matches());
     }
 

@@ -81,29 +81,19 @@ final class ExtraRules {
         }
         Function<QuestionFrame, QuestionFrame> complete =
                 x ->
-                        new QuestionFrame(
-                                x.metrics(),
-                                x.dimensions(),
-                                x.filters(),
-                                x.excluded(),
-                                List.of(),
-                                Compound.periods(streak, said.today().date()),
-                                null,
-                                null,
-                                streak.grain(),
-                                null,
-                                null,
-                                null,
-                                false,
-                                null,
-                                List.of(),
-                                new Extra(
-                                        x.extra().either(),
-                                        x.extra().rows(),
-                                        streak,
-                                        null,
-                                        null,
-                                        null));
+                        x.edit()
+                                .period(Compound.periods(streak, said.today().date()), null, null)
+                                .grain(streak.grain())
+                                .understood(List.of())
+                                .extra(
+                                        new Extra(
+                                                x.extra().either(),
+                                                x.extra().rows(),
+                                                streak,
+                                                null,
+                                                null,
+                                                null))
+                                .build();
         if (f.dimensions().isEmpty()) {
             return ask(
                     "「" + streak.text() + "」需要按一个维度逐个比较，你想看哪一个？",

@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.SemanticQuery.MetricRef;
+import io.staffos.query.protocol.SemanticQuery.Options;
+import io.staffos.query.protocol.SemanticQuery.OrderBy;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.semantic.model.SemanticModel;
 import java.lang.reflect.ParameterizedType;
@@ -113,6 +117,7 @@ class QuestionConservationTest {
     /** 查询结构新增字段时在这里失败，必须补上删除方式或写明豁免原因。 */
     @Test
     void everyPartOfAQueryIsDroppedOrExempt() {
+        assertThat(EXEMPT.values()).allSatisfy(reason -> assertThat(reason).isNotBlank());
         var registered = new ArrayList<>(DROPPED.keySet());
         registered.addAll(INVENTED.keySet());
         registered.addAll(EXEMPT.keySet());
@@ -232,14 +237,14 @@ class QuestionConservationTest {
                         null,
                         new SemanticQuery.Projection("subset", "channel", "直播"));
         return Map.of(
-                "指标限定", new Parts(q).metrics(List.of(subset)).build(),
+                "指标限定", q.edit().metrics(List.of(subset)).build(),
                 "明细",
-                        new Parts(q)
+                        q.edit()
                                 .options(new SemanticQuery.Options("detail", null, "prefer", null))
                                 .build(),
-                "条数", new Parts(q).limit(2).build(),
+                "条数", q.edit().limit(2).build(),
                 "公式",
-                        new Parts(q)
+                        q.edit()
                                 .derived(List.of(new SemanticQuery.Derived("doubled", "gmv * 2")))
                                 .build());
     }
@@ -277,30 +282,28 @@ class QuestionConservationTest {
     private static Map<String, SemanticQuery> drops(SemanticQuery q) {
         var out = new LinkedHashMap<String, SemanticQuery>();
         if (!q.derived().isEmpty()) {
-            out.put("公式", new Parts(q).derived(List.of()).build());
+            out.put("公式", q.edit().derived(List.of()).build());
         } else if (q.metrics().size() > 1) {
             for (int i = 0; i < q.metrics().size(); i++) {
-                out.put("指标#" + i, new Parts(q).metrics(without(q.metrics(), i)).build());
+                out.put("指标#" + i, q.edit().metrics(without(q.metrics(), i)).build());
             }
         }
         for (int i = 0; i < q.dimensions().size(); i++) {
-            out.put("分组#" + i, new Parts(q).dimensions(without(q.dimensions(), i)).build());
+            out.put("分组#" + i, q.edit().dimensions(without(q.dimensions(), i)).build());
         }
-        withoutLeaves(
-                q.filters(), (i, rest) -> out.put("筛选#" + i, new Parts(q).filters(rest).build()));
-        withoutLeaves(
-                q.having(), (i, rest) -> out.put("门槛#" + i, new Parts(q).having(rest).build()));
+        withoutLeaves(q.filters(), (i, rest) -> out.put("筛选#" + i, q.edit().filters(rest).build()));
+        withoutLeaves(q.having(), (i, rest) -> out.put("门槛#" + i, q.edit().having(rest).build()));
         if (q.filters() != null && q.filters().or() != null) {
-            out.put("或者", new Parts(q).filters(FilterNode.and(q.filters().or())).build());
+            out.put("或者", q.edit().filters(FilterNode.and(q.filters().or())).build());
         }
         if (q.limit() != null) {
-            out.put("条数", new Parts(q).limit(null).build());
+            out.put("条数", q.edit().limit(null).build());
             // 没有条数时的排序只是默认展示顺序，不是用户说出的条件。
-            out.put("排名", new Parts(q).order(List.of()).build());
+            out.put("排名", q.edit().orderBy(List.of()).build());
         }
         var time = q.time();
         if (time != null) {
-            out.put("时间", new Parts(q).time(null).build());
+            out.put("时间", q.edit().time(null).build());
             var grain = time.grain();
             var range = time.range();
             var compare = time.compare();
@@ -366,90 +369,54 @@ class QuestionConservationTest {
         return next;
     }
 
-    /** 逐项替换查询的一部分，其余保持不变。 */
-    private static final class Parts {
-        private final SemanticQuery q;
-        private List<SemanticQuery.MetricRef> metrics;
-        private List<SemanticQuery.Derived> derived;
-        private List<SemanticQuery.DimensionRef> dimensions;
-        private FilterNode filters;
-        private FilterNode having;
-        private TimeSpec time;
-        private List<SemanticQuery.OrderBy> order;
-        private Integer limit;
-        private SemanticQuery.Options options;
+    @Test
+    void independentlyDropsGrainRollupAndProjection() {
+        var base = ((ParseOutcome.Understood) RULES.parse("上周GMV", MODEL, SAM)).query();
+        var time = base.time();
+        var daily = base.withTime(new TimeSpec(null, "day", time.range(), List.of(), null, null));
+        var listing = daily.edit().options(new Options("detail", null, "prefer", null)).build();
+        var ref =
+                new MetricRef(
+                        "gmv", null, null, new SemanticQuery.Projection("subset", "channel", "直播"));
+        var subset = base.edit().metrics(List.of(ref)).build();
+        assertThat(drops(daily)).containsEntry("时间粒度", base);
+        assertThat(listing.edit().options(null).build()).isEqualTo(daily);
+        assertThat(subset.edit().metrics(base.metrics()).build()).isEqualTo(base);
+        assertThat(QuestionFrame.fromQuery(base, List.of()).replays(daily)).isFalse();
+        assertThat(QuestionFrame.fromQuery(daily, List.of()).replays(listing)).isFalse();
+        assertThat(QuestionFrame.fromQuery(base, List.of()).replays(subset)).isFalse();
+    }
 
-        Parts(SemanticQuery q) {
-            this.q = q;
-            metrics = q.metrics();
-            derived = q.derived();
-            dimensions = q.dimensions();
-            filters = q.filters();
-            having = q.having();
-            time = q.time();
-            order = q.orderBy();
-            limit = q.limit();
-            options = q.options();
-        }
-
-        Parts metrics(List<SemanticQuery.MetricRef> next) {
-            metrics = next;
-            return this;
-        }
-
-        Parts derived(List<SemanticQuery.Derived> next) {
-            derived = next;
-            return this;
-        }
-
-        Parts dimensions(List<SemanticQuery.DimensionRef> next) {
-            dimensions = next;
-            return this;
-        }
-
-        Parts filters(FilterNode next) {
-            filters = next;
-            return this;
-        }
-
-        Parts having(FilterNode next) {
-            having = next;
-            return this;
-        }
-
-        Parts time(TimeSpec next) {
-            time = next;
-            return this;
-        }
-
-        Parts order(List<SemanticQuery.OrderBy> next) {
-            order = next;
-            return this;
-        }
-
-        Parts limit(Integer next) {
-            limit = next;
-            return this;
-        }
-
-        Parts options(SemanticQuery.@Nullable Options next) {
-            options = next;
-            return this;
-        }
-
-        SemanticQuery build() {
-            return new SemanticQuery(
-                    q.version(),
-                    q.dataset(),
-                    metrics,
-                    derived,
-                    dimensions,
-                    filters,
-                    having,
-                    time,
-                    order,
-                    limit,
-                    options);
+    /** 次级排序或派生表达式即使可以编译，无法无损还原也不能采用。 */
+    @Test
+    void modelCannotSmuggleSecondaryOrderingOrAnUnrepresentableExpression() {
+        String plain = "上周华东各渠道GMV前3名";
+        String incomplete = "上周华东各渠道卖了多少钱前3名";
+        var base = ((ParseOutcome.Understood) RULES.parse(plain, MODEL, SAM)).query();
+        assertThat(answer(incomplete, base))
+                .isInstanceOfSatisfying(
+                        ParseOutcome.Understood.class,
+                        accepted -> assertThat(accepted.source()).isEqualTo("model"));
+        var secondary =
+                base.edit()
+                        .orderBy(List.of(base.orderBy().getFirst(), new OrderBy("channel", false)))
+                        .build();
+        var calculation =
+                base.edit()
+                        .derived(
+                                List.of(
+                                        new SemanticQuery.Derived(
+                                                "relative_to_avg", "vs_average(gmv)")))
+                        .build();
+        for (var candidate : List.of(secondary, calculation)) {
+            F.queries.compile(candidate, MODEL, SAM);
+            assertThat(answer(incomplete, candidate))
+                    .as(candidate.toString())
+                    .isInstanceOf(ParseOutcome.Clarify.class);
+            assertThat(answer(plain, candidate))
+                    .isInstanceOfSatisfying(
+                            ParseOutcome.Understood.class,
+                            fallback -> assertThat(fallback.query()).isEqualTo(base));
         }
     }
 }

@@ -122,18 +122,13 @@ public final class WidgetQueries {
             options = new SemanticQuery.Options(o.rollup(), o.nullFill(), "bypass", o.timeoutMs());
         }
         SemanticQuery q =
-                new SemanticQuery(
-                        base.version(),
-                        base.dataset(),
-                        base.metrics(),
-                        base.derived(),
-                        drilled == null ? base.dimensions() : drilled.dimensions(),
-                        filters,
-                        base.having(),
-                        time,
-                        drilled == null ? base.orderBy() : drilled.orderBy(),
-                        base.limit(),
-                        options);
+                base.edit()
+                        .dimensions(drilled == null ? base.dimensions() : drilled.dimensions())
+                        .filters(filters)
+                        .time(time)
+                        .orderBy(drilled == null ? base.orderBy() : drilled.orderBy())
+                        .options(options)
+                        .build();
         return new Composed(
                 q, applied, ignored, followed, drilled == null ? null : drilled.drill());
     }

@@ -59,6 +59,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml ps
 ```bash
 node scripts/deploy-test.mjs deploy             # 部署 origin/main 的最新提交，也可指定主线提交
 node scripts/deploy-test.mjs status             # 当前版本、可回滚的版本、最近记录
+node scripts/deploy-test.mjs evidence           # 只读检查当前实例与验收记录，输出 JSON
 node scripts/deploy-test.mjs rollback           # 回到上一个版本
 ```
 
@@ -74,6 +75,10 @@ node scripts/deploy-test.mjs rollback           # 回到上一个版本
 - 自动清理本环境一小时前的旧镜像标签和版本，保留当前和上一个版本，以及最近 7 份备份。全局提交标签供同机其他环境使用，由服务器统一维护。
 
 这套环境用于验收已发布的镜像，不用于生产，也不经过 StaffOS 网关。
+
+部署、恢复或手动回滚通过业务探针后，在部署目录原子写入 `acceptance.json`，记录提交、镜像、三个实例的身份和启动时间、项目、端口、首页摘要、验收项目及通过时间。对应的 `checks` 日志附上回执摘要。凭据、上传内容和用户会话保留在隔离环境内。
+
+`evidence` 使用本地提交内的探针通过 SSH 读取，持有共享锁时核对当前版本、最近日志、实例健康与首页。无需登录应用或创建会话。核对通过返回 `verified` 和退出码 0。正在变更或存在恢复点返回 `in_progress`，缺少回执为 `missing`，超过 24 小时或来自未来为 `stale`，记录不符、重启或首页改变为 `invalid`，站点不可达为 `unavailable`，未配置主机为 `not_checked`，以上情况均返回退出码 2。首次升级工具后需部署一次才能产生验收证据。[交付回执](codex-delivery.md#自动交付命令)会再检查合并提交和注册表镜像。
 
 ## 验证边界
 
