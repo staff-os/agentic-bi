@@ -96,5 +96,6 @@
 | [W7.6 口径保护](w76-implementation.md) · [W7.7 离线评测](w77-implementation.md) | 来源预检、评测 CLI 与[真实浏览器采集](w77-stage-two.md) |
 | [W9.1 版本管理](w91-implementation.md) · [W9.2 进度查询](w92-implementation.md) | 经营目标管理、分版比较、问数、看板与水位凭据 |
 | [主线能力盘点](roadmap-audit.md) | W0–W8 交付边界、跨入口口径复现、后续缺口与代码依据 |
-| [Agent 工程实践对照与改进建议](agent-engineering-practices.md) | 对照 @poteto 的 Agent 工程做法，核对验证、硬约束、审查与交付的落地情况，给出分级改进建议 |
+| [Agent 工程实践对照与改进建议](agent-engineering-practices.md) | 对照 @poteto 的 Agent 工程做法，核对验证、硬约束、审查与交付的落地情况，跟踪改进进度，给出后续建议 |
+| [《How to be like @poteto》中文导读](agent-engineering-reading.md) | 上述文章及其引用材料的主要观点、阅读顺序和出处 |
 | [后续开发计划](development-plan.md) | W0–W6 迭代复核、完成状态与边界取舍记录 |
