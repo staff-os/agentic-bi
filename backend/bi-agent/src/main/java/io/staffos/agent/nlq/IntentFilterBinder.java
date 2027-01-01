@@ -430,6 +430,7 @@ final class IntentFilterBinder {
         if (limits.isEmpty()
                 && !ROW.matcher(question).find()
                 && !SpokenObservation.PRESENCE.matcher(question).find()) {
+            requireNumericEvidence(ctx, totals);
             return;
         }
         if (OR.matcher(question).find()) {
@@ -474,6 +475,46 @@ final class IntentFilterBinder {
             throw new VerificationException("汇总门槛不能复用单条记录条件");
         }
         verifyPresence(question, previous, names, remaining);
+    }
+
+    /** 即使模型没有提交行条件，也必须逐一解释原文中的比较；汇总条件只能消费一次。 */
+    private static void requireNumericEvidence(
+            TargetCtx ctx, List<SemanticIntent.HavingCondition> totals) {
+        var comparison = COMPARISON.matcher(ctx.question());
+        while (comparison.find()) {
+            String op = NumericComparison.resolve(comparison.group(1), comparison.group(5));
+            if (op == null) {
+                continue;
+            }
+            if (totals.isEmpty()
+                    || OR.matcher(ctx.question()).find()
+                    || WORDS.pattern("ask.records")
+                            .matcher(ctx.question().substring(comparison.end()))
+                            .find()) {
+                throw new VerificationException("缺少明确的单条记录筛选条件");
+            }
+            String unit =
+                    Objects.toString(comparison.group(3), "")
+                            + Objects.toString(comparison.group(4), "");
+            BigDecimal value = new BigDecimal(comparison.group(2));
+            var match =
+                    totals.stream()
+                            .filter(h -> h.op().equals(op))
+                            .filter(h -> {
+                                var metric = ctx.model().metric(h.field()).orElse(null);
+                                String target =
+                                        metric == null
+                                                ? Objects.toString(h.unit(), "")
+                                                : SpokenMetrics.unit(metric);
+                                return convertUnitIfPresent(h.value(), h.unit(), target)
+                                                .compareTo(
+                                                        convertUnitIfPresent(value, unit, target))
+                                        == 0;
+                            })
+                            .findFirst()
+                            .orElseThrow(() -> new VerificationException("原文数值条件与提交的汇总门槛不符"));
+            totals.remove(match);
+        }
     }
 
     private static void verifyGroupBound(

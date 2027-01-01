@@ -182,6 +182,24 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void numericConditionCannotDisappearWhenRowScopeIsImplicit() {
+        String text = "支付金额超过500元的记录数";
+        var paid = new RowFilter("pay_amount", "gt", 500, "元");
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text))
+                .isInstanceOf(VerificationException.class);
+        assertThat(bind(MODEL, Turn.NEW, text, paid).rowLimits()).hasSize(1);
+        var total =
+                new SemanticIntent.HavingCondition(
+                        "gmv", "gt", java.math.BigDecimal.valueOf(10000), "元");
+        assertThatThrownBy(
+                        () -> bind(MODEL, Turn.NEW, "支付金额超过500元，按渠道汇总，成交额超过10000元", List.of(total)))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, List.of(total)))
+                .isInstanceOf(VerificationException.class);
+        assertThat(bind(MODEL, Turn.NEW, "各渠道成交额合计超过10000元", List.of(total)).rowLimits()).isEmpty();
+    }
+
+    @Test
     void numericDisjunctionCannotBecomeConjunction() {
         var paid = new RowFilter("pay_amount", "gt", 500, "元");
         var returned = new RowFilter("refund_amount", "gt", 100, "元");
