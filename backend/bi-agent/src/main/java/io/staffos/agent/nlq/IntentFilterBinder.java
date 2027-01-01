@@ -594,11 +594,7 @@ final class IntentFilterBinder {
             String dim = hit.key();
             String value = hit.value();
             if (drops(question, value)) {
-                if (previous == null
-                        || !previous.filters().getOrDefault(dim, List.of()).contains(value)
-                                && !previous.excluded().getOrDefault(dim, List.of()).contains(value)
-                        || included.getOrDefault(dim, List.of()).contains(value)
-                        || excluded.getOrDefault(dim, List.of()).contains(value)) {
+                if (!removed(previous, dim, value, included, excluded)) {
                     throw new VerificationException("取消目标与已有条件或提交条件不一致");
                 }
                 continue;
@@ -615,6 +611,21 @@ final class IntentFilterBinder {
         if (logic == Compound.Or.UNCLEAR || (logic == Compound.Or.EITHER) != ctx.isOr()) {
             throw new VerificationException("原问题与模型的筛选连接关系不一致");
         }
+    }
+
+    private static boolean removed(
+            @Nullable QuestionFrame previous,
+            String dimension,
+            String value,
+            Map<String, List<String>> included,
+            Map<String, List<String>> excluded) {
+        if (previous == null
+                || included.getOrDefault(dimension, List.of()).contains(value)
+                || excluded.getOrDefault(dimension, List.of()).contains(value)) {
+            return false;
+        }
+        return previous.filters().getOrDefault(dimension, List.of()).contains(value)
+                || previous.excluded().getOrDefault(dimension, List.of()).contains(value);
     }
 
     private static @Nullable Dimension tryResolveDimension(
