@@ -73,6 +73,7 @@ class IntentFilterBinderTest {
         var bound =
                 IntentFilterBinder.bindAll(
                         text,
+                        turn.previous(),
                         spec,
                         ds,
                         List.of(model.metric("gmv").orElseThrow()),
@@ -127,6 +128,47 @@ class IntentFilterBinderTest {
                     .isInstanceOf(VerificationException.class);
         }
         assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void nullPredicatesAreRequiredEvenWithoutAnExplicitRowMarker() {
+        var empty = new RowFilter("pay_amount", "is_null", null, null);
+        var wrong = new RowFilter("refund_amount", "is_null", null, null);
+        for (var text : List.of("支付金额为空的进账", "单笔支付金额为空的进账")) {
+            assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text))
+                    .isInstanceOf(VerificationException.class);
+            assertThat(bind(MODEL, Turn.NEW, text, empty).rowLimits())
+                    .extracting(Extra.RowLimit::field)
+                    .containsExactly("pay_amount");
+            assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, wrong))
+                    .isInstanceOf(VerificationException.class);
+        }
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, "支付金额不为空的进账", empty))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, "支付金额不为空的进账"))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, "支付金额为空且退款金额为空的进账", empty))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void removalTargetsAreNotNewPredicates() {
+        var cond = Map.of("channel", List.of("直播"));
+        var base = QuestionFrame.create(List.of("gmv")).filters(cond).build();
+        var turn = new Turn(base, null);
+        var text = "取消直播筛选";
+        assertThat(bind(MODEL, turn, text).filters()).isEmpty();
+        var excluded = new Turn(base.edit().filters(Map.of()).excluded(cond).build(), null);
+        assertThat(bind(MODEL, excluded, text).excluded()).isEmpty();
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, turn, "取消搜索筛选"))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(
+                        () -> bind(MODEL, turn, text, new RowFilter("channel", "eq", "直播", null)))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, turn, "不要取消直播筛选"))
                 .isInstanceOf(VerificationException.class);
     }
 

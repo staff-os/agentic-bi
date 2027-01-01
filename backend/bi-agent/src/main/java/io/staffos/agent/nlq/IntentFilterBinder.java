@@ -63,6 +63,7 @@ final class IntentFilterBinder {
 
     static BoundFilters bindAll(
             String question,
+            @Nullable QuestionFrame previous,
             SemanticIntent.QuerySpec spec,
             TargetDatasets target,
             List<Metric> metrics,
@@ -81,7 +82,7 @@ final class IntentFilterBinder {
         if (isOr && (!excluded.isEmpty() || !rowLimits.isEmpty() || filters.size() != 2)) {
             throw new VerificationException("OR 筛选仅支持连接两个不同维度的正向成员条件，不能混用排除或单行数值条件");
         }
-        verifyMentions(question, ctx, submitted, excluded);
+        verifyMentions(question, previous, ctx, submitted, excluded);
         return new BoundFilters(filters, excluded, rowLimits, isOr, null);
     }
 
@@ -404,7 +405,9 @@ final class IntentFilterBinder {
             SemanticModel model,
             Scope scope) {
         var expression = COMPARISON.matcher(question);
-        if (limits.isEmpty() && !ROW.matcher(question).find()) {
+        if (limits.isEmpty()
+                && !ROW.matcher(question).find()
+                && !SpokenObservation.PRESENCE.matcher(question).find()) {
             return;
         }
         var names = labels(target.datasets().getFirst(), model, scope);
@@ -435,15 +438,31 @@ final class IntentFilterBinder {
             }
             remaining.remove(match.get());
         }
-        if (remaining.isEmpty()) {
-            return;
+        verifyPresence(question, previous, names, remaining);
+    }
+
+    private static void verifyPresence(
+            String question,
+            @Nullable QuestionFrame previous,
+            Map<String, Set<DatasetField>> names,
+            List<Extra.RowLimit> remaining) {
+        var terms = SpokenObservation.PRESENCE.matcher(question);
+        while (terms.find()) {
+            var test = SpokenObservation.condition(question.substring(0, terms.end()));
+            if (test == null || test.kind() != SpokenObservation.Kind.EMPTY) {
+                throw new VerificationException("无法核实记录的空值条件");
+            }
+            var field = rowField(test.field(), names, previous);
+            var found =
+                    remaining.stream()
+                            .filter(r -> "is_null".equals(r.op()) && field.equals(r.field()))
+                            .findFirst();
+            if (found.isEmpty()) {
+                throw new VerificationException("原问题中的判空条件没有保留");
+            }
+            remaining.remove(found.get());
         }
-        var test = SpokenObservation.condition(question);
-        if (remaining.size() != 1
-                || !"is_null".equals(remaining.getFirst().op())
-                || test == null
-                || test.kind() != SpokenObservation.Kind.EMPTY
-                || !rowField(test.field(), names, null).equals(remaining.getFirst().field())) {
+        if (!remaining.isEmpty()) {
             throw new VerificationException("单条记录条件没有独立的字段和数值依据");
         }
     }
@@ -529,6 +548,7 @@ final class IntentFilterBinder {
     /** 在同维多组 AND 求交前核对全部原始成员，避免凭空加值、漏选或把排除变成包含。 */
     private static void verifyMentions(
             String question,
+            @Nullable QuestionFrame previous,
             TargetCtx ctx,
             Map<String, List<String>> included,
             Map<String, List<String>> excluded) {
@@ -573,6 +593,16 @@ final class IntentFilterBinder {
         for (var hit : names) {
             String dim = hit.key();
             String value = hit.value();
+            if (drops(question, value)) {
+                if (previous == null
+                        || !previous.filters().getOrDefault(dim, List.of()).contains(value)
+                                && !previous.excluded().getOrDefault(dim, List.of()).contains(value)
+                        || included.getOrDefault(dim, List.of()).contains(value)
+                        || excluded.getOrDefault(dim, List.of()).contains(value)) {
+                    throw new VerificationException("取消目标与已有条件或提交条件不一致");
+                }
+                continue;
+            }
             boolean negative = conditions.excluded().getOrDefault(dim, List.of()).contains(value);
             var expected = negative ? excluded : included;
             var opposite = negative ? included : excluded;
