@@ -32,7 +32,7 @@ export const CATEGORIES = [
   {
     id: '部分数据当作全部',
     hint: '合计、对比和结论须读取全部行，见计算口径红线',
-    pattern: /全部(?:行|取值)|前 ?\d+ 行|预览行|行数上限|截断|every (?:value|row)|all rows|(?:full|incomplete|partial) result|truncat|preview rows/i,
+    pattern: /全部(?:行|取值)|前 ?\d+ 行|预览行|行数上限|截断|every (?:value|row)|all rows|(?:full|incomplete|partial) result|truncate|truncation|preview rows/i,
   },
   {
     id: '权限与租户',
@@ -43,7 +43,7 @@ export const CATEGORIES = [
     id: '转换时丢失语义',
     hint: '已有查询用 edit() 修改，无法表达的条件须拒绝或追问',
     code: true,
-    pattern: /preserv|retain|\bkeep\b|\bcarry\b|\bdrop(?:ping|ped)?\b|omit|silently|inherit|\b(?:apply|include|reject|match|honor|merge|intersect)\b|遗漏|丢失|漏掉|忽略|保留|不再把|被改掉|猜测|改动条件|反转/i,
+    pattern: /preserve|preserving|retain|\bkeep\b|\bcarry\b|\bdrop(?:ping|ped)?\b|omit|silently|inherit|\b(?:apply|include|reject|match|honor|merge|intersect)\b|遗漏|丢失|漏掉|忽略|保留|不再把|被改掉|猜测|改动条件|反转/i,
   },
   {
     id: '并发与生命周期',
