@@ -105,15 +105,7 @@ public final class WidgetQueries {
                 && timeFilter != null
                 && time != null
                 && range != null) {
-            time =
-                    new TimeSpec(
-                            time.field(),
-                            time.grain(),
-                            range,
-                            time.compare(),
-                            time.timezone(),
-                            time.calendar(),
-                            time.days());
+            time = time.edit().range(range).build();
             followed = true;
         }
         SemanticQuery.Options options = base.options();
@@ -122,18 +114,13 @@ public final class WidgetQueries {
             options = new SemanticQuery.Options(o.rollup(), o.nullFill(), "bypass", o.timeoutMs());
         }
         SemanticQuery q =
-                new SemanticQuery(
-                        base.version(),
-                        base.dataset(),
-                        base.metrics(),
-                        base.derived(),
-                        drilled == null ? base.dimensions() : drilled.dimensions(),
-                        filters,
-                        base.having(),
-                        time,
-                        drilled == null ? base.orderBy() : drilled.orderBy(),
-                        base.limit(),
-                        options);
+                base.edit()
+                        .dimensions(drilled == null ? base.dimensions() : drilled.dimensions())
+                        .filters(filters)
+                        .time(time)
+                        .orderBy(drilled == null ? base.orderBy() : drilled.orderBy())
+                        .options(options)
+                        .build();
         return new Composed(
                 q, applied, ignored, followed, drilled == null ? null : drilled.drill());
     }

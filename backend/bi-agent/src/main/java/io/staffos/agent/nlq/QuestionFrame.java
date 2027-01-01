@@ -128,6 +128,11 @@ public record QuestionFrame(
                 && thresholds.stream().noneMatch(t -> t.derived() != null);
     }
 
+    /** 改写追问帧的唯一入口：只写要改的部分，其余自动保留，新增字段也不会漏。 */
+    Editor edit() {
+        return new Editor(this);
+    }
+
     /** Every dimension the figures are limited by. */
     public Set<String> filtered() {
         Set<String> out = new LinkedHashSet<>(filters.keySet());
@@ -144,130 +149,41 @@ public record QuestionFrame(
             List<String> dimensions,
             Map<String, List<String>> filters,
             Map<String, List<String>> excluded) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                dimensions.isEmpty() && grain == null
-                        ? List.of()
-                        : thresholds.stream().filter(t -> t.on(metrics)).toList(),
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                List.of(),
-                extra);
+        return edit().metrics(metrics)
+                .dimensions(dimensions)
+                .filters(filters)
+                .excluded(excluded)
+                .thresholds(
+                        dimensions.isEmpty() && grain == null
+                                ? List.of()
+                                : thresholds.stream().filter(t -> t.on(metrics)).toList())
+                .understood(List.of())
+                .build();
     }
 
     /** The same frame with another comparison, or none. */
     QuestionFrame compared(@Nullable String compare) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                List.of(),
-                extra);
+        return edit().compare(compare).understood(List.of()).build();
     }
 
     /** The same frame with another calculation, or none. */
     QuestionFrame calculated(@Nullable String calc) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                List.of(),
-                extra);
+        return edit().calc(calc).understood(List.of()).build();
     }
 
     /** The same frame with another time grain, or none. */
     QuestionFrame grained(@Nullable String grain) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                List.of(),
-                extra);
+        return edit().grain(grain).understood(List.of()).build();
     }
 
     /** The same frame with other limits. */
     QuestionFrame limited(List<Threshold> thresholds) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                List.of(),
-                extra);
+        return edit().thresholds(thresholds).understood(List.of()).build();
     }
 
     /** The same frame with another ranking. */
     QuestionFrame ranked(@Nullable Integer top, boolean ascending) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                understood,
-                extra);
+        return edit().top(top).ascending(ascending).build();
     }
 
     /** 无行数上限的排序也必须与筛选一起保存，供下一轮和历史回放还原。 */
@@ -466,67 +382,24 @@ public record QuestionFrame(
 
     /** 把执行时确定的时间带入后续问题，不从查询反推或重建筛选、排序。 */
     public QuestionFrame withPeriod(TimeSpec.TimeRange period) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                Dates.of(period),
-                period.relative(),
-                period.n(),
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                understood,
-                extra.cutoffPeriod() == null || period.equals(asked())
-                        ? extra
-                        : extra.withCutoff(null));
+        return edit().dates(Dates.of(period))
+                .range(period.relative())
+                .n(period.n())
+                .extra(
+                        extra.cutoffPeriod() == null || period.equals(asked())
+                                ? extra
+                                : extra.withCutoff(null))
+                .build();
     }
 
     /** The same frame with another description. */
     public QuestionFrame withUnderstood(List<String> text) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                text,
-                extra);
+        return edit().understood(text).build();
     }
 
     /** The same frame with other requirements beyond the plain conditions. */
     QuestionFrame extended(Extra extra) {
-        return new QuestionFrame(
-                metrics,
-                dimensions,
-                filters,
-                excluded,
-                thresholds,
-                dates,
-                range,
-                n,
-                grain,
-                compare,
-                calc,
-                top,
-                ascending,
-                by,
-                understood,
-                extra);
+        return edit().extra(extra).build();
     }
 
     /** The frame as plain values, stored on answer events as the next turn's context. */
@@ -772,5 +645,144 @@ public record QuestionFrame(
                                 !ranked || q.limit() != null
                                         ? null
                                         : order.get(0).desc() ? Extra.HIGHEST : Extra.LOWEST));
+    }
+
+    /** 从已有对象出发的修改，没有提到的部分保持不变。 */
+    static final class Editor {
+        private List<String> metrics;
+        private List<String> dimensions;
+        private Map<String, List<String>> filters;
+        private Map<String, List<String>> excluded;
+        private List<Threshold> thresholds;
+        private @Nullable Dates dates;
+        private @Nullable String range;
+        private @Nullable Integer n;
+        private @Nullable String grain;
+        private @Nullable String compare;
+        private @Nullable String calc;
+        private @Nullable Integer top;
+        private boolean ascending;
+        private @Nullable String by;
+        private List<String> understood;
+        private Extra extra;
+
+        private Editor(QuestionFrame from) {
+            metrics = from.metrics;
+            dimensions = from.dimensions;
+            filters = from.filters;
+            excluded = from.excluded;
+            thresholds = from.thresholds;
+            dates = from.dates;
+            range = from.range;
+            n = from.n;
+            grain = from.grain;
+            compare = from.compare;
+            calc = from.calc;
+            top = from.top;
+            ascending = from.ascending;
+            by = from.by;
+            understood = from.understood;
+            extra = from.extra;
+        }
+
+        Editor metrics(List<String> next) {
+            metrics = next;
+            return this;
+        }
+
+        Editor dimensions(List<String> next) {
+            dimensions = next;
+            return this;
+        }
+
+        Editor filters(Map<String, List<String>> next) {
+            filters = next;
+            return this;
+        }
+
+        Editor excluded(Map<String, List<String>> next) {
+            excluded = next;
+            return this;
+        }
+
+        Editor thresholds(List<Threshold> next) {
+            thresholds = next;
+            return this;
+        }
+
+        Editor dates(@Nullable Dates next) {
+            dates = next;
+            return this;
+        }
+
+        Editor range(@Nullable String next) {
+            range = next;
+            return this;
+        }
+
+        Editor n(@Nullable Integer next) {
+            n = next;
+            return this;
+        }
+
+        Editor grain(@Nullable String next) {
+            grain = next;
+            return this;
+        }
+
+        Editor compare(@Nullable String next) {
+            compare = next;
+            return this;
+        }
+
+        Editor calc(@Nullable String next) {
+            calc = next;
+            return this;
+        }
+
+        Editor top(@Nullable Integer next) {
+            top = next;
+            return this;
+        }
+
+        Editor ascending(boolean next) {
+            ascending = next;
+            return this;
+        }
+
+        Editor by(@Nullable String next) {
+            by = next;
+            return this;
+        }
+
+        Editor understood(List<String> next) {
+            understood = next;
+            return this;
+        }
+
+        Editor extra(Extra next) {
+            extra = next;
+            return this;
+        }
+
+        QuestionFrame build() {
+            return new QuestionFrame(
+                    metrics,
+                    dimensions,
+                    filters,
+                    excluded,
+                    thresholds,
+                    dates,
+                    range,
+                    n,
+                    grain,
+                    compare,
+                    calc,
+                    top,
+                    ascending,
+                    by,
+                    understood,
+                    extra);
+        }
     }
 }

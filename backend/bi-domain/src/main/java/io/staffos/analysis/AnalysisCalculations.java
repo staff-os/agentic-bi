@@ -264,14 +264,11 @@ public final class AnalysisCalculations {
         TimeSpec time =
                 t == null
                         ? null
-                        : new TimeSpec(
-                                t.field(),
-                                period ? t.grain() : null,
-                                t.range() == null ? appliedRange : t.range(),
-                                List.of(),
-                                t.timezone(),
-                                t.calendar(),
-                                t.days());
+                        : t.edit()
+                                .grain(period ? t.grain() : null)
+                                .range(t.range() == null ? appliedRange : t.range())
+                                .compare(List.of())
+                                .build();
         var dims =
                 keys.stream()
                         .filter(x -> !AnalysisLayout.PERIOD.equals(x))
@@ -283,18 +280,15 @@ public final class AnalysisCalculations {
         } else if (!dims.isEmpty()) {
             order = List.of(new OrderBy(query.metrics().getFirst().metric(), true));
         }
-        return new SemanticQuery(
-                query.version(),
-                query.dataset(),
-                query.metrics(),
-                List.of(),
-                dims,
-                query.filters(),
-                null,
-                time,
-                order,
-                PAGE_ROWS,
-                SemanticQuery.Options.DEFAULTS);
+        return query.edit()
+                .derived(List.of())
+                .dimensions(dims)
+                .having(null)
+                .time(time)
+                .orderBy(order)
+                .limit(PAGE_ROWS)
+                .options(SemanticQuery.Options.DEFAULTS)
+                .build();
     }
 
     private static List<Object> tuple(Map<String, Object> row, List<String> keys) {

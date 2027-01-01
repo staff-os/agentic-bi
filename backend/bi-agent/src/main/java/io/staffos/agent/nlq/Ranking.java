@@ -98,6 +98,13 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
                 : LOW.matcher(text).find() ? Extra.LOWEST : null;
     }
 
+    /** 是否说了从哪一头取，只说「前2名」时为 false。 */
+    static boolean directed(String text) {
+        return end(text) != null
+                || BOTTOM.matcher(text).find()
+                || SpokenOrder.direction(text) != null;
+    }
+
     /** The text with 前三名 and the like replaced by spaces. */
     static String unranked(String text) {
         String s = text;

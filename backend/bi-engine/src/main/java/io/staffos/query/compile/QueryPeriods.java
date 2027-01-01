@@ -277,7 +277,6 @@ public final class QueryPeriods {
     private static TimeSpec inferred(
             TimeSpec t, TimeRange range, String reason, List<String> warnings) {
         warnings.add("默认时间：" + reason);
-        return new TimeSpec(
-                t.field(), t.grain(), range, t.compare(), t.timezone(), t.calendar(), t.days());
+        return t.edit().range(range).build();
     }
 }

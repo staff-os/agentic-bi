@@ -61,6 +61,71 @@ public record TimeSpec(
         this(field, grain, range, compare, timezone, calendar, null);
     }
 
+    /** 改写时间条件的唯一入口：只写要改的部分，日期类型等其余内容自动保留。 */
+    public Editor edit() {
+        return new Editor(this);
+    }
+
+    /** 从已有对象出发的修改，没有提到的部分保持不变。 */
+    public static final class Editor {
+        private @Nullable String field;
+        private @Nullable String grain;
+        private @Nullable TimeRange range;
+        private List<String> compare;
+        private @Nullable String timezone;
+        private @Nullable String calendar;
+        private @Nullable String days;
+
+        private Editor(TimeSpec from) {
+            field = from.field;
+            grain = from.grain;
+            range = from.range;
+            compare = from.compare;
+            timezone = from.timezone;
+            calendar = from.calendar;
+            days = from.days;
+        }
+
+        public Editor field(@Nullable String next) {
+            field = next;
+            return this;
+        }
+
+        public Editor grain(@Nullable String next) {
+            grain = next;
+            return this;
+        }
+
+        public Editor range(@Nullable TimeRange next) {
+            range = next;
+            return this;
+        }
+
+        public Editor compare(List<String> next) {
+            compare = next;
+            return this;
+        }
+
+        public Editor timezone(@Nullable String next) {
+            timezone = next;
+            return this;
+        }
+
+        public Editor calendar(@Nullable String next) {
+            calendar = next;
+            return this;
+        }
+
+        public Editor days(@Nullable String next) {
+            days = next;
+            return this;
+        }
+
+        public TimeSpec build() {
+            return new TimeSpec(field, grain, range, compare, timezone, calendar, days);
+        }
+    }
+
     /**
      * A relative range ({@code relative}, optional {@code n}) or an absolute one ({@code start},
      * {@code end}).

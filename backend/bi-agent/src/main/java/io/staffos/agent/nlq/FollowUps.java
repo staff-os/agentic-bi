@@ -80,7 +80,7 @@ final class FollowUps {
         ChangeRank rank =
                 listed
                         ? new ChangeRank(m.top(), m.ascending(), null)
-                        : ranking(m, prev, dims, other, metrics, calc, model, scope);
+                        : ranking(question, m, prev, dims, other, metrics, calc, model, scope);
         QuestionFrame frame =
                 new QuestionFrame(
                         metrics,
@@ -208,6 +208,7 @@ final class FollowUps {
      * @param end 「最少的呢」这样换到排名另一端的词
      */
     private static ChangeRank ranking(
+            String question,
             Mentions m,
             QuestionFrame prev,
             Set<String> dims,
@@ -227,6 +228,9 @@ final class FollowUps {
                         calc,
                         model,
                         scope);
+        if (rank.by() == null && m.top() != null && lowestStill(question, m, prev)) {
+            return new ChangeRank(rank.top(), true, null);
+        }
         if (end == null || rank.by() != null || periods(prev, dims)) {
             return rank;
         }
@@ -235,6 +239,14 @@ final class FollowUps {
                 top == null ? Integer.valueOf(Ranking.DEFAULT) : top,
                 end.matches("最[低少小差短]"),
                 null);
+    }
+
+    /** 上一轮从最低的取起，这一轮只说「前2名」、没换指标和分组时，仍从最低的取起。 */
+    private static boolean lowestStill(String question, Mentions m, QuestionFrame prev) {
+        return (prev.ascending() || Extra.LOWEST.equals(prev.extra().sorted()))
+                && m.metrics().isEmpty()
+                && m.dims().isEmpty()
+                && !Ranking.directed(question);
     }
 
     /** The calculation of a follow-up. 换了指标后，原来的比例不再适用。 */
