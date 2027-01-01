@@ -281,6 +281,18 @@ final class IntentTimeVerifier {
         return kinds.isEmpty() ? null : kinds.getFirst();
     }
 
+    private static boolean hasRange(SemanticIntent.TimeIntent time) {
+        String relative = time.range();
+        boolean absolute = time.start() != null || time.end() != null;
+        if (relative != null && absolute) {
+            throw new VerificationException("绝对日期与相对时间范围不能同时指定");
+        }
+        if (time.n() != null && (relative == null || !relative.startsWith("last_n_"))) {
+            throw new VerificationException("仅滚动时间范围可以指定期数");
+        }
+        return relative != null || absolute;
+    }
+
     private static TimeRangeValues parseTimeRange(
             TimePhrases.@Nullable Range askedRange,
             Day day,
@@ -289,14 +301,7 @@ final class IntentTimeVerifier {
             boolean followUp,
             boolean mentionedTime) {
         QuestionFrame prev = turn.previous();
-        if (time.range() != null && (time.start() != null || time.end() != null)) {
-            throw new VerificationException("绝对日期与相对时间范围不能同时指定");
-        }
-        if (time.n() != null && (time.range() == null || !time.range().startsWith("last_n_"))) {
-            throw new VerificationException("仅滚动时间范围可以指定期数");
-        }
-        boolean hasRange = time.range() != null || time.start() != null || time.end() != null;
-        if (!hasRange) {
+        if (!hasRange(time)) {
             return handleOmittedRange(prev, followUp, mentionedTime);
         }
         if ((!followUp || prev == null) && !mentionedTime) {
