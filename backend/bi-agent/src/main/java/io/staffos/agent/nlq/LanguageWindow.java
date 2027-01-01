@@ -33,7 +33,7 @@ record LanguageWindow(
                             MONTH,
                             "(?<span>" + rolling(TIME) + ")",
                             TIME.rxGroup("period")));
-    private static final Pattern COMPARE =
+    static final Pattern COMPARE =
             words(
                     "%s +(?:%s +)?(?<relative>%s)|%s"
                             .formatted(

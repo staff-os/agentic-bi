@@ -125,6 +125,35 @@ class SemanticIntentInputTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "sales this month compared to prior period",
+                "sales this month vs the previous month"
+            })
+    void compareWithPreviousPeriodIsPartOfTheQuestion(String text) {
+        assertThat(verify(text, "this_month", ",\"compare\":\"mom\"").compare()).isEqualTo("mom");
+        assertThatThrownBy(() -> verify(text, "this_month"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "this_month", ",\"compare\":\"dod\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "上月不含节假日销售额",
+                "上月排除法定假日销售额",
+                "上月节假日除外销售额",
+                "sales last month excluding holidays"
+            })
+    void excludedDaysCannotBecomeAnInclusion(String text) {
+        assertThatThrownBy(() -> verify(text, "last_month", ",\"days\":\"holiday\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "last_month"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
     private static IntentTimeVerifier.ResolvedTimeIntent verify(String question, String range) {
         return verify(question, range, "");
     }
