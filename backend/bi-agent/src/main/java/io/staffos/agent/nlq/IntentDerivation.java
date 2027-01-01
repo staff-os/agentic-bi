@@ -241,7 +241,8 @@ record IntentDerivation(
     }
 
     private void checkFormula(QuestionFrame frame, SemanticModel model, Day day) {
-        if (!QuestionFrame.RATIO.equals(frame.calc()) && Arithmetic.find(text, plain) != null) {
+        var ratio = Ratio.find(text, plain, hits, previous, day);
+        if (ratio == null && Arithmetic.find(text, plain) != null) {
             throw new VerificationException("未支持的运算不能改为仅列出原指标");
         }
         if (IntentFilterBinder.hasDerivedDropCue(plain)) {
@@ -250,7 +251,6 @@ record IntentDerivation(
             }
             return;
         }
-        var ratio = Ratio.find(text, plain, hits, previous, day);
         var said = Calculations.read(plain, TimePhrases.without(plain, day));
         String requested = said.calc();
         if (ratio != null) {
@@ -284,11 +284,15 @@ record IntentDerivation(
         String a = Pattern.quote(names.get(left).matchedText());
         String b = Pattern.quote(names.get(1 - left).matchedText());
         String pair = "(?iu)%s\\s*%s\\s*%s";
-        return Pattern.compile(pair.formatted(a, QUERY.rx("binary.pair"), b) + "的?比率")
-                        .matcher(text)
-                        .find()
-                || Pattern.compile(pair.formatted(a, QUERY.rx("binary.divide"), b))
-                        .matcher(text)
-                        .find();
+        String phrase =
+                pair.formatted(a, QUERY.rx("binary.pair"), b)
+                        + "的?比率|"
+                        + pair.formatted(a, QUERY.except("zh", "und").rx("binary.divide"), b);
+        var m = Pattern.compile(phrase).matcher(text);
+        if (!m.find() || text.substring(0, m.start()).matches("(?s).*[+×*/÷－-]\\s*")) {
+            return false;
+        }
+        String tail = text.substring(m.end()).replaceFirst("[？?。]$", "").strip();
+        return tail.isEmpty() || NumericComparison.expression(false).matcher(tail).matches();
     }
 }

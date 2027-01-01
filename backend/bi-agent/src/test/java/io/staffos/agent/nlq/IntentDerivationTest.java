@@ -129,6 +129,21 @@ class IntentDerivationTest {
     }
 
     @Test
+    void ratiosCannotAuthorizeUnrepresentedArithmetic() {
+        var time = ",\"time\":{\"range\":\"this_month\"}";
+        var text = "本月各渠道GMV/订单数";
+        var metrics = "\"gmv\",\"order_cnt\"";
+        var expr = "ratio(gmv,order_cnt)";
+        assertThat(verify(text, metrics, expr, time, Turn.NEW).frame().calc()).isEqualTo("ratio");
+        for (String more : java.util.List.of("×2", "*2", "/2", "+2", "-2")) {
+            assertThatThrownBy(() -> verify(text + more, metrics, expr, time, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+            assertThatThrownBy(() -> verify("本月各渠道GMV与订单数比率" + more, metrics, expr, time, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

@@ -474,21 +474,8 @@ final class SemanticIntentVerifier {
     }
 
     private static void verifyRatioOperands(String expr, List<String> metricKeys) {
-        if (metricKeys.size() != 2) {
-            throw new VerificationException("ratio 计算需要两个指标");
-        }
-        String[] parts = expr.substring(6, expr.length() - 1).split(",", -1);
-        if (parts.length != 2 || !metricKeys.contains(parts[0]) || !metricKeys.contains(parts[1])) {
-            throw new VerificationException("ratio 计算的两个操作数必须均已在 metrics 中声明: " + expr);
-        }
-        if (!metricKeys.get(0).equals(parts[0]) || !metricKeys.get(1).equals(parts[1])) {
-            throw new VerificationException(
-                    "ratio 分子分母顺序必须与 metrics 顺序 ["
-                            + metricKeys.get(0)
-                            + ", "
-                            + metricKeys.get(1)
-                            + "] 一致: "
-                            + expr);
+        if (metricKeys.size() != 2 || !expr.equals("ratio(" + String.join(",", metricKeys) + ")")) {
+            throw new VerificationException("ratio 分子分母顺序必须与声明的两个指标一致");
         }
     }
 
