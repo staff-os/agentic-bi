@@ -370,6 +370,29 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @Test
+    void cancellationsCannotSwallowTheReplacementInTheSameTurn() {
+        var frame =
+                QuestionFrame.create(java.util.List.of("gmv"))
+                        .period(null, "last_month", null)
+                        .grain("month")
+                        .compare("yoy")
+                        .build();
+        for (String text : new String[] {"不按月，改按周", "取消按月改按周"}) {
+            assertThat(follow(text, frame, "\"grain\":\"week\"").grain()).isEqualTo("week");
+            assertThatThrownBy(() -> follow(text, frame, ""))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+            assertThatThrownBy(() -> follow(text, frame, "\"grain\":\"month\""))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThat(follow("取消同比，改看环比", frame, "\"compare\":\"mom\"").compare()).isEqualTo("mom");
+        assertThatThrownBy(() -> follow("取消同比改看环比", frame, ""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(follow("去掉按月分组", frame, "").grain()).isNull();
+        assertThat(follow("不看工作日，改看休息日", frame, "\"days\":\"offday\"").days()).isEqualTo("offday");
+        assertThat(follow("不看工作日，改看休息日", frame, "\"days\":\"offday\"").grain()).isEqualTo("month");
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();
