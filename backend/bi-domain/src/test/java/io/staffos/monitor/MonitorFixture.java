@@ -81,11 +81,20 @@ final class MonitorFixture {
     final InboxService inboxService;
 
     MonitorFixture() {
-        this(DatasetPolicies.NONE, UnaryOperator.identity());
+        this(QueryLimits.DEFAULTS);
+    }
+
+    MonitorFixture(QueryLimits limits) {
+        this(DatasetPolicies.NONE, UnaryOperator.identity(), limits);
     }
 
     /** With dataset policies and an adjusted demo model. */
     MonitorFixture(DatasetPolicies policies, UnaryOperator<SemanticModel> model) {
+        this(policies, model, QueryLimits.DEFAULTS);
+    }
+
+    private MonitorFixture(
+            DatasetPolicies policies, UnaryOperator<SemanticModel> model, QueryLimits limits) {
         semantics = new InMemorySemanticRepository(model.apply(DemoModel.load(ANCHOR)));
         JdbcDataSource h2 = new JdbcDataSource();
         h2.setURL(
@@ -101,7 +110,7 @@ final class MonitorFixture {
                         new JdbcQueryExecutor(Map.of("warehouse", h2)),
                         new ResultCache(clock, Duration.ofMinutes(10), 100),
                         new ResultStore(100),
-                        QueryLimits.DEFAULTS,
+                        limits,
                         ObservationRegistry.NOOP);
         dashboards =
                 new DashboardService(

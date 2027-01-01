@@ -6,7 +6,7 @@ import io.staffos.common.Ids;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
-import io.staffos.query.result.QueryResult;
+import io.staffos.query.result.FullRows;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.CaliberStatus;
@@ -283,8 +283,8 @@ public final class EvolutionService {
                 continue;
             }
             SemanticQuery q = queries.parser().parse(vq.query());
-            QueryResult now = queries.allRows(q, current, scope);
-            QueryResult then = queries.allRows(q, trial, scope);
+            FullRows now = queries.allRows(q, current, scope);
+            FullRows then = queries.allRows(q, trial, scope);
             // 自带行数的问句（如前三名）取满即为完整。其他问句取不完时，合计没有意义。
             if (q.limit() == null && (now.truncated() || then.truncated())) {
                 incomplete.add(vq.id());
@@ -299,7 +299,7 @@ public final class EvolutionService {
         return new ReplayReport(candidate.id(), rows, max, incomplete);
     }
 
-    private static double total(QueryResult r, String metric) {
+    private static double total(FullRows r, String metric) {
         return r.rows().stream()
                 .map(x -> x.get(metric))
                 .filter(Number.class::isInstance)

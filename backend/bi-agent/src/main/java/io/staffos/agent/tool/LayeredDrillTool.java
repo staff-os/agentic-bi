@@ -208,7 +208,7 @@ public final class LayeredDrillTool implements AnalysisTool {
             // 指标不支持这个维度，换下一个。取数失败不在此列，会使本步骤失败。
             return null;
         }
-        QueryResult r = queries.page(q, call.scope());
+        QueryResult r = queries.page(q, call.scope()).result();
         if (r.truncated()) {
             skipped.add(r.columns().getFirst().label());
             return null;

@@ -32,7 +32,7 @@
 
 ## 告警条件与异常跟踪
 
-修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
+修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，拆分后的每个取值都要判断，不受问数预览行数（`bi.limits.preview-rows`）影响，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
 
 ## 周报投递与全文访问
 

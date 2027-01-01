@@ -8,6 +8,7 @@ import io.staffos.monitor.MonitorSpec.AlertSpec;
 import io.staffos.query.QueryService;
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.result.FullRows;
 import io.staffos.query.result.QueryChecks;
 import io.staffos.query.result.QueryQuality;
 import io.staffos.query.result.QueryResult;
@@ -178,7 +179,8 @@ final class AlertEvaluator {
     }
 
     private Outcome evaluated(AlertSpec a, Scope scope, LocalDate today, QueryChecks trace) {
-        QueryResult r = queries.execute(query(a), scope);
+        FullRows full = queries.page(query(a), scope);
+        QueryResult r = full.result();
         OutputColumn metric =
                 r.columns().stream()
                         .filter(c -> "metric".equals(c.role()))
@@ -196,9 +198,9 @@ final class AlertEvaluator {
                         .findFirst()
                         .orElse(null);
         LocalDate[] period = a.grain().period(today);
-        Map<@Nullable Object, Judgement> judged = judge(a, scope, period[0], r, member);
+        Map<@Nullable Object, Judgement> judged = judge(a, scope, period[0], full, member);
         List<Check> checks = new ArrayList<>();
-        for (Map<String, Object> row : r.rows()) {
+        for (Map<String, Object> row : full.rows()) {
             Double value = Values.toDouble(row.get(metric.name()));
             Object raw = member == null ? null : row.get(member.name());
             List<Finding> findings = new ArrayList<>();
@@ -235,11 +237,7 @@ final class AlertEvaluator {
     }
 
     private Map<@Nullable Object, Judgement> judge(
-            AlertSpec a,
-            Scope scope,
-            LocalDate start,
-            QueryResult r,
-            @Nullable OutputColumn member) {
+            AlertSpec a, Scope scope, LocalDate start, FullRows r, @Nullable OutputColumn member) {
         if (!a.conditions().anomaly() || r.rows().isEmpty()) {
             return Map.of();
         }
@@ -247,7 +245,7 @@ final class AlertEvaluator {
         for (Map<String, Object> row : r.rows()) {
             members.add(member == null ? null : row.get(member.name()));
         }
-        if (member != null && !r.lineage().maskedFields().isEmpty()) {
+        if (member != null && !r.result().lineage().maskedFields().isEmpty()) {
             // Masked values cannot be looked up again, and two of them may read the same.
             Map<@Nullable Object, Judgement> out = new HashMap<>();
             members.forEach(m -> out.put(m, new Judgement(null, "拆分维度已脱敏，无法读取历史数据")));

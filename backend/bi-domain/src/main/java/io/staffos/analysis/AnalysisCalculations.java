@@ -117,7 +117,7 @@ public final class AnalysisCalculations {
     /** 以当前身份取整页结果并追加计算列，不使用截断的预览行。 */
     public QueryResult result() {
         var page = queries.analysisData(query, scope);
-        var raw = page.result();
+        var raw = page.full().result();
         // 固定粒度、小计和合计会移除时间粒度。它们必须与主查询共用同一次解析的区间。
         var resolved = raw.lineage().resolvedTime();
         appliedRange =
@@ -246,7 +246,7 @@ public final class AnalysisCalculations {
                     if (!page.maskedColumns().isEmpty()) {
                         throw invalid("分组维度对你脱敏，不能用于计算小计或固定值");
                     }
-                    var r = page.result();
+                    var r = page.full();
                     if (r.truncated()) {
                         throw invalid("分组数量达到上限，请缩小筛选范围后再计算");
                     }

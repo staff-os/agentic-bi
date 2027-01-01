@@ -229,7 +229,10 @@ class RelationBindingTest {
         var rel = bind(source, Mode.AT_EVENT, null);
         check.relation(source, admin, rel);
         var bound = rel.apply(source, "area", admin, fixture.permissions);
-        var result = fixture.service.allRows(fixture.service.parser().parse(QUERY), bound, admin);
+        var result =
+                fixture.service
+                        .allRows(fixture.service.parser().parse(QUERY), bound, admin)
+                        .result();
         assertThat(result.rows())
                 .containsExactlyInAnyOrder(
                         Map.of("area", "华东", "gmv", 40.0), Map.of("area", "华南", "gmv", 180.0));
@@ -282,7 +285,7 @@ class RelationBindingTest {
     void centsSurviveCompilationAndJdbcConversion() {
         db.update("UPDATE payment_day SET pay_amount=100000000000000000.01 WHERE payment_id=1");
         var q = fixture.service.parser().parse(QUERY.replace(",\"dimensions\":[\"area\"]", ""));
-        var result = fixture.service.allRows(q, model(), admin, true);
+        var result = fixture.service.allRows(q, model(), admin, true).result();
         assertThat(result.rows().getFirst().get("gmv"))
                 .isEqualTo(new BigDecimal("100000000000000180.01"));
         assertThatThrownBy(() -> fixture.service.stored(result.resultId(), admin))

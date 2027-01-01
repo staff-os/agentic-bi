@@ -66,7 +66,7 @@ public final class DrilldownTool implements AnalysisTool {
                         List.of(),
                         MAX_VALUES,
                         null);
-        QueryResult r = queries.page(q, call.scope());
+        QueryResult r = queries.page(q, call.scope()).result();
         String dimCol = r.columns().get(0).name();
         String dimLabel = r.columns().get(0).label();
         OutputColumn mcol =

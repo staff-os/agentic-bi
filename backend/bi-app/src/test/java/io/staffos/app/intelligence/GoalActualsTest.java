@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.staffos.common.BiException;
 import io.staffos.query.compile.OutputColumn;
+import io.staffos.query.result.FullRows;
 import io.staffos.query.result.QueryResult;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -55,7 +56,7 @@ class GoalActualsTest {
                                 Map.of("org", "01", "cash", new BigDecimal("0.004")),
                                 Map.of("org", "1", "cash", new BigDecimal("0.004"))),
                         false);
-        var facts = GoalActuals.amount(sample, MEMBERS);
+        var facts = GoalActuals.amount(new FullRows(sample), MEMBERS);
         assertThat(facts.complete()).isTrue();
         assertThat(facts.amount()).isEqualByComparingTo("0.008");
     }
@@ -70,11 +71,11 @@ class GoalActualsTest {
                         rows(List.of(a), true),
                         rows(List.of(a, Map.of("org", "02", "cash", 2)), false),
                         rows(List.of(a, Map.of("org", "01", "cash", 2.5)), false))) {
-            var result = GoalActuals.amount(sample, MEMBERS);
+            var result = GoalActuals.amount(new FullRows(sample), MEMBERS);
             assertThat(result.complete()).isFalse();
             assertThat(result.amount()).isNull();
         }
-        var empty = GoalActuals.amount(rows(List.of(), false), MEMBERS);
+        var empty = GoalActuals.amount(new FullRows(rows(List.of(), false)), MEMBERS);
         assertThat(empty.amount()).isNull();
         assertThat(empty.complete()).isTrue();
     }

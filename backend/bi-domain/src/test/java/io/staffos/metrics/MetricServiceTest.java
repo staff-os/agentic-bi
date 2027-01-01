@@ -346,6 +346,14 @@ class MetricServiceTest {
         assertThat(f.service.replay(SAM, "gmv", 3, null).coverage()).isNull();
     }
 
+    /** 预览行数可以配置，趋势不能跟着变短。 */
+    @Test
+    void trendHasEightWeeksHoweverShortThePreviewIs() {
+        Duration timeout = Duration.ofSeconds(30);
+        MetricFixture preview = new MetricFixture(new QueryLimits(20, 64, 1, timeout, timeout));
+        assertThat(preview.service.read().trend(SAM, "gmv")).hasSize(Replayer.WEEKS);
+    }
+
     @Test
     void trendHasEightWeeks() {
         assertThat(f.service.read().trend(SAM, "gmv")).hasSize(Replayer.WEEKS);

@@ -16,13 +16,15 @@
 | 词表放入语言资源 | LanguagePackTest | 充分 |
 | 不按题号、原句、业务专名写分支 | 无 | 仅靠审查 |
 | 冻结题集、标注和期望不按结果修改 | 无 | 仅靠审查 |
-| 贡献度、合计和试算读取全部行 | DrilldownTest、MetricApiTest、VerifiedQuestionServiceTest、DashboardRowsTest | 部分 |
+| 贡献度、合计和试算读取全部行 | `FullRows` 类型、ArchitectureTest、FullRowsTest | 计算入口由类型限制，新增的预览读取方由架构测试拦截。登记为展示用途的类仍须人工核对 |
 | 凭据不入库 | gitleaks，推送前和 CI 各执行一次 | 充分 |
 | 业务行、模型权重、盲测题目与成绩不入库 | 无 | 仅靠审查 |
 | 会话原文不进入信号、候选、审计或外部索引 | LearningApiTest、SettlementCardApiTest | 部分 |
 | 测试不连接真实供应商或收件人 | 无 | 仅靠审查 |
 | 接口与 SQL 快照先审阅差异 | ApiContractTest、CompilerSnapshotTest | 充分 |
 | 可空访问器先取局部变量 | SpotBugs，提交前由 `scripts/java-check.mjs` 执行 | 充分 |
+
+`QueryService` 的 `execute`、`answer` 和 `probe` 只返回预览行，`page`、`allRows` 和 `analysisPage` 返回 `FullRows`。对多行结果做合计、占比、排名或逐行判断的方法，参数须用 `FullRows`，并处理 `truncated()`。新类需要读取预览时，先确认结果只用于展示或只有一行合计，再登记到 ArchitectureTest 的 `PREVIEW_READERS`。
 
 `scripts/no-new-violations.mjs` 与主线比较各类写法的数量，只减不增。调整其中的规则时运行 `node --test scripts/pre-pr.test.mjs`。
 

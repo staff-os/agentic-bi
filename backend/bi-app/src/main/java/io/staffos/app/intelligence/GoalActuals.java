@@ -13,6 +13,7 @@ import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.result.DataFreshness;
+import io.staffos.query.result.FullRows;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.service.SemanticRepository;
 import java.math.BigDecimal;
@@ -63,7 +64,7 @@ final class GoalActuals {
             throw GoalCatalog.hidden();
         }
         var q = query(goal, day, binding.dataset());
-        var result = queries.allRows(q, model, scope, true);
+        var result = queries.allRows(q, model, scope, true).result();
         var lineage = result.lineage();
         if (lineage.unverified() || !lineage.calibers().equals(List.of(plan.caliberId()))) {
             throw changed();
@@ -71,7 +72,9 @@ final class GoalActuals {
         var source = model.dataset(binding.dataset()).orElseThrow(GoalCatalog::hidden).dataSource();
         return new Read(
                 amount(
-                        result.withFreshness(freshness.of(scope.tenant(), lineage.datasets())),
+                        new FullRows(
+                                result.withFreshness(
+                                        freshness.of(scope.tenant(), lineage.datasets()))),
                         members),
                 source,
                 lineage.dataAsOf(),
@@ -117,8 +120,9 @@ final class GoalActuals {
                 new SemanticQuery.Options("none", null, "bypass", null));
     }
 
-    static Facts amount(QueryResult result, List<String> members) {
-        if (result.truncated() || result.rowCount() != result.rows().size() || result.cached()) {
+    static Facts amount(FullRows full, List<String> members) {
+        var result = full.result();
+        if (full.truncated() || result.cached()) {
             return incomplete(result);
         }
         var missing = new HashSet<>(members);

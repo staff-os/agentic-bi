@@ -257,8 +257,8 @@ public class ReconciliationQueries {
     }
 
     private List<Entry> read(SemanticQuery query, SemanticModel model, Scope scope) {
-        QueryResult r = queries.allRows(query, model, scope, true);
-        if (r.truncated() || r.rowCount() != r.rows().size()) {
+        QueryResult r = queries.allRows(query, model, scope, true).result();
+        if (r.truncated()) {
             throw new Incomplete("TRUNCATED");
         }
         if (r.rows().isEmpty()) {
