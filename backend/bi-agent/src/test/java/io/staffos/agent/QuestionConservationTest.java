@@ -279,7 +279,7 @@ class QuestionConservationTest {
     }
 
     /** 每个结果只比原查询少一个条件，键为条件类别和序号。 */
-    private static Map<String, SemanticQuery> drops(SemanticQuery q) {
+    static Map<String, SemanticQuery> drops(SemanticQuery q) {
         var out = new LinkedHashMap<String, SemanticQuery>();
         if (!q.derived().isEmpty()) {
             out.put("公式", q.edit().derived(List.of()).build());

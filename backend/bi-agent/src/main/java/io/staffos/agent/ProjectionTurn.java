@@ -185,15 +185,7 @@ record ProjectionTurn(
         if (t == null || java.util.Objects.equals(t.range(), targetTime.range())) {
             return false;
         }
-        var restored =
-                new io.staffos.query.protocol.TimeSpec(
-                        t.field(),
-                        t.grain(),
-                        targetTime.range(),
-                        t.compare(),
-                        t.timezone(),
-                        t.calendar(),
-                        t.days());
+        var restored = t.edit().range(targetTime.range()).build();
         return target.equals(q.withTime(restored));
     }
 

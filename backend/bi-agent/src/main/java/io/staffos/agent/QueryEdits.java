@@ -477,15 +477,7 @@ final class QueryEdits {
                         && (original.having() != null || !order.isEmpty())) {
             return false;
         }
-        time =
-                new TimeSpec(
-                        time.field(),
-                        time.grain(),
-                        range,
-                        comparisons,
-                        time.timezone(),
-                        time.calendar(),
-                        time.days());
+        time = time.edit().range(range).compare(comparisons).build();
         return true;
     }
 
@@ -632,15 +624,7 @@ final class QueryEdits {
                 || "同比".equals(slot) && !time.compare().equals(List.of("yoy"))) {
             return false;
         }
-        time =
-                new TimeSpec(
-                        time.field(),
-                        time.grain(),
-                        time.range(),
-                        List.of(),
-                        time.timezone(),
-                        time.calendar(),
-                        time.days());
+        time = time.edit().compare(List.of()).build();
         return true;
     }
 
@@ -652,14 +636,7 @@ final class QueryEdits {
                     || time.grain() != null) {
                 return false;
             }
-            time =
-                    new TimeSpec(
-                            time.field(),
-                            null,
-                            time.range(),
-                            List.of("yoy"),
-                            time.timezone(),
-                            time.calendar());
+            time = time.edit().compare(List.of("yoy")).build();
             return true;
         }
         var group = GROUP.matcher(word);
