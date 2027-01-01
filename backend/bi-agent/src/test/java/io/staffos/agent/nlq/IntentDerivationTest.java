@@ -254,6 +254,17 @@ class IntentDerivationTest {
     }
 
     @Test
+    void comparisonDirectionCannotLoseItsImplicitThreshold() {
+        String time = ",\"time\":{\"range\":\"this_month\",\"compare\":\"mom\"}";
+        String query = "本月各渠道GMV环比";
+        for (String condition : java.util.List.of("为负", "为正", "负增长", "正增长")) {
+            assertThatThrownBy(() -> verify(query + condition, "\"gmv\"", "", time, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThat(verify(query, "\"gmv\"", "", time, Turn.NEW).frame().thresholds()).isEmpty();
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

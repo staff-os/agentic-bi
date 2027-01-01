@@ -28,11 +28,7 @@ record IntentDerivation(
             LanguageWindow.words(QUERY.rx("sort.ascending") + "|" + QUERY.rx("sort.descending"));
     private static final Pattern RANK =
             LanguageWindow.words(
-                    "("
-                            + FOREIGN.rx("rank.top")
-                            + "|"
-                            + FOREIGN.rx("rank.bottom")
-                            + ") *([1-9][0-9]{0,2})");
+                    FOREIGN.expand("({{rank.top}}|{{rank.bottom}}) *([1-9][0-9]{0,2})"));
 
     static IntentDerivation read(
             String question, SemanticModel model, Scope scope, @Nullable QuestionFrame previous) {
@@ -70,6 +66,12 @@ record IntentDerivation(
         var conditions =
                 Conditions.read(
                         text, noTime, hits, frame.metrics(), frame.calc(), null, model, scope);
+        // 混合查询中的普通数值已由筛选绑定器逐条分配给行或汇总，派生门槛始终作用于汇总。
+        if (conditions.thresholds().stream()
+                .filter(t -> t.kind() != null || frame.extra().rows().isEmpty())
+                .anyMatch(t -> !frame.thresholds().contains(t))) {
+            throw new VerificationException("不能省略或修改汇总筛选条件");
+        }
         if (!ordering(noTime, frame, previous, conditions)) {
             throw new VerificationException("排序、排名依据或返回条数与原问不一致");
         }

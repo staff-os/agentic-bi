@@ -452,16 +452,13 @@ final class SemanticIntentVerifier {
             ResolvedTimeIntent time,
             List<SemanticIntent.OrderIntent> orderBy,
             @Nullable Integer limit) {
-        String operand = expr.substring(6, expr.length() - 1);
-        String first = metricKeys.isEmpty() ? "" : metricKeys.getFirst();
-        boolean supported =
-                time.compare() != null
-                        && limit != null
-                        && first.equals(operand)
-                        && (first + "_delta").equals(d.name())
-                        && orderBy.size() == 1
-                        && d.name().equals(orderBy.getFirst().field());
-        if (!supported) {
+        String first = metricKeys.getFirst();
+        if (time.compare() == null
+                || limit == null
+                || !expr.equals("delta(" + first + ")")
+                || !(first + "_delta").equals(d.name())
+                || orderBy.size() != 1
+                || !d.name().equals(orderBy.getFirst().field())) {
             throw new VerificationException("delta 派生计算仅支持在带 compare 与 limit 排名时按增量列排序: " + expr);
         }
     }
