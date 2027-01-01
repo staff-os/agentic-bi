@@ -1,0 +1,150 @@
+package io.staffos.agent.nlq;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.micrometer.observation.ObservationRegistry;
+import io.staffos.common.Scope;
+import io.staffos.query.QueryLimits;
+import io.staffos.query.QueryService;
+import io.staffos.query.acl.PermissionEngine;
+import io.staffos.query.compile.SemanticCompiler;
+import io.staffos.query.demo.DemoModel;
+import io.staffos.query.demo.DemoWarehouse;
+import io.staffos.query.exec.JdbcQueryExecutor;
+import io.staffos.query.result.ResultCache;
+import io.staffos.query.result.ResultStore;
+import io.staffos.query.time.TimeResolver;
+import io.staffos.semantic.service.InMemorySemanticRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Map;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
+
+class IntentDerivationTest {
+    private static final LocalDate DATE = LocalDate.of(2026, 12, 15);
+    private static final Scope USER = DemoModel.steward("sam");
+    private static final InMemorySemanticRepository MODEL =
+            new InMemorySemanticRepository(DemoModel.load(DATE));
+    private static final QueryService QUERIES = service();
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static QueryService service() {
+        var ds = new JdbcDataSource();
+        ds.setURL(
+                "jdbc:h2:mem:intent"
+                        + System.nanoTime()
+                        + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        DemoWarehouse.load(ds, DATE);
+        var clock = Clock.fixed(DATE.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
+        return new QueryService(
+                MODEL,
+                new SemanticCompiler(
+                        new PermissionEngine(), new TimeResolver(clock, ZoneOffset.UTC, 1)),
+                new JdbcQueryExecutor(Map.of("warehouse", ds)),
+                new ResultCache(clock, Duration.ofMinutes(1), 10),
+                new ResultStore(10),
+                QueryLimits.DEFAULTS,
+                ObservationRegistry.NOOP);
+    }
+
+    private static ParseOutcome.Understood verify(
+            String text, String metrics, String expr, String time, Turn turn) {
+        String extra =
+                expr.isEmpty()
+                        ? ""
+                        : ",\"derived\":[{\"name\":\"value\",\"expr\":\"" + expr + "\"}]";
+        String response =
+                """
+                {"status":"EXECUTABLE","follow_up":%s,"intent":{"dataset":"ds_trade",
+                 "metrics":[%s],"dimensions":["channel"]%s%s}}
+                """
+                        .formatted(turn.previous() != null, metrics, extra, time);
+        var intent = SemanticIntent.parse(JSON.readTree(response)).orElseThrow();
+        var result =
+                SemanticIntentVerifier.verify(
+                        text, intent, MODEL.current(USER), USER, turn, QUERIES);
+        assertThat(result).isInstanceOf(ParseOutcome.Understood.class);
+        var answer = (ParseOutcome.Understood) result;
+        assertThat(answer.frame().replays(answer.query())).isTrue();
+        return answer;
+    }
+
+    private static ParseOutcome.Understood single(String text, String expression, Turn turn) {
+        return verify(text, "\"gmv\"", expression, "", turn);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"falls(gmv,2)", "rises(gmv,2)"})
+    void cannotTurnAnOrdinarySeriesIntoAFilteredSubset(String expression) {
+        String time = ",\"time\":{\"range\":\"last_n_days\",\"n\":3,\"grain\":\"day\"}";
+        String text = "近3天各渠道按天统计经营金额";
+        var normal = verify(text, "\"gmv\"", "", time, Turn.NEW);
+        assertThat(normal.query().having()).isNull();
+        assertThat(QUERIES.execute(normal.query(), USER).rows()).isNotEmpty();
+        assertThatThrownBy(() -> verify(text, "\"gmv\"", expression, time, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class)
+                .hasMessageContaining("连续变化");
+    }
+
+    @Test
+    void streakRequiresDirectionCountAndMatchingGrainIncludingOnFollowUp() {
+        String question = "各渠道GMV连续2天下降";
+        var answer = single(question, "falls(gmv,2)", Turn.NEW);
+        var previous = answer.frame();
+        assertThat(previous.extra().streak()).isEqualTo(new Extra.Streak(2, true, "day"));
+        assertThat(previous.grain()).isEqualTo("day");
+        assertThat(previous.dates()).isEqualTo(new Dates(DATE.minusDays(3), DATE.minusDays(1)));
+        assertThat(answer.query().having()).isNotNull();
+        var turn = new Turn(previous, null);
+        assertThat(single("保留原条件", "", turn).query()).isEqualTo(answer.query());
+        assertThatThrownBy(() -> single(question, "falls(gmv,3)", Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> single(question, "rises(gmv,2)", Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> single("保留原条件", "rises(gmv,2)", turn))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> single("去掉连续下降条件", "falls(gmv,2)", turn))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> single("各渠道订单数连续2天下降", "falls(gmv,2)", Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void onlyAsksForTheSpecifiedFormulaAndKeepsItsOperands() {
+        String time = ",\"time\":{\"range\":\"this_month\"}";
+        var share = verify("本月各渠道GMV占比", "\"gmv\"", "share(gmv)", time, Turn.NEW);
+        assertThat(share.frame().calc()).isEqualTo(QuestionFrame.SHARE);
+        var follow = new Turn(share.frame(), null);
+        assertThat(single("保留原条件", "", follow).frame().calc()).isEqualTo(QuestionFrame.SHARE);
+        assertThat(single("取消占比", "", follow).frame().calc()).isNull();
+        assertThatThrownBy(() -> single("保留原条件", "daily(gmv)", follow))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify("本月各渠道经营金额", "\"gmv\"", "share(gmv)", time, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify("本月各渠道经营金额", "\"gmv\"", "daily(gmv)", time, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        var ratio =
+                verify(
+                        "本月各渠道订单数与GMV比率",
+                        "\"order_cnt\",\"gmv\"",
+                        "ratio(order_cnt,gmv)",
+                        time,
+                        Turn.NEW);
+        assertThat(ratio.frame().calc()).isEqualTo(QuestionFrame.RATIO);
+        assertThatThrownBy(() ->
+                        verify(
+                                "本月各渠道订单数与GMV比率",
+                                "\"gmv\",\"order_cnt\"",
+                                "ratio(gmv,order_cnt)",
+                                time,
+                                Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+}

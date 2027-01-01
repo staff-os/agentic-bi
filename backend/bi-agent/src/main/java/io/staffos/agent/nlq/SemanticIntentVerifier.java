@@ -67,7 +67,14 @@ final class SemanticIntentVerifier {
         try {
             boundFilters =
                     IntentFilterBinder.bindAll(
-                            question, spec, target, boundMetrics, model, scope, queries);
+                            question,
+                            intent.followUp() ? turn.previous() : null,
+                            spec,
+                            target,
+                            boundMetrics,
+                            model,
+                            scope,
+                            queries);
             boundFilters =
                     IntentFilterBinder.inheritFollowUp(
                             question, boundFilters, turn, intent.followUp(), target, model, scope);
@@ -84,12 +91,26 @@ final class SemanticIntentVerifier {
             return new ParseOutcome.Clarify(
                     "无法在全部目标数据集核实筛选取值，请确认筛选条件或缩小数据范围。", "revise", question, List.of());
         }
+        var evidence =
+                IntentDerivation.read(
+                        question, model, scope, intent.followUp() ? turn.previous() : null);
         ResolvedTimeIntent time =
                 IntentTimeVerifier.verify(
-                        question, spec.time(), turn, intent.followUp(), scope, queries);
+                        evidence.streak() == null ? question : evidence.plain(),
+                        spec.time(),
+                        turn,
+                        intent.followUp(),
+                        new LanguageCatalog(model, scope, false),
+                        queries);
         DerivedPlan derivedPlan =
                 verifyDerived(
-                        spec.derived(), metricKeys, dimKeys, time, spec.orderBy(), spec.limit());
+                        spec.derived(),
+                        metricKeys,
+                        dimKeys,
+                        time,
+                        spec.orderBy(),
+                        spec.limit(),
+                        evidence);
         derivedPlan =
                 inheritDerived(
                         question,
@@ -141,6 +162,7 @@ final class SemanticIntentVerifier {
         QuestionFrame frame =
                 assembleFrame(
                         metricKeys, dimKeys, boundFilters, thresholds, time, calc, streak, order);
+        frame = evidence.check(frame, model, scope, Day.of(queries, scope));
         return compileAndWrap(
                 question,
                 frame,
@@ -432,7 +454,8 @@ final class SemanticIntentVerifier {
             List<String> dimKeys,
             ResolvedTimeIntent time,
             List<SemanticIntent.OrderIntent> orderBy,
-            @Nullable Integer limit) {
+            @Nullable Integer limit,
+            IntentDerivation evidence) {
         String calc = null;
         Extra.Streak streak = null;
         for (var d : derived) {
@@ -453,7 +476,7 @@ final class SemanticIntentVerifier {
                 if (streak != null) {
                     throw new VerificationException("暂不支持同时声明多个连续变化条件: " + expr);
                 }
-                streak = parseStreak(expr, metricKeys, dimKeys);
+                streak = evidence.requireStreak(expr, metricKeys, dimKeys);
             } else if (expr.startsWith("delta(") && expr.endsWith(")")) {
                 verifyDeltaDerived(d, expr, metricKeys, time, orderBy, limit);
             } else {
@@ -539,28 +562,6 @@ final class SemanticIntentVerifier {
         return next;
     }
 
-    private static Extra.Streak parseStreak(
-            String expr, List<String> metricKeys, List<String> dimKeys) {
-        boolean falls = expr.startsWith("falls(");
-        String body = expr.substring(6, expr.length() - 1);
-        String[] parts = body.split(",");
-        if (parts.length != 2
-                || metricKeys.size() != 1
-                || !metricKeys.getFirst().equals(parts[0])
-                || dimKeys.isEmpty()) {
-            throw new VerificationException("连续变化条件仅支持单指标分组查询且指标须在 metrics 中声明: " + expr);
-        }
-        try {
-            int periods = Integer.parseInt(parts[1]);
-            if (periods < 2 || periods > 36) {
-                throw new VerificationException("连续变化期数需在 2 到 36 之间: " + expr);
-            }
-            return new Extra.Streak(periods, falls, "month");
-        } catch (NumberFormatException ex) {
-            throw new VerificationException("连续变化期数必须是整数: " + expr);
-        }
-    }
-
     private static void verifyDeltaDerived(
             SemanticIntent.DerivedIntent d,
             String expr,
@@ -586,7 +587,7 @@ final class SemanticIntentVerifier {
         if (metricKeys.size() != 2) {
             throw new VerificationException("ratio 计算需要两个指标");
         }
-        String[] parts = expr.substring(6, expr.length() - 1).split(",");
+        String[] parts = expr.substring(6, expr.length() - 1).split(",", -1);
         if (parts.length != 2 || !metricKeys.contains(parts[0]) || !metricKeys.contains(parts[1])) {
             throw new VerificationException("ratio 计算的两个操作数必须均已在 metrics 中声明: " + expr);
         }
@@ -603,7 +604,7 @@ final class SemanticIntentVerifier {
 
     private static void verifySingleDerivedOperand(
             String fn, String operand, List<String> metricKeys) {
-        if (operand.isEmpty() || !metricKeys.contains(operand)) {
+        if (operand.isEmpty() || metricKeys.size() != 1 || !metricKeys.contains(operand)) {
             throw new VerificationException(fn + " 计算操作数未在 metrics 中声明: " + operand);
         }
     }
@@ -655,8 +656,8 @@ final class SemanticIntentVerifier {
                             .anyMatch(t ->
                                     t.metric().equals(prior.metric())
                                             && Objects.equals(t.kind(), prior.kind())
-                                            && IntentFilterBinder.overridesBound(
-                                                    prior.op(), t.op()));
+                                            && IntentFilterBinder.replaces(
+                                                    question, prior.op(), t.op()));
             if (applicable && !overridden && !merged.contains(prior)) {
                 merged.add(prior);
             }
