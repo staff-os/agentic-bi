@@ -148,11 +148,11 @@ record IntentDerivation(
                 throw new VerificationException("候选指标与原问不一致");
             }
         }
-        if (!requested.isEmpty()
-                && frame.metrics().stream()
-                        .anyMatch(k ->
-                                !requested.contains(k)
-                                        && (previous == null || !previous.metrics().contains(k)))) {
+        var allowed = new LinkedHashSet<>(requested);
+        if (previous != null) {
+            allowed.addAll(previous.metrics());
+        }
+        if (!requested.isEmpty() && !allowed.containsAll(frame.metrics())) {
             throw new VerificationException("候选包含未要求的指标");
         }
     }
