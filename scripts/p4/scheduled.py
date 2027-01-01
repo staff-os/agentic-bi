@@ -33,7 +33,9 @@ def run(root):
             command = [sys.executable, "-B", str(Path(__file__).with_name("rerun.py")), str(suite)]
             if mode == "strict":
                 command.append("--require-pass")
-            results[mode] = subprocess.run(command, check=False).returncode
+            # 子进程按同一提交验证，防止组间出现临时版本文件而测到另一份镜像。
+            env = dict(os.environ, BI_BLIND_SCHEDULED_SHA=sha)
+            results[mode] = subprocess.run(command, check=False, env=env).returncode
         need(current.read_text().strip() == sha, "复跑期间版本已变化")
         summary = {"release": sha, **results}
         print(json.dumps(summary), flush=True)

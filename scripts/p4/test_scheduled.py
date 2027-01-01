@@ -1,5 +1,6 @@
 """定时任务的两个分组必须各自给出可核对的结果。"""
 import json
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from scheduled import run, seal
+from rerun import version
 from test_rerun import kit
 
 
@@ -35,6 +37,21 @@ class ScheduleTest(unittest.TestCase):
                 self.assertEqual(run(self.root), expected)
                 self.assertNotIn("--require-pass", calls.call_args_list[0].args[0])
                 self.assertIn("--require-pass", calls.call_args_list[1].args[0])
+                for call in calls.call_args_list:
+                    self.assertEqual(call.kwargs["env"]["BI_BLIND_SCHEDULED_SHA"], "a" * 40)
+
+    def test_child_refuses_a_late_version_override(self):
+        suite = self.root / "strict"
+        config = json.loads((suite / "config.json").read_text())
+        with patch.dict(os.environ, BI_BLIND_SCHEDULED_SHA="a" * 40):
+            self.assertEqual(version(suite, config), "a" * 40)
+            (suite / "current").write_text("b" * 40)
+            with self.assertRaisesRegex(RuntimeError, "覆盖"):
+                version(suite, config)
+            (suite / "current").unlink()
+            (self.root / "release/current").write_text("c" * 40)
+            with self.assertRaisesRegex(RuntimeError, "不一致"):
+                version(suite, config)
 
     def test_block_changed_date_and_incomplete_release(self):
         with patch("scheduled.subprocess.run") as calls:
