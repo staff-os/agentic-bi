@@ -254,6 +254,9 @@ record IntentDerivation(
         var said = Calculations.read(plain, TimePhrases.without(plain, day));
         String requested = said.calc();
         if (ratio != null) {
+            if (ratio.ranked(Ranking.of(text).at(), text, hits).ranked()) {
+                throw new VerificationException("不能先按单项指标排名再计算比率");
+            }
             if (!ratio.metrics().equals(frame.metrics())
                     || ratio.apart() != null
                     || ratio.part() && !Ratio.sameUnit(frame.metrics(), model)) {
@@ -261,6 +264,9 @@ record IntentDerivation(
             }
             requested = QuestionFrame.RATIO;
         } else if (pair(frame.metrics())) {
+            if (frame.top() != null) {
+                throw new VerificationException("无法核实比率表达的排名依据");
+            }
             requested = QuestionFrame.RATIO;
         } else if (requested == null && !said.none() && previous != null) {
             requested = previous.calc();

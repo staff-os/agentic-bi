@@ -144,6 +144,22 @@ class IntentDerivationTest {
     }
 
     @Test
+    void rankingAMeasureBeforeDivisionCannotBecomeRankingTheQuotient() {
+        String month =
+                ",\"time\":{\"range\":\"this_month\"},\"order_by\":[{\"field\":\"metric_ratio\",\"desc\":true}],\"limit\":2";
+        String metrics = "\"gmv\",\"order_cnt\"";
+        String calc = "ratio(gmv,order_cnt)";
+        for (String question :
+                java.util.List.of("本月各渠道按GMV取前2名，再算GMV除以订单数", "本月各渠道按订单数取前2名，再算GMV除以订单数")) {
+            assertThatThrownBy(() -> verify(question, metrics, calc, month, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        var result = verify("本月各渠道按GMV除以订单数取前2名", metrics, calc, month, Turn.NEW);
+        assertThat(result.frame().top()).isEqualTo(2);
+        assertThat(result.frame().calc()).isEqualTo(QuestionFrame.RATIO);
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";
