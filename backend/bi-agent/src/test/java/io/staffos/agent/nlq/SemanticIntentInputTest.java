@@ -154,6 +154,28 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @Test
+    void namedComparisonOverridesThePeriodDefault() {
+        assertThat(verify("昨天GMV月环比", "yesterday", ",\"compare\":\"mom\"").compare())
+                .isEqualTo("mom");
+        assertThat(verify("上月销售额周环比", "last_month", ",\"compare\":\"wow\"").compare())
+                .isEqualTo("wow");
+        assertThatThrownBy(() -> verify("昨天GMV月环比", "yesterday", ",\"compare\":\"dod\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"sales last month on weekends", "sales last month on weekdays", "上月周末销售额"})
+    void weekdaysAndWeekendsAreNotCalendarOverrides(String question) {
+        for (var days : new String[] {"workday", "offday", "weekend"}) {
+            assertThatThrownBy(() -> verify(question, "last_month", ",\"days\":\"" + days + "\""))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThatThrownBy(() -> verify(question, "last_month"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
     private static IntentTimeVerifier.ResolvedTimeIntent verify(String question, String range) {
         return verify(question, range, "");
     }

@@ -37,12 +37,12 @@ final class IntentTimeVerifier {
                     "last_n_months");
     private static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter", "year");
     private static final Set<String> COMPARES = Set.of("dod", "wow", "mom", "yoy", "pop");
-    private static final Set<String> DAY_KINDS = Set.of("workday", "offday", "weekend", "holiday");
+    private static final Set<String> DAY_KINDS =
+            Set.of(TimeSpec.WORKDAY, TimeSpec.OFFDAY, TimeSpec.HOLIDAY);
     private static final Pattern ISO_OR_YEAR =
             Pattern.compile("(?i)(?:20[0-9]{2}(?:[-/年.]|[0-9]{0,2})|[0-9]{1,2}月[0-9]{0,2}[日号]?)");
     private static final Vocabulary TIME_WORDS = Vocabulary.of("time");
-    private static final Pattern GRAIN_WORD =
-            Pattern.compile("(?iu)" + TIME_WORDS.rxGroup("grain"));
+    private static final Pattern GRAIN_WORD = LanguageWindow.words(TIME_WORDS.rxGroup("grain"));
     private static final Pattern EXCLUDE =
             LanguageWindow.words(Vocabulary.of("conditions").rx("filter.exclude") + "|not");
     private static final Pattern TREND_CUE = Pattern.compile("(?iu)趋势|走势|曲线|trend|over\\s+time");
@@ -51,8 +51,8 @@ final class IntentTimeVerifier {
             Pattern.compile("(?:去掉|取消|不看|不按)[^，,。；;]{0,6}(?:趋势|走势|分期|[日天周月季年])");
     private static final Pattern DROP_COMPARE =
             Pattern.compile("(?:去掉|取消|不看|不要)[^，,。；;]{0,6}(?:同期|同比|环比|对比)");
-    private static final Pattern EN_WORKDAY = Pattern.compile("(?i)\\b(?:workday|weekday)s?\\b");
-    private static final Pattern EN_OFFDAY = Pattern.compile("(?i)\\b(?:weekend|offday)s?\\b");
+    private static final Pattern EN_WORKDAY = Pattern.compile("(?i)\\bworkdays?\\b");
+    private static final Pattern EN_OFFDAY = Pattern.compile("(?i)\\boffdays?\\b");
     private static final Pattern EN_HOLIDAY = Pattern.compile("(?i)\\bholidays?\\b");
 
     private IntentTimeVerifier() {}
@@ -201,7 +201,9 @@ final class IntentTimeVerifier {
                 relative == null
                         ? TIME_WORDS.meaning("compare", matcher.group())
                         : TIME_WORDS.meaning("relative", relative);
-        if ("previous".equals(mode)) {
+        if (relative == null && "previous".equals(mode) && asked != null) {
+            mode = asked;
+        } else if ("previous".equals(mode)) {
             mode = period == null ? null : TimePhrases.previous(period, day);
         }
         if (mode == null
@@ -248,6 +250,9 @@ final class IntentTimeVerifier {
     }
 
     private static @Nullable String askedDayKind(String question) {
+        if (question.matches("(?isu).*(?:\\bweek(?:end|day)s?\\b|周末|星期[六日天]).*")) {
+            throw new VerificationException("自然星期不能替换成含调休的日历口径");
+        }
         var kinds = new java.util.LinkedHashSet<String>();
         String requested = HolidayPhrases.requested(question).kind();
         if (requested != null) {
@@ -407,10 +412,7 @@ final class IntentTimeVerifier {
 
     private static TimeRangeValues parseRelativeRange(
             @Nullable String rawRange, @Nullable Integer rawN) {
-        if (rawRange == null) {
-            return new TimeRangeValues(null, null, null);
-        }
-        String key = rawRange.strip().toLowerCase(Locale.ROOT);
+        String key = Objects.toString(rawRange, "").strip().toLowerCase(Locale.ROOT);
         if (!RELATIVE_RANGES.contains(key)) {
             throw new VerificationException("不支持的相对时间范围: " + key);
         }
