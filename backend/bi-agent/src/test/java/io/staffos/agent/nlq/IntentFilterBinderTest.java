@@ -1,0 +1,148 @@
+package io.staffos.agent.nlq;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.micrometer.observation.ObservationRegistry;
+import io.staffos.agent.nlq.IntentBindings.TargetDatasets;
+import io.staffos.agent.nlq.IntentBindings.VerificationException;
+import io.staffos.agent.nlq.SemanticIntent.RowFilter;
+import io.staffos.common.Scope;
+import io.staffos.query.QueryLimits;
+import io.staffos.query.QueryService;
+import io.staffos.query.acl.PermissionEngine;
+import io.staffos.query.compile.SemanticCompiler;
+import io.staffos.query.demo.DemoModel;
+import io.staffos.query.demo.DemoWarehouse;
+import io.staffos.query.exec.JdbcQueryExecutor;
+import io.staffos.query.result.ResultCache;
+import io.staffos.query.result.ResultStore;
+import io.staffos.query.time.TimeResolver;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.InMemorySemanticRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.Test;
+
+class IntentFilterBinderTest {
+    private static final LocalDate DAY = LocalDate.of(2026, 12, 15);
+    private static final SemanticModel MODEL = DemoModel.load(DAY);
+    private static final Scope USER = DemoModel.analyst("reader", "华东");
+    private static final QueryService QUERIES = warehouse();
+
+    private static QueryService warehouse() {
+        var ds = new JdbcDataSource();
+        ds.setURL(
+                "jdbc:h2:mem:intent_filter;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        DemoWarehouse.load(ds, DAY);
+        var zone = ZoneId.of("Asia/Shanghai");
+        var clock = Clock.fixed(DAY.atStartOfDay(zone).toInstant(), zone);
+        return new QueryService(
+                new InMemorySemanticRepository(MODEL),
+                new SemanticCompiler(new PermissionEngine(), new TimeResolver(clock, zone, 1)),
+                new JdbcQueryExecutor(Map.of("warehouse", ds)),
+                new ResultCache(clock, Duration.ofMinutes(5), 50),
+                new ResultStore(50),
+                QueryLimits.DEFAULTS,
+                ObservationRegistry.NOOP);
+    }
+
+    private static IntentFilterBinder.BoundFilters bind(
+            SemanticModel model, Turn turn, String text, RowFilter... rows) {
+        var ds = new TargetDatasets(List.of(model.dataset("ds_trade").orElseThrow()), false);
+        var spec =
+                new SemanticIntent.QuerySpec(
+                        "ds_trade",
+                        List.of("gmv"),
+                        List.of(),
+                        List.of(rows),
+                        "AND",
+                        List.of(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        null,
+                        false,
+                        false);
+        var bound =
+                IntentFilterBinder.bindAll(
+                        text,
+                        spec,
+                        ds,
+                        List.of(model.metric("gmv").orElseThrow()),
+                        model,
+                        USER,
+                        QUERIES);
+        return IntentFilterBinder.inheritFollowUp(
+                text, bound, turn, turn.previous() != null, ds, model, USER);
+    }
+
+    @Test
+    void onlyIntersectsExplicitlySeparateMemberGroups() {
+        var first = new RowFilter("channel", "in", List.of("直播", "搜索"), null);
+        var second = new RowFilter("channel", "in", List.of("直播", "线下"), null);
+        var selected = bind(MODEL, Turn.NEW, "直播和搜索且直播和线下的成交额", first, second);
+        assertThat(selected.filters()).containsEntry("channel", List.of("直播"));
+        var narrow = new RowFilter("channel", "eq", "直播", null);
+        var text = "直播和搜索的进账";
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, first, narrow))
+                .isInstanceOf(VerificationException.class);
+        var dim = MODEL.dimension("channel").orElseThrow();
+        var open =
+                MODEL.toBuilder()
+                        .putDimension(
+                                new Dimension(
+                                        dim.key(),
+                                        dim.name(),
+                                        dim.synonyms(),
+                                        dim.domain(),
+                                        dim.type(),
+                                        dim.parent(),
+                                        List.of()))
+                        .build();
+        assertThat(bind(open, Turn.NEW, text, first).filters())
+                .containsEntry("channel", List.of("直播", "搜索"));
+        assertThatThrownBy(() -> bind(open, Turn.NEW, text, narrow))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(open, Turn.NEW, text))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void eachNumericClauseAuthorizesOneSpecificField() {
+        String text = "单笔支付金额超过500元的进账";
+        var paid = new RowFilter("gmv", "gt", 500, "元");
+        var returned = new RowFilter("refund_amount", "gt", 500, "元");
+        assertThat(bind(MODEL, Turn.NEW, text, paid).rowLimits())
+                .extracting(Extra.RowLimit::field)
+                .containsExactly("pay_amount");
+        for (var rows : List.of(List.of(returned), List.of(paid, paid), List.of(paid, returned))) {
+            assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, rows.toArray(RowFilter[]::new)))
+                    .isInstanceOf(VerificationException.class);
+        }
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void removalMustBeAffirmativeAndSpecificToTheCondition() {
+        var prev =
+                QuestionFrame.create(List.of("gmv"))
+                        .filters(Map.of("channel", List.of("直播")))
+                        .build();
+        var turn = new Turn(prev, null);
+        assertThatThrownBy(() -> bind(MODEL, turn, "不要取消所有筛选"))
+                .isInstanceOf(VerificationException.class);
+        assertThat(bind(MODEL, turn, "取消所有筛选").filters()).isEmpty();
+        assertThat(bind(MODEL, turn, "移除排名限制").filters()).isEqualTo(prev.filters());
+        assertThat(IntentFilterBinder.hasHavingDropCue("移除排名限制")).isFalse();
+        assertThat(IntentFilterBinder.hasOrderDropCue("移除排名限制")).isTrue();
+        assertThat(IntentFilterBinder.hasGroupDropCue("改看订单数合计，分组不变")).isFalse();
+    }
+}

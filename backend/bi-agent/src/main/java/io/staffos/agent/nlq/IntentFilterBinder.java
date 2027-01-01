@@ -9,14 +9,13 @@ import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.Metric;
-import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
-import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,21 +30,24 @@ final class IntentFilterBinder {
     private static final Set<String> MEMBER_OPS = Set.of("eq", "ne", "in", "not_in");
     private static final Set<String> NUMERIC_OPS = Set.of("gt", "gte", "lt", "lte", "eq", "ne");
     private static final Pattern COMPARISON = NumericComparison.expression(true);
-    private static final Pattern DROP_FILTER_CUE = Pattern.compile("(?:去掉|取消|移除|不限)");
+    private static final Pattern ROW =
+            io.staffos.language.Vocabulary.of("conditions").pattern("scope.row");
+    private static final Pattern NEGATED =
+            Pattern.compile(
+                    "(?:不|别|勿|莫|无需|禁止|不必|不能|不要|不得|不想)(?:再|去|请)?\\s*(?:取消|去掉|移除|不限|不看|不分|不按|全部显示|显示全部)");
     private static final Pattern DROP_ALL_FILTERS =
             Pattern.compile("(?:(?:去掉|取消|移除)(?:所有|全部)的?|不限)(?:条件|筛选)");
-    private static final Pattern DROP_TARGET =
-            Pattern.compile("(?:去掉|取消|移除|不限)(?:之前|刚才|原来)?的?(?:那个|这个)?");
+    private static final String DROP = "(?:去掉|取消|移除|不限)(?:之前|刚才|原来)?的?(?:那个|这个)?";
+    private static final Pattern DROP_TARGET = Pattern.compile(DROP);
     private static final Pattern DROP_END =
             Pattern.compile("(?:的?(?:筛选|条件|限制|过滤|门槛)|[，,。；;？?\\s]|$)");
     private static final Pattern DROP_HAVING_CUE =
-            Pattern.compile("(?:去掉|取消|移除|不限)[^，,。；;]{0,12}(?:门槛|限制|阈值|约束)");
+            Pattern.compile(DROP + "(?:汇总后?|分组后?)?(?:门槛|阈值|限制|约束)");
     private static final Pattern DROP_ORDER_CUE =
-            Pattern.compile("(?:去掉|取消|移除|不限)[^，,。；;]{0,12}(?:排名|前几|限制|约束)|全部显示|显示全部");
-    private static final Pattern DROP_GROUP_CUE =
-            Pattern.compile("(?:去掉|取消|不按|不分)[^，,。；;]{0,8}(?:分组|维度|拆分)");
+            Pattern.compile(DROP + "(?:排名|前几|限制|约束)|全部显示|显示全部");
+    private static final Pattern DROP_GROUP_CUE = Pattern.compile(DROP + "(?:分组|维度|拆分)|不分组|不按维度拆分");
     private static final Pattern DROP_DERIVED_CUE =
-            Pattern.compile("(?:去掉|取消|移除|不看)[^，,。；;]{0,8}(?:占比|比率|日均|连续)");
+            Pattern.compile("(?:" + DROP + "|不看)(?:占比|比率|日均|连续)");
 
     private IntentFilterBinder() {}
 
@@ -71,7 +73,7 @@ final class IntentFilterBinder {
         Map<String, List<String>> excluded = new LinkedHashMap<>();
         List<Extra.RowLimit> rowLimits = new ArrayList<>();
         boolean isOr = "OR".equals(spec.filterLogic());
-        TargetCtx ctx = new TargetCtx(target, metrics, model, scope, queries, isOr);
+        TargetCtx ctx = new TargetCtx(question, target, metrics, model, scope, queries, isOr);
         Map<String, List<String>> submitted = new LinkedHashMap<>();
         for (SemanticIntent.RowFilter rf : spec.rowFilters()) {
             bindOne(rf, ctx, filters, excluded, rowLimits, submitted);
@@ -80,46 +82,7 @@ final class IntentFilterBinder {
             throw new VerificationException("OR 筛选仅支持连接两个不同维度的正向成员条件，不能混用排除或单行数值条件");
         }
         verifyMentions(question, ctx, submitted, excluded);
-        verifyRowBounds(question, rowLimits);
         return new BoundFilters(filters, excluded, rowLimits, isOr, null);
-    }
-
-    /** 比较符、数字和单位必须同时来自原文的同一段条件。 */
-    private static void verifyRowBounds(String question, List<Extra.RowLimit> limits) {
-        for (var limit : limits) {
-            if ("is_null".equals(limit.op())) {
-                var test = SpokenObservation.condition(question);
-                if (test == null || test.kind() != SpokenObservation.Kind.EMPTY) {
-                    throw new VerificationException("原问题未要求筛选空值");
-                }
-                continue;
-            }
-            var expression = COMPARISON.matcher(question);
-            boolean supported = false;
-            while (expression.find()) {
-                String op = NumericComparison.resolve(expression.group(1), expression.group(5));
-                if (!limit.op().equals(op)) {
-                    continue;
-                }
-                var value = new BigDecimal(expression.group(2));
-                String unit =
-                        Objects.toString(expression.group(3), "")
-                                + Objects.toString(expression.group(4), "");
-                BigDecimal scaled =
-                        unit.isBlank() ? value : MetricQuantity.convert(value, unit, limit.unit());
-                if (scaled != null && scaled.compareTo(limit.value()) == 0) {
-                    supported = true;
-                    break;
-                }
-            }
-            if (!supported) {
-                throw new VerificationException("单条记录的数值或比较方向与原文不一致");
-            }
-        }
-    }
-
-    static boolean hasDropCue(String question) {
-        return DROP_FILTER_CUE.matcher(question).find();
     }
 
     static boolean hasHavingDropCue(String question) {
@@ -131,11 +94,7 @@ final class IntentFilterBinder {
     }
 
     static boolean hasGroupDropCue(String question) {
-        return DROP_GROUP_CUE.matcher(question).find()
-                || question.contains("总计")
-                || question.contains("汇总")
-                || question.contains("合计")
-                || question.contains("整体");
+        return DROP_GROUP_CUE.matcher(question).find();
     }
 
     static boolean hasDerivedDropCue(String question) {
@@ -151,15 +110,16 @@ final class IntentFilterBinder {
             SemanticModel model,
             Scope scope) {
         QuestionFrame prev = turn.previous();
+        verifyRows(question, bound.rowLimits(), followUp ? prev : null, target, model, scope);
         if (!followUp || prev == null) {
             return bound;
         }
-        boolean hasPrev =
-                !prev.filters().isEmpty()
-                        || !prev.excluded().isEmpty()
-                        || !prev.extra().rows().isEmpty();
-        if (!hasPrev) {
-            return bound;
+        if (NEGATED.matcher(question).find()
+                || prev.top() != null
+                        && !prev.thresholds().isEmpty()
+                        && hasHavingDropCue(question)
+                        && hasOrderDropCue(question)) {
+            throw new VerificationException("请明确要取消或保留的条件");
         }
         validateOrFollowUp(question, bound, prev, model);
         Map<String, List<String>> filters = new LinkedHashMap<>(bound.filters());
@@ -231,20 +191,11 @@ final class IntentFilterBinder {
     }
 
     static boolean overridesBound(String priorOp, String nextOp) {
-        if (priorOp.equals(nextOp)) {
-            return true;
-        }
-        boolean priorLower = "gt".equals(priorOp) || "gte".equals(priorOp);
-        boolean nextLower = "gt".equals(nextOp) || "gte".equals(nextOp);
-        if (priorLower && nextLower) {
-            return true;
-        }
-        boolean priorUpper = "lt".equals(priorOp) || "lte".equals(priorOp);
-        boolean nextUpper = "lt".equals(nextOp) || "lte".equals(nextOp);
-        if (priorUpper && nextUpper) {
-            return true;
-        }
-        return "eq".equals(nextOp) || "is_null".equals(nextOp);
+        return priorOp.equals(nextOp)
+                || "eq".equals(nextOp)
+                || "is_null".equals(nextOp)
+                || priorOp.startsWith("gt") && nextOp.startsWith("gt")
+                || priorOp.startsWith("lt") && nextOp.startsWith("lt");
     }
 
     private static void inheritMemberMap(
@@ -269,9 +220,6 @@ final class IntentFilterBinder {
 
     private static boolean isDimensionDropped(
             String question, String dimKey, List<String> values, SemanticModel model) {
-        if (!hasDropCue(question)) {
-            return false;
-        }
         if (DROP_ALL_FILTERS.matcher(question).find()) {
             return true;
         }
@@ -314,6 +262,7 @@ final class IntentFilterBinder {
     }
 
     private record TargetCtx(
+            String question,
             TargetDatasets target,
             List<Metric> metrics,
             SemanticModel model,
@@ -354,8 +303,7 @@ final class IntentFilterBinder {
             throw new VerificationException("暂不支持 is_not_null 筛选操作符");
         }
         Dataset ds = ctx.target().datasets().getFirst();
-        DatasetField field =
-                resolveDatasetField(rf.field(), ds, ctx.metrics(), ctx.model(), ctx.scope());
+        DatasetField field = resolveDatasetField(rf.field(), ds, ctx);
         rowLimits.add(
                 new Extra.RowLimit(
                         field.key(),
@@ -379,6 +327,10 @@ final class IntentFilterBinder {
                 || (("eq".equals(rf.op()) || "ne".equals(rf.op())) && rawValues.size() != 1)) {
             throw new VerificationException("维度成员筛选取值或单位不合法");
         }
+        if (IntentCatalogContext.isFreeTextNote(dim.key(), dim.name())
+                && !ctx.question().contains(dim.name())) {
+            throw new VerificationException("原问题未明确指定备注字段");
+        }
         var canonical = rawValues.stream().map(v -> canonical(dim, v)).distinct().toList();
         verifyVisible(dim, canonical, ctx.target(), ctx.model(), ctx.scope(), ctx.queries());
         boolean negative = "ne".equals(rf.op()) || "not_in".equals(rf.op());
@@ -388,15 +340,33 @@ final class IntentFilterBinder {
         }
         if (!negative && !ctx.isOr() && filters.containsKey(dim.key())) {
             List<String> existing = filters.get(dim.key());
-            existing.retainAll(canonical);
-            if (existing.isEmpty()) {
+            if (java.util.Collections.disjoint(existing, canonical)) {
                 throw new VerificationException("维度 " + dim.name() + " 的多个 AND 条件没有交集，存在冲突");
             }
+            verifyIntersection(ctx.question(), existing, canonical);
+            existing.retainAll(canonical);
             return;
         }
         Map<String, List<String>> dest = negative ? excluded : filters;
         List<String> existing = dest.computeIfAbsent(dim.key(), k -> new ArrayList<>());
         canonical.forEach(v -> addUnique(existing, v));
+    }
+
+    /** 同维多选本来是并集。只有原句明确分成两组，且每组成员都相符，才允许求交。 */
+    private static void verifyIntersection(
+            String question, List<String> first, List<String> second) {
+        var clauses = question.split("并且|而且|且", -1);
+        if (clauses.length == 2) {
+            var terms = new LinkedHashSet<>(first);
+            terms.addAll(second);
+            var left = terms.stream().filter(clauses[0]::contains).toList();
+            var right = terms.stream().filter(clauses[1]::contains).toList();
+            if (Set.copyOf(left).equals(Set.copyOf(first))
+                    && Set.copyOf(right).equals(Set.copyOf(second))) {
+                return;
+            }
+        }
+        throw new VerificationException("多组成员筛选缺少逐组求交的依据");
     }
 
     private static void bindNumericRowFilter(
@@ -408,14 +378,12 @@ final class IntentFilterBinder {
             throw new VerificationException("跨数据集查询暂不支持单条记录数值筛选");
         }
         Dataset ds = ctx.target().datasets().getFirst();
-        DatasetField field =
-                resolveDatasetField(rf.field(), ds, ctx.metrics(), ctx.model(), ctx.scope());
+        DatasetField field = resolveDatasetField(rf.field(), ds, ctx);
         if (field.semanticType() != SemanticType.MEASURE || field.calculated()) {
             throw new VerificationException("字段 " + field.key() + " 不能作为单条记录数值筛选条件");
         }
         BigDecimal value = parseFilterNumber(rf.value());
-        String targetUnit =
-                metricUnitForField(ctx.metrics(), ds, ctx.model(), ctx.scope(), field.key());
+        String targetUnit = metricUnitForField(ctx, ds, field.key());
         BigDecimal scaled = convertUnitIfPresent(value, rf.unit(), targetUnit);
         rowLimits.add(
                 new Extra.RowLimit(
@@ -425,6 +393,78 @@ final class IntentFilterBinder {
                         rf.op(),
                         scaled,
                         targetUnit));
+    }
+
+    /** 每个比较片段只核准一条同字段的筛选。省略字段的追问只能承接唯一的上一轮行条件。 */
+    private static void verifyRows(
+            String question,
+            List<Extra.RowLimit> limits,
+            @Nullable QuestionFrame previous,
+            TargetDatasets target,
+            SemanticModel model,
+            Scope scope) {
+        var expression = COMPARISON.matcher(question);
+        if (limits.isEmpty() && !ROW.matcher(question).find()) {
+            return;
+        }
+        var names = labels(target.datasets().getFirst(), model, scope);
+        var remaining = new ArrayList<>(limits);
+        while (expression.find()) {
+            String op = NumericComparison.resolve(expression.group(1), expression.group(5));
+            if (op == null) {
+                continue;
+            }
+            String field = rowField(question.substring(0, expression.start()), names, previous);
+            var value = new BigDecimal(expression.group(2));
+            String unit =
+                    Objects.toString(expression.group(3), "")
+                            + Objects.toString(expression.group(4), "");
+            var match =
+                    remaining.stream()
+                            .filter(r -> r.op().equals(op) && r.field().equals(field))
+                            .filter(r -> {
+                                var n =
+                                        unit.isBlank()
+                                                ? value
+                                                : MetricQuantity.convert(value, unit, r.unit());
+                                return n != null && n.compareTo(r.value()) == 0;
+                            })
+                            .findFirst();
+            if (match.isEmpty()) {
+                throw new VerificationException("单条记录的字段、数值或比较方向与原文不一致");
+            }
+            remaining.remove(match.get());
+        }
+        if (remaining.isEmpty()) {
+            return;
+        }
+        var test = SpokenObservation.condition(question);
+        if (remaining.size() != 1
+                || !"is_null".equals(remaining.getFirst().op())
+                || test == null
+                || test.kind() != SpokenObservation.Kind.EMPTY
+                || !rowField(test.field(), names, null).equals(remaining.getFirst().field())) {
+            throw new VerificationException("单条记录条件没有独立的字段和数值依据");
+        }
+    }
+
+    private static String rowField(
+            String prefix, Map<String, Set<DatasetField>> names, @Nullable QuestionFrame previous) {
+        var text = prefix.stripTrailing().toLowerCase(Locale.ROOT);
+        var label =
+                names.keySet().stream()
+                        .filter(text::endsWith)
+                        .max(java.util.Comparator.comparingInt(String::length));
+        if (label.isPresent() && names.get(label.get()).size() == 1) {
+            return names.get(label.get()).iterator().next().key();
+        }
+        if (label.isEmpty()
+                && previous != null
+                && previous.extra().rows().size() == 1
+                && text.matches(".*(?:单笔|单条|每笔|每条)")) {
+            return previous.extra().rows().getFirst().field();
+        }
+        throw new VerificationException("单条记录条件缺少明确且唯一的字段");
     }
 
     /** 只承认明确登记的别名；同名或前缀不能替用户选择。 */
@@ -492,37 +532,31 @@ final class IntentFilterBinder {
             TargetCtx ctx,
             Map<String, List<String>> included,
             Map<String, List<String>> excluded) {
-        var hits =
-                new ArrayList<>(new SemanticSearch().mentions(ctx.model(), question, ctx.scope()));
-        String lower = question.toLowerCase(Locale.ROOT);
-        for (var map : List.of(included, excluded)) {
-            map.forEach((key, values) -> {
+        var sources = ctx.target().datasets().stream().map(Dataset::key).toList();
+        var lookup =
+                new EntityLookup(ctx.queries())
+                        .within(question, ctx.model(), sources, ctx.scope(), Turn.NEW);
+        if (lookup.clarify() != null) {
+            throw new NoMemberEvidence();
+        }
+        var hits = new SemanticSearch().mentions(lookup.model(), question, ctx.scope());
+        var names = hits.stream().filter(h -> h.kind() == Kind.DIMENSION_VALUE).toList();
+        for (var submitted : List.of(included, excluded)) {
+            submitted.forEach((key, values) -> {
                 var dim = ctx.model().dimension(key).orElseThrow();
                 for (String value : values) {
-                    if (hits.stream()
-                            .anyMatch(h ->
-                                    h.kind() == Kind.DIMENSION_VALUE
-                                            && h.key().equals(key)
-                                            && h.value().equals(value))) {
-                        continue;
-                    }
-                    if (!lower.contains(value.toLowerCase(Locale.ROOT))) {
+                    if (names.stream()
+                            .noneMatch(h ->
+                                    h.key().equals(key)
+                                            && h.value().equals(value)
+                                            && (h.matchedText().equalsIgnoreCase(value)
+                                                    || dim.findValue(h.matchedText())
+                                                            .isPresent()))) {
                         throw new VerificationException("模型添加了原问题未指定的筛选成员");
                     }
-                    hits.add(
-                            new Hit(
-                                    Kind.DIMENSION_VALUE,
-                                    key,
-                                    dim.name(),
-                                    value,
-                                    "value",
-                                    value,
-                                    true,
-                                    1));
                 }
             });
         }
-        var names = hits.stream().filter(h -> h.kind() == Kind.DIMENSION_VALUE).toList();
         if (names.isEmpty()) {
             return;
         }
@@ -562,149 +596,91 @@ final class IntentFilterBinder {
         }
     }
 
-    private static DatasetField resolveDatasetField(
-            String raw, Dataset ds, List<Metric> metrics, SemanticModel model, Scope scope) {
-        var direct = ds.field(raw).filter(f -> f.sensitivity() <= scope.clearance());
-        if (direct.isPresent()) {
-            return direct.get();
-        }
-        var byMetricKey = fieldFromMetricKey(raw, ds, model, scope);
-        if (byMetricKey != null) {
-            return byMetricKey;
-        }
-        List<DatasetField> byDesc =
-                ds.fields().stream()
-                        .filter(f -> f.sensitivity() <= scope.clearance())
-                        .filter(f ->
-                                f.description() != null && f.description().equalsIgnoreCase(raw))
-                        .toList();
-        if (byDesc.size() == 1) {
-            return byDesc.getFirst();
-        }
-        var byMetricName = fieldFromMetricName(raw, ds, metrics, model, scope);
-        if (byMetricName != null) {
-            return byMetricName;
-        }
-        throw new VerificationException("数据集 " + ds.key() + " 中未找到授权字段: " + raw);
-    }
-
-    private static @Nullable DatasetField fieldFromMetricKey(
-            String raw, Dataset ds, SemanticModel model, Scope scope) {
-        var metric =
-                model.metric(raw)
-                        .filter(m -> SemanticSearch.queryable(model, m, scope))
-                        .orElse(null);
-        if (metric == null) {
-            return null;
-        }
-        return aggregationField(metric, ds, model, scope);
-    }
-
-    private static @Nullable DatasetField fieldFromMetricName(
-            String raw, Dataset ds, List<Metric> metrics, SemanticModel model, Scope scope) {
-        for (Metric m : metrics) {
-            if (m.name().equalsIgnoreCase(raw)
-                    || m.synonyms().stream().anyMatch(s -> s.equalsIgnoreCase(raw))) {
-                DatasetField found = aggregationField(m, ds, model, scope);
-                if (found != null) {
-                    return found;
-                }
+    /** 模型字段名和原文中的字段称呼共用同一套当前表、当前权限的绑定。 */
+    private static Map<String, Set<DatasetField>> labels(
+            Dataset ds, SemanticModel model, Scope scope) {
+        Map<String, Set<DatasetField>> names = new LinkedHashMap<>();
+        for (var f : ds.fields()) {
+            if (f.sensitivity() <= scope.clearance()) {
+                label(names, f.key(), f);
+                label(names, fieldDisplayName(f, model), f);
             }
         }
-        return null;
+        for (var m : model.metrics()) {
+            var c = IntentCatalogContext.defaultCaliber(model, m);
+            var agg = c == null ? null : c.aggregation();
+            if (agg != null
+                    && ds.key().equals(c.dataset())
+                    && SemanticSearch.queryable(model, m, scope)) {
+                var field = ds.field(agg.field()).orElseThrow();
+                label(names, m.key(), field);
+                RecordLanguage.names(m).forEach(n -> label(names, n, field));
+            }
+        }
+        return names;
     }
 
-    private static @Nullable DatasetField aggregationField(
-            Metric metric, Dataset ds, SemanticModel model, Scope scope) {
-        MetricCaliber c = IntentCatalogContext.defaultCaliber(model, metric);
-        var agg = c == null ? null : c.aggregation();
-        String aggField = agg == null ? null : agg.field();
-        if (aggField == null || !ds.key().equals(c.dataset())) {
-            return null;
+    private static void label(
+            Map<String, Set<DatasetField>> names, String name, DatasetField field) {
+        if (!name.isBlank()) {
+            names.computeIfAbsent(name.toLowerCase(Locale.ROOT), k -> new LinkedHashSet<>())
+                    .add(field);
         }
-        return ds.field(aggField).filter(f -> f.sensitivity() <= scope.clearance()).orElse(null);
     }
 
-    private static String metricUnitForField(
-            List<Metric> metrics, Dataset ds, SemanticModel model, Scope scope, String fieldKey) {
-        for (Metric m : metrics) {
-            String unit = unitOnDatasetField(m, ds.key(), fieldKey, model);
-            if (!unit.isBlank()) {
-                return unit;
-            }
+    private static DatasetField resolveDatasetField(String raw, Dataset ds, TargetCtx ctx) {
+        var candidates = labels(ds, ctx.model(), ctx.scope()).get(raw.toLowerCase(Locale.ROOT));
+        if (candidates == null || candidates.size() != 1) {
+            throw new VerificationException("数据集 " + ds.key() + " 中未找到授权字段: " + raw);
         }
-        String resolved = "";
-        for (Metric m : model.metrics()) {
-            if (!SemanticSearch.queryable(model, m, scope)) {
-                continue;
-            }
-            String unit = unitOnDatasetField(m, ds.key(), fieldKey, model);
-            if (unit.isBlank()) {
-                continue;
-            }
-            if (resolved.isBlank()) {
-                resolved = unit;
-            } else if (!resolved.equals(unit)) {
-                return "";
-            }
-        }
-        return resolved;
+        return candidates.iterator().next();
     }
 
-    private static String unitOnDatasetField(
-            Metric m, String dsKey, String fieldKey, SemanticModel model) {
-        MetricCaliber c = IntentCatalogContext.defaultCaliber(model, m);
-        var agg = c == null ? null : c.aggregation();
-        if (agg == null || !dsKey.equals(c.dataset()) || !fieldKey.equals(agg.field())) {
-            return "";
+    private static String metricUnitForField(TargetCtx ctx, Dataset ds, String key) {
+        Set<String> units = new LinkedHashSet<>();
+        for (var metric : ctx.model().metrics()) {
+            var c = IntentCatalogContext.defaultCaliber(ctx.model(), metric);
+            var agg = c == null ? null : c.aggregation();
+            if (agg != null
+                    && ds.key().equals(c.dataset())
+                    && key.equals(agg.field())
+                    && SemanticSearch.queryable(ctx.model(), metric, ctx.scope())) {
+                units.add(SpokenMetrics.unit(metric));
+            }
         }
-        return m.unit() == null ? "" : m.unit().strip();
+        return units.size() == 1 ? units.iterator().next() : "";
     }
 
     private static String fieldDisplayName(DatasetField field, SemanticModel model) {
-        if (field.description() != null && !field.description().isBlank()) {
-            return field.description();
+        String description = field.description();
+        String dim = field.dimension();
+        if (description != null && !description.isBlank()) {
+            return description;
         }
-        if (field.dimension() != null) {
-            return model.dimension(field.dimension()).map(Dimension::name).orElse(field.key());
-        }
-        return field.key();
+        return dim == null
+                ? field.key()
+                : model.dimension(dim).map(Dimension::name).orElse(field.key());
     }
 
     private static List<String> extractStringValues(@Nullable Object value) {
-        if (value == null) {
-            return List.of();
-        }
+        var values =
+                value instanceof List<?> items ? items : java.util.Collections.singletonList(value);
         List<String> out = new ArrayList<>();
-        if (value instanceof List<?> list) {
-            for (Object item : list) {
-                String s = Objects.toString(item, "").strip();
-                if (s.isEmpty() || item instanceof List<?> || item instanceof Map<?, ?>) {
-                    throw new VerificationException("维度成员必须是非空的单个取值");
-                }
-                out.add(s);
+        for (Object item : values) {
+            String s = Objects.toString(item, "").strip();
+            if (s.isEmpty() || item instanceof List<?> || item instanceof Map<?, ?>) {
+                throw new VerificationException("维度成员必须是非空的单个取值");
             }
-        } else {
-            String s = Objects.toString(value, "").strip();
-            if (!s.isEmpty()) {
-                out.add(s);
-            }
+            out.add(s);
         }
-        return List.copyOf(out);
+        return out;
     }
 
     private static BigDecimal parseFilterNumber(@Nullable Object value) {
-        if (value instanceof BigDecimal bd) {
-            return bd;
-        }
-        if (value instanceof Number num) {
-            return new BigDecimal(num.toString());
-        }
-        String text = Objects.toString(value, "").strip();
         try {
-            return new BigDecimal(text);
+            return new BigDecimal(Objects.toString(value, "").strip());
         } catch (NumberFormatException ex) {
-            throw new VerificationException("数值筛选条件的值不是有效数字: " + text);
+            throw new VerificationException("数值筛选条件的值不是有效数字");
         }
     }
 
