@@ -79,7 +79,9 @@ final class IntentTimeVerifier {
             Today queries) {
         Day day = Day.of(queries, scope);
         // 日历类型由 resolveDays 单独校验，不能把“近几个工作日”简化成自然日。
-        String window = LanguageWindow.COMPARE.matcher(question).replaceAll(" ");
+        String window =
+                LanguageWindow.joinDateIntervals(
+                        LanguageWindow.COMPARE.matcher(question).replaceAll(" "));
         String periods =
                 TimeChoice.RECENT_DAYS.matcher(window).find()
                         ? window
@@ -315,17 +317,14 @@ final class IntentTimeVerifier {
             if (!matchesPrevious(resolved, prev)) {
                 throw new VerificationException("追问未提及时间变更，必须沿用上一轮的时间范围");
             }
-            Dates prevDates = prev.dates();
-            if (prevDates != null && prevDates.holiday() != null && resolved.dates() != null) {
-                resolved = new TimeRangeValues(prevDates, null, null);
-            }
+            return new TimeRangeValues(prev.dates(), prev.range(), prev.n());
+        }
+        if (askedRange == null) {
+            throw new VerificationException("无法核实时间范围");
         }
         verifyMatchesAskedRange(askedRange, resolved, day);
-        Dates askedDates = askedRange == null ? null : askedRange.dates();
-        if (askedDates != null && askedDates.holiday() != null) {
-            resolved = new TimeRangeValues(askedDates, null, null);
-        }
-        return resolved;
+        // 即使本期起止日相同，连续天数和自然月的上一期也可能不同。
+        return new TimeRangeValues(askedRange.dates(), askedRange.relative(), askedRange.n());
     }
 
     private static TimeRangeValues handleOmittedRange(
@@ -353,10 +352,7 @@ final class IntentTimeVerifier {
     }
 
     private static void verifyMatchesAskedRange(
-            TimePhrases.@Nullable Range asked, TimeRangeValues actual, Day day) {
-        if (asked == null) {
-            return;
-        }
+            TimePhrases.Range asked, TimeRangeValues actual, Day day) {
         Dates askedDates = asked.dates();
         String askedRelative = asked.relative();
         Dates actualDates = actual.dates();

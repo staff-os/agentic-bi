@@ -210,6 +210,39 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @Test
+    void completeMultilingualIntervalsAreSinglePeriods() {
+        String text = "show GMV from 2026-10-03 to 2026-10-09 by area";
+        absolute(text, "2026-10-03", "2026-10-09");
+        assertThatThrownBy(() -> absolute(text, "2026-10-03", "2026-10-03"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> absolute(text + " or yesterday", "2026-10-03", "2026-10-09"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void aRollingWindowKeepsItsComparisonEvenWhenDatesFillAMonth() {
+        var spec =
+                parse(
+                                """
+                                "time":{"start":"2026-02-01","end":"2026-02-28","compare":"pop"}
+                                """)
+                        .query();
+        assertThat(spec).isNotNull();
+        var result =
+                IntentTimeVerifier.verify(
+                        "近28天销售额环比",
+                        spec.time(),
+                        Turn.NEW,
+                        false,
+                        DemoModel.steward("sam"),
+                        () -> LocalDate.of(2026, 3, 1));
+        assertThat(result.relative()).isEqualTo("last_n_days");
+        assertThat(result.n()).isEqualTo(28);
+        assertThat(result.compare()).isEqualTo("pop");
+        assertThat(result.dates()).isNull();
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();

@@ -166,6 +166,15 @@ record LanguageWindow(
         return PERIOD.matcher(text).find();
     }
 
+    /** 仅统一完整日期区间的连接词，其余条件交给原有的多期间和不完整日期校验。 */
+    static String joinDateIntervals(String text) {
+        return PERIOD.matcher(text)
+                .replaceAll(m ->
+                        m.group("end") == null
+                                ? Matcher.quoteReplacement(m.group())
+                                : m.group("start") + "至" + m.group("end"));
+    }
+
     /** 验证模型候选时也按完整时间短语绑定，不能仅消费滚动窗口的起始词。 */
     static @Nullable TimeRange singlePeriod(String text, LocalDate now) {
         var term = PERIOD.matcher(text);
