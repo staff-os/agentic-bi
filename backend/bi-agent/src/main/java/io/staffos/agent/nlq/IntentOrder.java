@@ -58,21 +58,18 @@ final class IntentOrder {
     }
 
     private static boolean canInheritTop(QuestionFrame prev, OrderContext ctx) {
-        boolean metricFits =
-                QuestionFrame.RATIO.equals(ctx.calc())
-                        ? QuestionFrame.RATIO.equals(prev.calc())
-                        : !ctx.metricKeys().isEmpty()
-                                && (prev.metrics().isEmpty()
-                                        || prev.metrics()
-                                                .getFirst()
-                                                .equals(ctx.metricKeys().getFirst())
-                                        || ctx.metricKeys().size() == 1);
-        boolean byFits =
-                prev.by() == null
-                        || (ctx.compare() != null
-                                && (!QuestionFrame.AMOUNT.equals(prev.by())
-                                        || !QuestionFrame.RATIO.equals(ctx.calc())));
-        return metricFits && byFits;
+        if (prev.by() != null && ctx.compare() == null) {
+            return false;
+        }
+        if (QuestionFrame.RATIO.equals(ctx.calc())) {
+            return QuestionFrame.RATIO.equals(prev.calc())
+                    && !QuestionFrame.AMOUNT.equals(prev.by());
+        }
+        var keys = ctx.metricKeys();
+        return !keys.isEmpty()
+                && (keys.size() == 1
+                        || prev.metrics().isEmpty()
+                        || prev.metrics().getFirst().equals(keys.getFirst()));
     }
 
     private static boolean canInheritUnlimitedSort(OrderContext ctx) {

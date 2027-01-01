@@ -214,6 +214,46 @@ class IntentDerivationTest {
     }
 
     @Test
+    void followUpKeepsTheRequestedMeasuresUnlessExplicitlyChanged() {
+        String month = ",\"time\":{\"range\":\"this_month\"}";
+        var turn = new Turn(verify("本月各渠道GMV", "\"gmv\"", "", month, Turn.NEW).frame(), null);
+        String both = "\"gmv\",\"order_cnt\"";
+        String count = "\"order_cnt\"";
+        for (String metrics : java.util.List.of(count, both)) {
+            assertThatThrownBy(() -> verify("保持原条件", metrics, "", "", turn))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThat(verify("保持原条件", "\"gmv\"", "", "", turn).frame().metrics())
+                .containsExactly("gmv");
+        assertThatThrownBy(() -> verify("改看订单数", both, "", "", turn))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(verify("改看订单数", count, "", "", turn).frame().metrics())
+                .containsExactly("order_cnt");
+        assertThatThrownBy(() -> verify("同时看订单数", count, "", "", turn))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(verify("同时看订单数", both, "", "", turn).frame().metrics())
+                .containsExactly("gmv", "order_cnt");
+    }
+
+    @Test
+    void metricReferencesFollowThePreviousOrder() {
+        var first =
+                verify(
+                        "本月各渠道GMV和订单数",
+                        "\"gmv\",\"order_cnt\"",
+                        "",
+                        ",\"time\":{\"range\":\"this_month\"}",
+                        Turn.NEW);
+        var turn = new Turn(first.frame(), null);
+        assertThat(verify("看后者", "\"order_cnt\"", "", "", turn).frame().metrics())
+                .containsExactly("order_cnt");
+        for (var question : java.util.List.of("看后一个", "看前者和看后者", "保持原条件")) {
+            assertThatThrownBy(() -> verify(question, "\"gmv\"", "", "", turn))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

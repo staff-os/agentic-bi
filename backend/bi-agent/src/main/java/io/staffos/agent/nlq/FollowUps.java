@@ -40,7 +40,7 @@ final class FollowUps {
                     question,
                     List.of());
         }
-        List<String> metrics = metrics(question, m, prev);
+        List<String> metrics = metrics(question, m.metrics(), prev);
         Unsupported.Asked said = m.said();
         Map<String, List<String>> filters = new LinkedHashMap<>(prev.filters());
         Map<String, List<String>> excluded = new LinkedHashMap<>(prev.excluded());
@@ -263,15 +263,15 @@ final class FollowUps {
     }
 
     /** The metrics of a follow-up: the ones it names, added to the earlier ones when it says so. */
-    private static List<String> metrics(String question, Mentions m, QuestionFrame prev) {
-        if (m.metrics().isEmpty()) {
+    static List<String> metrics(String question, List<String> named, QuestionFrame prev) {
+        if (named.isEmpty()) {
             return prev.metrics();
         }
         if (!ADD_METRICS.matcher(question).find()) {
-            return m.metrics();
+            return named;
         }
         Set<String> both = new LinkedHashSet<>(prev.metrics());
-        both.addAll(m.metrics());
+        both.addAll(named);
         return List.copyOf(both);
     }
 

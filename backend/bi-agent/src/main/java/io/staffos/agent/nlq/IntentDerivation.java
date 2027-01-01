@@ -119,6 +119,22 @@ record IntentDerivation(
                         .map(Hit::key)
                         .distinct()
                         .toList();
+        // 条件中的指标可能只描述筛选字段。指代从上轮结果的顺序解析。
+        var ref = Pattern.compile("(?:看|取)(前者|后者|[前后]一个)").matcher(plain);
+        if (previous != null && ref.find()) {
+            var old = previous.metrics();
+            if (old.size() != 2
+                    || !frame.metrics()
+                            .equals(List.of(old.get(ref.group(1).startsWith("前") ? 0 : 1)))
+                    || ref.find()) {
+                throw new VerificationException("追问中的指标指代不一致");
+            }
+        } else if (previous != null
+                && (requested.isEmpty()
+                        || frame.extra().rows().isEmpty() && frame.thresholds().isEmpty())
+                && !FollowUps.metrics(text, requested, previous).equals(frame.metrics())) {
+            throw new VerificationException("追问中的指标与上轮及本次修改不一致");
+        }
         for (var key : requested) {
             if (frame.metrics().contains(key)) {
                 continue;

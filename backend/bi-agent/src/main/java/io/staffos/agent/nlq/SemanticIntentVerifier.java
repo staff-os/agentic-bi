@@ -59,8 +59,7 @@ final class SemanticIntentVerifier {
         List<String> metricKeys = boundMetrics.stream().map(Metric::key).toList();
         TargetDatasets target = resolveDatasets(spec.dataset(), boundMetrics, model, scope);
         List<String> dimKeys =
-                resolveDimensions(spec.dimensions(), target.datasets(), model, scope);
-        dimKeys = inheritDimensions(question, dimKeys, prev, target, model, scope);
+                resolveDimensions(question, spec.dimensions(), prev, target, model, scope);
         if (target.crossFact()) {
             verifyCrossFact(boundMetrics, target.datasets(), dimKeys, spec.time(), model);
         }
@@ -277,14 +276,6 @@ final class SemanticIntentVerifier {
         throw new VerificationException("未在当前授权目录中找到唯一指标: " + raw);
     }
 
-    private static List<String> resolveDimensions(
-            List<String> rawDims, List<Dataset> datasets, SemanticModel model, Scope scope) {
-        return rawDims.stream()
-                .map(raw -> resolveDimension(raw, datasets, model, scope).key())
-                .distinct()
-                .toList();
-    }
-
     private static TargetDatasets resolveDatasets(
             @Nullable String explicitDataset,
             List<Metric> metrics,
@@ -399,18 +390,18 @@ final class SemanticIntentVerifier {
         return new DerivedPlan(calc, streak);
     }
 
-    private static List<String> inheritDimensions(
+    private static List<String> resolveDimensions(
             String question,
             List<String> dimKeys,
             @Nullable QuestionFrame prev,
             TargetDatasets target,
             SemanticModel model,
             Scope scope) {
-        if (prev == null
-                || !dimKeys.isEmpty()
-                || prev.dimensions().isEmpty()
-                || IntentFilterBinder.hasGroupDropCue(question)) {
-            return dimKeys;
+        if (prev == null || !dimKeys.isEmpty() || IntentFilterBinder.hasGroupDropCue(question)) {
+            return dimKeys.stream()
+                    .map(raw -> resolveDimension(raw, target.datasets(), model, scope).key())
+                    .distinct()
+                    .toList();
         }
         List<String> kept = new ArrayList<>();
         for (String prevDim : prev.dimensions()) {
