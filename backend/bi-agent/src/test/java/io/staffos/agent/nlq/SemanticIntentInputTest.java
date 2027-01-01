@@ -305,6 +305,58 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @Test
+    void followUpUsesPriorWindowForGranularityAndAdaptsComparisonWhenChanged() {
+        var week =
+                QuestionFrame.create(java.util.List.of("gmv"))
+                        .period(null, "last_n_days", 7)
+                        .build();
+        assertThat(follow("看趋势", week, "\"grain\":\"day\"").grain()).isEqualTo("day");
+        assertThatThrownBy(() -> follow("看趋势", week, "\"grain\":\"week\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        var compared = week.edit().period(null, "last_week", null).compare("wow").build();
+        assertThat(follow("换成上个月", compared, "\"range\":\"last_month\"").compare())
+                .isEqualTo("mom");
+        assertThatThrownBy(() ->
+                        follow("换成上个月", compared, "\"range\":\"last_month\",\"compare\":\"wow\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    private static IntentTimeVerifier.ResolvedTimeIntent follow(
+            String text, QuestionFrame frame, String body) {
+        var spec = parse("\"time\":{" + body + "}").query();
+        assertThat(spec).isNotNull();
+        return IntentTimeVerifier.verify(
+                text,
+                spec.time(),
+                new Turn(frame, null),
+                true,
+                DemoModel.steward("sam"),
+                () -> LocalDate.of(2026, 12, 15));
+    }
+
+    @Test
+    void separatesANamedReferenceFromTwoRequestedMonths() {
+        var spec =
+                parse(
+                                "\"time\":{\"start\":\"2026-11-01\",\"end\":\"2026-11-30\",\"compare\":\"mom\"}")
+                        .query();
+        assertThat(spec).isNotNull();
+        var result =
+                IntentTimeVerifier.verify(
+                        "11月GMV比10月",
+                        spec.time(),
+                        Turn.NEW,
+                        false,
+                        DemoModel.steward("sam"),
+                        () -> LocalDate.of(2026, 12, 15));
+        assertThat(result.compare()).isEqualTo("mom");
+        assertThatThrownBy(() -> absolute("11月GMV比10月", "2026-11-01", "2026-11-30"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> absolute("11月和10月GMV", "2026-11-01", "2026-11-30"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();

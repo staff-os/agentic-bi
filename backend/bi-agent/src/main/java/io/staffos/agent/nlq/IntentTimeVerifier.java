@@ -84,6 +84,7 @@ final class IntentTimeVerifier {
             Scope scope,
             Today queries) {
         Day day = Day.of(queries, scope);
+        question = TimePhrases.compared(question, day);
         if (COUNTED_DAYS.matcher(question).find()) {
             throw new VerificationException("无法核实按日历类型计数的时间范围");
         }
@@ -123,9 +124,13 @@ final class IntentTimeVerifier {
                 time == null
                         ? handleOmittedRange(prev, followUp, mentionedTime)
                         : parseTimeRange(askedRange, day, time, turn, followUp, mentionedTime);
+        var effective =
+                !mentionedTime && followUp && prev != null
+                        ? TimePhrases.Range.of(prev)
+                        : askedRange;
         String grain =
                 resolveGrain(
-                        question, askedRange, time == null ? null : time.grain(), prev, followUp);
+                        question, effective, time == null ? null : time.grain(), prev, followUp);
         String compare =
                 resolveCompare(
                         question,
@@ -176,6 +181,13 @@ final class IntentTimeVerifier {
                         : askedRange;
         String expected = dropped ? null : explicitCompare(question, period, day);
         String prevCompare = !dropped && followUp && prev != null ? prev.compare() : null;
+        var oldRange = prev == null ? null : TimePhrases.Range.of(prev);
+        if (prevCompare != null
+                && askedRange != null
+                && !"yoy".equals(prevCompare)
+                && (oldRange == null || !askedRange.samePeriod(oldRange))) {
+            prevCompare = TimePhrases.previous(askedRange, day);
+        }
         String required = expected == null ? prevCompare : expected;
         String actual = compare == null ? prevCompare : compare;
         if (!Objects.equals(required, actual)) {
