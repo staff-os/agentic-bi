@@ -74,7 +74,13 @@ public final class EntityLookup {
         }
         Map<String, Map<String, Set<String>>> found = new LinkedHashMap<>();
         for (Word word :
-                words(question, unread, hits, names, sources(hits, model, datasets, scope, turn))) {
+                words(
+                        question,
+                        unread,
+                        hits,
+                        names,
+                        shortMatchNames(question, names, model),
+                        sources(hits, model, datasets, scope, turn))) {
             ParseOutcome.Clarify ask = ambiguous(word, model);
             if (ask != null) {
                 return new Found(model, ask);
@@ -167,6 +173,32 @@ public final class EntityLookup {
             }
         });
         return out;
+    }
+
+    /** 自由文本备注列允许完整取值精确命中，但未点名该列时不参与前缀/简称模糊匹配。 */
+    private static Map<String, EntityNames> shortMatchNames(
+            String question, Map<String, EntityNames> names, SemanticModel model) {
+        String lower = question.toLowerCase(Locale.ROOT);
+        Map<String, EntityNames> out = new LinkedHashMap<>();
+        names.forEach((key, entity) -> {
+            Dimension d = model.dimension(key).orElse(null);
+            if (d != null
+                    && IntentCatalogContext.isFreeTextNote(d.key(), d.name())
+                    && !explicitlyMentionsDimension(lower, d)) {
+                return;
+            }
+            out.put(key, entity);
+        });
+        return out;
+    }
+
+    private static boolean explicitlyMentionsDimension(String lowerQuestion, Dimension dim) {
+        if (!dim.name().isBlank() && lowerQuestion.contains(dim.name().toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        return dim.synonyms().stream()
+                .filter(s -> !s.isBlank())
+                .anyMatch(s -> lowerQuestion.contains(s.toLowerCase(Locale.ROOT)));
     }
 
     private void readSequential(
@@ -295,6 +327,7 @@ public final class EntityLookup {
             List<Leftover.Word> unread,
             List<SemanticSearch.Hit> hits,
             Map<String, EntityNames> names,
+            Map<String, EntityNames> shortNames,
             List<Dataset> sources) {
         List<Word> out = new ArrayList<>();
         StringBuilder left = new StringBuilder(" ".repeat(question.length()));
@@ -317,9 +350,11 @@ public final class EntityLookup {
             int next = i + 1;
             for (int to = Math.min(end, i + MAX_WORD); to - i >= 2; to--) {
                 Word word =
-                        whole(question, i, to) ? shortened(question.substring(i, to), names) : null;
+                        whole(question, i, to)
+                                ? shortened(question.substring(i, to), shortNames)
+                                : null;
                 if (word != null) {
-                    Word longer = extended(question, i, to, names);
+                    Word longer = extended(question, i, to, shortNames);
                     if (longer != null) {
                         word = longer;
                         to = i + longer.text().length();
