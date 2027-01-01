@@ -55,6 +55,15 @@ class IntentFilterBinderTest {
 
     private static IntentFilterBinder.BoundFilters bind(
             SemanticModel model, Turn turn, String text, RowFilter... rows) {
+        return bind(model, turn, text, List.of(), rows);
+    }
+
+    private static IntentFilterBinder.BoundFilters bind(
+            SemanticModel model,
+            Turn turn,
+            String text,
+            List<SemanticIntent.HavingCondition> having,
+            RowFilter... rows) {
         var ds = new TargetDatasets(List.of(model.dataset("ds_trade").orElseThrow()), false);
         var spec =
                 new SemanticIntent.QuerySpec(
@@ -63,7 +72,7 @@ class IntentFilterBinderTest {
                         List.of(),
                         List.of(rows),
                         "AND",
-                        List.of(),
+                        having,
                         null,
                         List.of(),
                         List.of(),
@@ -169,6 +178,43 @@ class IntentFilterBinderTest {
                         () -> bind(MODEL, turn, text, new RowFilter("channel", "eq", "直播", null)))
                 .isInstanceOf(VerificationException.class);
         assertThatThrownBy(() -> bind(MODEL, turn, "不要取消直播筛选"))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void numericDisjunctionCannotBecomeConjunction() {
+        var paid = new RowFilter("pay_amount", "gt", 500, "元");
+        var returned = new RowFilter("refund_amount", "gt", 100, "元");
+        for (String join : List.of("或", "或者", "或是")) {
+            var text = "单笔支付金额超过500元" + join + "退款金额超过100元的进账";
+            assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, paid, returned))
+                    .isInstanceOf(VerificationException.class);
+        }
+        assertThat(bind(MODEL, Turn.NEW, "单笔支付金额超过500元且退款金额超过100元的进账", paid, returned).rowLimits())
+                .hasSize(2);
+    }
+
+    @Test
+    void comparesRowAndGroupBoundsInTheirOwnScopes() {
+        var paid = new RowFilter("pay_amount", "gt", 500, "元");
+        var total = new SemanticIntent.HavingCondition("gmv", "gt", java.math.BigDecimal.ONE, "万元");
+        var words = "单笔支付金额超过500元，按渠道汇总，成交额超过10000元";
+        assertThat(bind(MODEL, Turn.NEW, words, List.of(total), paid).rowLimits()).hasSize(1);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, words, paid))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, words, List.of(total, total), paid))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() ->
+                        bind(MODEL, Turn.NEW, words.replace("10000", "1000"), List.of(total), paid))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() ->
+                        bind(
+                                MODEL,
+                                Turn.NEW,
+                                words,
+                                List.of(total),
+                                paid,
+                                new RowFilter("pay_amount", "gt", 10000, "元")))
                 .isInstanceOf(VerificationException.class);
     }
 

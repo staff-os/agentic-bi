@@ -32,6 +32,12 @@ final class IntentFilterBinder {
     private static final Pattern COMPARISON = NumericComparison.expression(true);
     private static final Pattern ROW =
             io.staffos.language.Vocabulary.of("conditions").pattern("scope.row");
+    private static final Pattern OR =
+            LanguageWindow.words(io.staffos.language.Vocabulary.of("conditions").rx("join.or"));
+    private static final Pattern TOTAL =
+            Pattern.compile(
+                    io.staffos.language.Vocabulary.of("conditions").rx("scope.total")
+                            + "|汇总|分组|求和");
     private static final Pattern NEGATED =
             Pattern.compile(
                     "(?:不|别|勿|莫|无需|禁止|不必|不能|不要|不得|不想)(?:再|去|请)?\\s*(?:取消|去掉|移除|不限|不看|不分|不按|全部显示|显示全部)");
@@ -58,8 +64,7 @@ final class IntentFilterBinder {
             Map<String, List<String>> filters,
             Map<String, List<String>> excluded,
             List<Extra.RowLimit> rowLimits,
-            boolean either,
-            ParseOutcome.@Nullable Clarify ambiguity) {}
+            boolean either) {}
 
     static BoundFilters bindAll(
             String question,
@@ -83,7 +88,8 @@ final class IntentFilterBinder {
             throw new VerificationException("OR 筛选仅支持连接两个不同维度的正向成员条件，不能混用排除或单行数值条件");
         }
         verifyMentions(question, previous, ctx, submitted, excluded);
-        return new BoundFilters(filters, excluded, rowLimits, isOr, null);
+        verifyRows(ctx, previous, rowLimits, new ArrayList<>(spec.having()));
+        return new BoundFilters(filters, excluded, rowLimits, isOr);
     }
 
     static boolean hasHavingDropCue(String question) {
@@ -111,7 +117,6 @@ final class IntentFilterBinder {
             SemanticModel model,
             Scope scope) {
         QuestionFrame prev = turn.previous();
-        verifyRows(question, bound.rowLimits(), followUp ? prev : null, target, model, scope);
         if (!followUp || prev == null) {
             return bound;
         }
@@ -144,7 +149,7 @@ final class IntentFilterBinder {
                                 && bound.filters().isEmpty()
                                 && filters.size() == 2
                                 && filters.keySet().equals(prev.filters().keySet()));
-        return new BoundFilters(filters, excluded, rowLimits, either, null);
+        return new BoundFilters(filters, excluded, rowLimits, either);
     }
 
     private static void validateOrFollowUp(
@@ -398,47 +403,93 @@ final class IntentFilterBinder {
 
     /** 每个比较片段只核准一条同字段的筛选。省略字段的追问只能承接唯一的上一轮行条件。 */
     private static void verifyRows(
-            String question,
-            List<Extra.RowLimit> limits,
+            TargetCtx ctx,
             @Nullable QuestionFrame previous,
-            TargetDatasets target,
-            SemanticModel model,
-            Scope scope) {
+            List<Extra.RowLimit> limits,
+            List<SemanticIntent.HavingCondition> totals) {
+        String question = ctx.question();
         var expression = COMPARISON.matcher(question);
         if (limits.isEmpty()
                 && !ROW.matcher(question).find()
                 && !SpokenObservation.PRESENCE.matcher(question).find()) {
             return;
         }
-        var names = labels(target.datasets().getFirst(), model, scope);
+        if (OR.matcher(question).find()) {
+            throw new VerificationException("单条记录条件暂不支持或关系");
+        }
+        var names = labels(ctx.target().datasets().getFirst(), ctx.model(), ctx.scope());
         var remaining = new ArrayList<>(limits);
+        int start = 0;
+        boolean grouped = false;
         while (expression.find()) {
             String op = NumericComparison.resolve(expression.group(1), expression.group(5));
             if (op == null) {
                 continue;
             }
-            String field = rowField(question.substring(0, expression.start()), names, previous);
+            String prefix = question.substring(start, expression.start());
+            start = expression.end();
+            if (ROW.matcher(prefix).find()) {
+                grouped = false;
+            } else if (TOTAL.matcher(prefix).find()) {
+                grouped = true;
+            }
             var value = new BigDecimal(expression.group(2));
             String unit =
                     Objects.toString(expression.group(3), "")
                             + Objects.toString(expression.group(4), "");
+            if (grouped) {
+                verifyGroupBound(ctx, totals, prefix, op, value, unit);
+                continue;
+            }
+            String field = rowField(prefix, names, previous);
             var match =
                     remaining.stream()
                             .filter(r -> r.op().equals(op) && r.field().equals(field))
-                            .filter(r -> {
-                                var n =
-                                        unit.isBlank()
-                                                ? value
-                                                : MetricQuantity.convert(value, unit, r.unit());
-                                return n != null && n.compareTo(r.value()) == 0;
-                            })
-                            .findFirst();
-            if (match.isEmpty()) {
-                throw new VerificationException("单条记录的字段、数值或比较方向与原文不一致");
-            }
-            remaining.remove(match.get());
+                            .filter(r ->
+                                    convertUnitIfPresent(value, unit, r.unit()).compareTo(r.value())
+                                            == 0)
+                            .findFirst()
+                            .orElseThrow(() -> new VerificationException("单条记录的字段、数值或比较方向与原文不一致"));
+            remaining.remove(match);
+        }
+        if (!totals.isEmpty()) {
+            throw new VerificationException("汇总门槛不能复用单条记录条件");
         }
         verifyPresence(question, previous, names, remaining);
+    }
+
+    private static void verifyGroupBound(
+            TargetCtx ctx,
+            List<SemanticIntent.HavingCondition> totals,
+            String prefix,
+            String op,
+            BigDecimal value,
+            String unit) {
+        String label =
+                TOTAL.matcher(prefix).replaceAll("").stripTrailing().toLowerCase(Locale.ROOT);
+        var metrics =
+                ctx.metrics().stream()
+                        .filter(m ->
+                                RecordLanguage.names(m).stream()
+                                        .anyMatch(s -> label.endsWith(s.toLowerCase(Locale.ROOT))))
+                        .toList();
+        if (metrics.size() != 1) {
+            throw new VerificationException("汇总门槛没有唯一指标");
+        }
+        var metric = metrics.getFirst();
+        String expected = SpokenMetrics.unit(metric);
+        var amount = convertUnitIfPresent(value, unit, expected);
+        var aliases = RecordLanguage.names(metric);
+        for (var it = totals.iterator(); it.hasNext(); ) {
+            var h = it.next();
+            if (op.equals(h.op())
+                    && (h.field().equals(metric.key()) || aliases.contains(h.field()))
+                    && amount.compareTo(convertUnitIfPresent(h.value(), h.unit(), expected)) == 0) {
+                it.remove();
+                return;
+            }
+        }
+        throw new VerificationException("汇总门槛与原文不一致");
     }
 
     private static void verifyPresence(
