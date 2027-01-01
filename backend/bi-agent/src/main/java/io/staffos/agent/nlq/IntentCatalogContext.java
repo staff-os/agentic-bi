@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
+import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Dimension;
@@ -75,8 +76,16 @@ final class IntentCatalogContext {
                 orphanMetrics);
 
         Set<String> sensitiveDims = sensitiveDimensions(model);
+        // 兜底码统计和已验证问句都是整表证据，不能用完整数据的画像提示局部授权用户。
+        Set<String> unrestricted = new LinkedHashSet<>();
+        metricsByDataset.forEach((key, metrics) -> {
+            if (!metrics.isEmpty()
+                    && queries.coversScope(model, metrics.getFirst().key(), scope, Map.of())) {
+                unrestricted.add(key);
+            }
+        });
         Map<String, String> fallbackNotes =
-                recallBridge.fallbackNotes(model, scope, visibleDimensions.keySet());
+                notes(model, scope, unrestricted, visibleDimensions, sensitiveDims, recallBridge);
         long sampleDeadline = System.nanoTime() + SAMPLE_BUDGET_NANOS;
 
         RenderEnv env =
@@ -86,6 +95,7 @@ final class IntentCatalogContext {
                         queries,
                         visibleDimensions,
                         sensitiveDims,
+                        unrestricted,
                         fallbackNotes,
                         sampleDeadline);
         StringBuilder out = new StringBuilder();
@@ -100,34 +110,112 @@ final class IntentCatalogContext {
         if (!compositeMetrics.isEmpty()) {
             out.append("\n复合指标（基于已发布指标组合计算，可直接使用其 key）：\n");
             for (Metric m : compositeMetrics) {
-                appendMetric(out, m, model);
+                appendMetric(out, m, env);
             }
         }
         if (!orphanMetrics.isEmpty()) {
             out.append("\n指标：\n");
             for (Metric m : orphanMetrics) {
-                appendMetric(out, m, model);
-            }
-            out.append("\n维度：\n");
-            for (Dimension d : visibleDimensions.values()) {
-                appendDimension(out, d, List.of(), "", false);
+                appendMetric(out, m, env);
             }
         }
 
-        appendSharedDimensions(out, selectedDatasets, metricsByDataset, model, visibleDimensions);
+        appendSharedDimensions(out, selectedDatasets, metricsByDataset, env);
 
-        var packed = packer.pack(question, model, scope, recallBridge);
+        appendExamples(out, question, packer, env, recallBridge);
+        return out.toString();
+    }
+
+    /** 同一维度可能绑定多个来源。无法唯一确定所属数据集时不发送整表画像。 */
+    private static Map<String, String> notes(
+            SemanticModel model,
+            Scope scope,
+            Set<String> unrestricted,
+            Map<String, Dimension> dimensions,
+            Set<String> sensitive,
+            ContextRecallBridge bridge) {
+        Set<String> eligible = new LinkedHashSet<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (var ds : model.datasets()) {
+            for (var f : ds.fields()) {
+                String key = f.dimension();
+                if (key == null) {
+                    continue;
+                }
+                if (!seen.add(key)) {
+                    eligible.remove(key);
+                    continue;
+                }
+                var dim = dimensions.get(key);
+                if (dim != null
+                        && unrestricted.contains(ds.key())
+                        && !sensitive.contains(key)
+                        && f.sensitivity() <= scope.clearance()
+                        && !f.calculated()
+                        && f.alias().equals(ds.baseAlias())
+                        && !isFreeTextNote(key, dim.name())) {
+                    eligible.add(key);
+                }
+            }
+        }
+        if (eligible.isEmpty()) {
+            return Map.of();
+        }
+        var provided = bridge.fallbackNotes(model, scope, Set.copyOf(eligible));
+        Map<String, String> result = new LinkedHashMap<>();
+        eligible.forEach(k -> result.put(k, provided.getOrDefault(k, "")));
+        return result;
+    }
+
+    /** 只提示经外发许可并在当前权限下试编译的指标与分组组合，不转发历史原文或原始 JSON。 */
+    private static void appendExamples(
+            StringBuilder out,
+            String question,
+            SemanticQueryContextPacker packer,
+            RenderEnv env,
+            ContextRecallBridge bridge) {
+        if (env.unrestricted().isEmpty()) {
+            return;
+        }
+        var examples =
+                new ContextRecallBridge() {
+                    @Override
+                    public boolean allowsExample(
+                            SemanticModel model, Scope scope, SemanticQuery query) {
+                        if (query.dimensions().stream()
+                                        .anyMatch(d -> {
+                                            var dim = env.visibleDimensions().get(d.dimension());
+                                            return dim == null
+                                                    || isFreeTextNote(dim.key(), dim.name());
+                                        })
+                                || !bridge.allowsExample(model, scope, query)) {
+                            return false;
+                        }
+                        var plan = env.queries().compile(query, model, scope);
+                        return plan.masks().isEmpty()
+                                && plan.rowFilters().isEmpty()
+                                && !plan.datasets().isEmpty()
+                                && env.unrestricted().containsAll(plan.datasets());
+                    }
+                };
+        var packed = packer.pack(question, env.model(), env.scope(), examples);
         if (!packed.verifiedExamples().isEmpty()) {
-            out.append("\n参考已验证问句（仅作语义表达参考，不得照抄时间或筛选）：\n");
+            out.append("\n参考已验证问句的指标与分组组合：\n");
             for (var ex : packed.verifiedExamples()) {
-                out.append("- 问：")
-                        .append(ex.question())
-                        .append(" => ")
-                        .append(ex.semanticQueryJson())
+                var query = env.queries().parser().parse(ex.semanticQueryJson());
+                out.append("- 指标：")
+                        .append(
+                                query.metrics().stream()
+                                        .map(SemanticQuery.MetricRef::metric)
+                                        .toList())
+                        .append("，分组：")
+                        .append(
+                                query.dimensions().stream()
+                                        .map(SemanticQuery.DimensionRef::dimension)
+                                        .toList())
                         .append('\n');
             }
         }
-        return out.toString();
     }
 
     private static void placeMetrics(
@@ -188,6 +276,7 @@ final class IntentCatalogContext {
             QueryService queries,
             Map<String, Dimension> visibleDimensions,
             Set<String> sensitiveDims,
+            Set<String> unrestricted,
             Map<String, String> fallbackNotes,
             long sampleDeadline) {}
 
@@ -207,7 +296,7 @@ final class IntentCatalogContext {
         out.append('\n');
         out.append("  指标：\n");
         for (Metric m : dsMetrics) {
-            appendMetric(out, m, model);
+            appendMetric(out, m, env);
         }
         List<DatasetField> dimFields =
                 ds.fields().stream()
@@ -263,8 +352,8 @@ final class IntentCatalogContext {
         }
     }
 
-    private static void appendMetric(StringBuilder out, Metric m, SemanticModel model) {
-        MetricCaliber caliber = defaultCaliber(model, m);
+    private static void appendMetric(StringBuilder out, Metric m, RenderEnv env) {
+        MetricCaliber caliber = defaultCaliber(env.model(), m);
         out.append("    - ").append(m.key()).append("：").append(m.name());
         if (!m.synonyms().isEmpty()) {
             out.append("（").append(String.join("、", m.synonyms())).append("）");
@@ -284,10 +373,7 @@ final class IntentCatalogContext {
         if (caliber != null && caliber.additivity() != null) {
             meta.add("可加性=" + caliber.additivity().name().toLowerCase(Locale.ROOT));
         }
-        if (caliber != null && caliber.scenario() != null && !caliber.scenario().isBlank()) {
-            meta.add("口径=" + caliber.scenario());
-        }
-        String filters = summarizeFilters(model, caliber);
+        String filters = summarizeFilters(env, caliber);
         if (!filters.isBlank()) {
             meta.add("内置条件=" + filters);
         }
@@ -324,15 +410,11 @@ final class IntentCatalogContext {
             StringBuilder out,
             List<Dataset> datasets,
             Map<String, List<Metric>> metricsByDataset,
-            SemanticModel model,
-            Map<String, Dimension> visibleDimensions) {
+            RenderEnv env) {
+        var model = env.model();
+        var visibleDimensions = env.visibleDimensions();
         Map<String, List<Dataset>> byDim = new LinkedHashMap<>();
         for (Dataset ds : datasets) {
-            if (ds.customSql()
-                    || ds.family() != null
-                    || Objects.toString(ds.timeField(), "").isBlank()) {
-                continue;
-            }
             boolean hasAdditiveSum =
                     metricsByDataset.getOrDefault(ds.key(), List.of()).stream()
                             .anyMatch(m -> isCrossFactEligibleMetric(model, ds, m));
@@ -343,6 +425,7 @@ final class IntentCatalogContext {
                 String dimKey = field.dimension();
                 if (dimKey == null
                         || !visibleDimensions.containsKey(dimKey)
+                        || field.sensitivity() > env.scope().clearance()
                         || field.sensitivity() >= SENSITIVE_LEVEL
                         || isFreeTextNote(dimKey, visibleDimensions.get(dimKey).name())) {
                     continue;
@@ -424,24 +507,26 @@ final class IntentCatalogContext {
             Scope scope,
             QueryService queries,
             long deadlineNanos) {
-        if (!dim.values().isEmpty()) {
-            return dim.values().stream()
-                    .map(Dimension.DimensionValue::value)
-                    .limit(MAX_LIVE_VALUES_SHOWN)
-                    .toList();
-        }
         if (System.nanoTime() > deadlineNanos) {
             return List.of();
         }
         try {
-            var fetched = queries.values(dim.key(), ds, model, scope, List.of()).orElse(null);
+            var candidates =
+                    dim.values().stream()
+                            .map(Dimension.DimensionValue::value)
+                            .limit(MAX_CARDINALITY_FOR_PROMPT)
+                            .toList();
+            var fetched = queries.values(dim.key(), ds, model, scope, candidates).orElse(null);
             if (fetched == null
                     || !fetched.complete()
                     || fetched.values().isEmpty()
                     || fetched.values().size() > MAX_CARDINALITY_FOR_PROMPT) {
                 return List.of();
             }
-            return fetched.values().stream().limit(MAX_LIVE_VALUES_SHOWN).toList();
+            return fetched.values().stream()
+                    .filter(v -> candidates.isEmpty() || candidates.contains(v))
+                    .limit(MAX_LIVE_VALUES_SHOWN)
+                    .toList();
         } catch (RuntimeException ignored) {
             return List.of();
         }
@@ -614,14 +699,31 @@ final class IntentCatalogContext {
         return model.caliber(metric.defaultCaliber()).orElse(null);
     }
 
-    private static String summarizeFilters(SemanticModel model, @Nullable MetricCaliber caliber) {
+    private static String summarizeFilters(RenderEnv env, @Nullable MetricCaliber caliber) {
         if (caliber == null || caliber.filters().isEmpty()) {
             return "";
         }
+        var source = env.model().dataset(caliber.dataset()).orElse(null);
+        if (source == null || !env.unrestricted().contains(source.key())) {
+            return "已应用";
+        }
         List<String> parts = new ArrayList<>();
         for (FieldFilter f : caliber.filters()) {
-            String fieldName = model.dimension(f.field()).map(Dimension::name).orElse(f.field());
-            parts.add(fieldName + " " + f.op() + " " + f.values());
+            var field = source.field(f.field()).orElse(null);
+            if (field == null
+                    || field.sensitivity() >= SENSITIVE_LEVEL
+                    || field.sensitivity() > env.scope().clearance()
+                    || field.calculated()
+                    || field.dimension() == null) {
+                return "已应用";
+            }
+            var dim = env.visibleDimensions().get(field.dimension());
+            if (dim == null
+                    || env.sensitiveDims().contains(dim.key())
+                    || isFreeTextNote(dim.key(), dim.name())) {
+                return "已应用";
+            }
+            parts.add(dim.name() + " " + f.op() + " " + f.values());
         }
         return String.join("，", parts);
     }
