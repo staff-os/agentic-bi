@@ -39,8 +39,18 @@ function release(t, name = '') {
   const bin = join(root, 'bin')
   mkdirSync(bin)
   const fake = (name, body) => { writeFileSync(join(bin, name), '#!/bin/sh\n' + body); chmodSync(join(bin, name), 0o755) }
-  fake('docker', 'echo "$BI_TEST_SHA $*" >> "$CALLS"\ncase "$*" in *"select count"*) echo "${MIGRATIONS:-1}";; *pg_dump*) echo dump;; esac\nexit 0\n')
-  fake('python3', 'case " $BROKEN " in *" $(basename "$(dirname "$1")") "*) exit 1;; esac\nexit 0\n')
+  fake('docker', `echo "$BI_TEST_SHA $*" >> "$CALLS"
+case "$*" in
+  *"image inspect"*revision*) [ -z "$WRONG_REVISION" ] || { echo wrong; exit 0; }; echo "\${*##*:sha-}";;
+  *"image inspect"*Id*|"inspect --format"*Image*) echo "sha256:1111111111111111111111111111111111111111111111111111111111111111";;
+  *"ps -q bi-"*) echo container;;
+  *"sha256sum /usr/share"*) echo "$BI_TEST_SHA" > "$PROBE_SHA"; echo "2222222222222222222222222222222222222222222222222222222222222222  /usr/share/nginx/html/index.html";;
+  *"from flyway_schema_history"*) echo "\${MIGRATIONS:-1}";;
+  *pg_dump*) echo dump;;
+esac
+exit 0
+`)
+  fake('python3', 'case " $BROKEN " in *" $(cat "$PROBE_SHA") "*) echo probe_failed; exit 1;; esac\nexit 0\n')
   for (const sha of [A, B]) {
     mkdirSync(join(root, 'releases', sha), { recursive: true })
     writeFileSync(join(root, 'releases', sha, 'release.sh'), readFileSync('deploy/test/release.sh'))
@@ -53,7 +63,7 @@ function release(t, name = '') {
     run: (sha, args, env = {}) => {
       writeFileSync(calls, '')
       return spawnSync('bash', [join(root, 'releases', sha, 'release.sh'), ...args],
-        { encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, CALLS: calls, ...env } })
+        { encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, CALLS: calls, PROBE_SHA: join(root, 'probe-sha'), ...env } })
     },
   }
 }
@@ -81,6 +91,17 @@ test('升级失败时恢复原版本和升级前的数据库', linux, t => {
   assert.ok(calls.indexOf('pg_dump') < calls.indexOf(B + ' compose'), '必须先备份再启动新版本')
   assert.match(calls, new RegExp(B + ' compose[\\s\\S]*dropdb[\\s\\S]*pg_restore[\\s\\S]*' + A + ' compose .* up '))
   assert.equal(env.run(B, ['deploy', B], { BROKEN: A + ' ' + B }).status, 1)
+  assert.match(env.state('pending'), new RegExp('^' + A))
+  assert.equal(env.run(B, ['deploy', B]).status, 0)
+  assert.equal(env.state('pending'), '')
+})
+
+test('镜像提交不符时不启动候选或备份数据库', linux, t => {
+  const env = release(t)
+  env.run(A, ['deploy', A])
+  assert.equal(env.run(B, ['deploy', B], { WRONG_REVISION: '1' }).status, 1)
+  assert.equal(env.state('current'), A)
+  assert.doesNotMatch(env.calls(), /pg_dump|compose/)
 })
 
 test('不同部署目录使用不同的容器项目', linux, t => {
@@ -104,7 +125,8 @@ test('部署中断后先恢复升级前的数据，再继续部署', linux, t =>
   env.run(A, ['deploy', A])
   const saved = join(env.root, 'backups', 'interrupted.dump')
   writeFileSync(saved, 'dump')
-  writeFileSync(join(env.root, 'pending'), saved + '\n')
+  writeFileSync(join(env.root, 'pending'), [A, saved, '', '', ''].join('\n'))
+  writeFileSync(join(env.root, 'current'), B + '\n')
   assert.equal(env.run(B, ['deploy', B]).status, 0)
   assert.match(env.calls(), /dropdb[\s\S]*pg_restore[\s\S]*pg_dump/)
   assert.equal(env.state('pending'), '')
@@ -149,7 +171,7 @@ test('每套环境使用自己的镜像标签，清理时不影响同机其他�
   env.run(B, ['deploy', B])
   // 先删自己的标签。镜像仍被其他容器使用时，docker 会拒绝删除剩下的最后一个标签。
   const own = env.calls().indexOf('image rm ' + name + project + '-' + old), shared = env.calls().indexOf('image rm ' + name + 'sha-' + old)
-  assert.ok(own >= 0 && own < shared)
+  assert.ok(own >= 0 && shared === -1)
 })
 
 test('回滚只在表结构变化时恢复数据库，且不能连续回滚', linux, t => {
