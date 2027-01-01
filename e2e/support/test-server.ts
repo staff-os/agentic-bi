@@ -1,5 +1,7 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, openSync } from 'node:fs'
 import { createServer } from 'node:net'
 import path from 'node:path'
 
@@ -66,4 +68,73 @@ export async function healthy(baseURL: string, marker?: string): Promise<boolean
     throw new Error('健康检查响应不属于本次启动的 JVM，请核对 E2E_PORT 和 E2E_BASE_URL')
   }
   return response.ok
+}
+
+export const artifacts = (root: string) => ({
+  jar: path.join(root, 'backend', 'bi-app', 'target', 'bi-app.jar'),
+  index: path.join(root, 'frontend', 'dist', 'index.html'),
+})
+
+/** 启动 root 下已构建的平台。marker 写入响应头和命令行，用来确认服务和进程属于本次启动。 */
+export async function startServer(options: {
+  root: string
+  address: string
+  port: number
+  log: string
+  detached?: boolean
+}): Promise<{ server: ChildProcess; marker: string }> {
+  const { root, address, port, detached = false } = options
+  const { jar, index } = artifacts(root)
+  const marker = `bi-e2e-${randomUUID()}`
+  const log = openSync(options.log, 'w')
+  try {
+    const server = spawn(
+      javaExecutable(process.env.JAVA_HOME),
+      [
+        // Windows 临时目录无法创建 NIO 套接字时可传 -Djdk.net.unixdomain.tmpdir=C:\Windows\Temp。
+        ...(process.env.E2E_JAVA_OPTS ?? '').split(' ').filter(Boolean),
+        '-jar',
+        jar,
+        '--spring.profiles.active=e2e',
+        `--server.address=${address}`,
+        `--server.port=${port}`,
+        `--server.server-header=${marker}`,
+        `--spring.web.resources.static-locations=file:${path.dirname(index)}${path.sep}`,
+      ],
+      { cwd: root, stdio: ['ignore', log, log], detached, windowsHide: true },
+    )
+    await once(server, 'spawn')
+    return { server, marker }
+  } finally {
+    closeSync(log)
+  }
+}
+
+export async function waitForHealth(
+  baseURL: string,
+  log: string,
+  server?: ChildProcess,
+  marker?: string,
+): Promise<void> {
+  const timeoutMs = 120_000
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const exit = server?.exitCode ?? server?.signalCode
+    if (exit != null) throw new Error(`Server exited with ${exit}; see ${log}`)
+    if (await healthy(baseURL, marker)) return
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  throw new Error(`Server not healthy at ${baseURL} after ${timeoutMs / 1000}s`)
+}
+
+export async function stopServer(server: ChildProcess): Promise<void> {
+  if (server.exitCode !== null || server.signalCode !== null) return
+  const stopped = once(server, 'exit')
+  server.kill()
+  const force = setTimeout(() => server.kill('SIGKILL'), 10_000)
+  try {
+    await stopped
+  } finally {
+    clearTimeout(force)
+  }
 }

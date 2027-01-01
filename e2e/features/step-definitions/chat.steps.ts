@@ -1,19 +1,14 @@
 import { Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
+import * as pages from '../../verify/pages.ts'
 import type { BiWorld } from '../support/world.ts'
 
 const ANSWER_TIMEOUT = 30_000
 
-// 追问气泡先于回答出现。相邻两轮可能有同名列，检查和操作均需等待本轮回答。
-export const latestAnswer = (w: BiWorld) =>
-  w.page.locator('.turn').last().getByRole('region', { name: '回答' }).last()
+export const latestAnswer = (w: BiWorld) => pages.latestAnswer(w.page)
 
 When('I ask {string}', async function (this: BiWorld, question: string) {
-  const input = this.page.getByRole('textbox', { name: '问题', exact: true })
-  await input.fill(question)
-  await expect(this.page.getByRole('button', { name: '发送' })).toBeEnabled()
-  await this.page.getByRole('button', { name: '发送' }).click()
-  await expect(this.page.locator('.bubble.user', { hasText: question }).last()).toBeVisible()
+  await pages.ask(this.page, question)
 })
 
 Then(

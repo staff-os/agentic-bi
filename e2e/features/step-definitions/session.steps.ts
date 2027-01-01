@@ -1,37 +1,10 @@
 import { Given, Then, When } from '@cucumber/cucumber'
 import { expect, type Locator, type Page } from '@playwright/test'
+import * as pages from '../../verify/pages.ts'
+import { onPhone, showSidebar, sidebarDrawer } from '../../verify/pages.ts'
 import type { BiWorld } from '../support/world.ts'
 
-/** Pages of the personal space, by the names the features use. */
-const MINE: Record<string, string> = {
-  问数: '新建任务',
-  看板: '我的看板',
-  分析: '我的分析',
-  订阅与告警: '我的订阅',
-  我的数据: '我的数据',
-}
-
-/** Up to this width the side bar is a drawer behind 打开导航. */
-const PHONE = 760
-
-const onPhone = (page: Page): boolean => (page.viewportSize()?.width ?? Infinity) <= PHONE
-const sidebarDrawer = (page: Page): Locator => page.getByRole('dialog', { name: '工作区导航' })
-
-/** Shows the side bar on a phone; elsewhere it is always there. */
-async function showSidebar(page: Page): Promise<void> {
-  if (!onPhone(page)) return
-  const drawer = sidebarDrawer(page)
-  if (await drawer.isVisible()) return
-  await page.getByRole('button', { name: /^打开导航/ }).click()
-  await expect(drawer).toBeVisible()
-}
-
-/** Follows a side bar entry; on a phone the drawer closes behind it. */
-async function openEntry(page: Page, entry: Locator): Promise<void> {
-  await entry.click()
-  if (onPhone(page)) await expect(sidebarDrawer(page)).toBeHidden()
-  else await expect(entry).toHaveAttribute('aria-current', 'page')
-}
+export { E2E_PASSWORD } from '../../verify/pages.ts'
 
 /** Opens the account menu at the foot of the side bar and returns it. */
 export async function openAccountMenu(page: Page): Promise<Locator> {
@@ -58,43 +31,17 @@ export async function useTheme(page: Page, theme: string): Promise<void> {
 }
 
 /** The sidebar navigation of the 企业 space. */
-export const orgNav = (w: BiWorld): Locator => w.page.getByRole('navigation', { name: '企业导航' })
+export const orgNav = (w: BiWorld): Locator => pages.orgNav(w.page)
 
-/**
- * Opens a page: one of the personal space's side bar entries, or one of the 企业 space's side bar
- * entries (switching to it first).
- */
-export async function openTab(w: BiWorld, tab: string): Promise<void> {
-  const mine = MINE[tab]
-  await showSidebar(w.page)
-  const space = w.page.getByRole('navigation', { name: '主导航' })
-  if (mine) {
-    await space.getByRole('button', { name: '我的', exact: true }).click()
-    const scope =
-      mine === '新建任务'
-        ? w.page.getByRole('complementary', { name: '我的' })
-        : w.page.getByRole('navigation', { name: '我的导航' })
-    const entry = scope.getByRole('button', { name: mine })
-    await openEntry(w.page, entry)
-    return
-  }
-  await space.getByRole('button', { name: '企业', exact: true }).click()
-  const entry = orgNav(w).getByRole('button', { name: tab, exact: true })
-  await openEntry(w.page, entry)
-}
+export const openTab = (w: BiWorld, tab: string): Promise<void> => pages.openTab(w.page, tab)
 
 Given('I am not signed in', async function (this: BiWorld) {
   await this.actor('anonymous')
   await this.page.goto('/')
 })
 
-export const E2E_PASSWORD = process.env.BI_AUTH_BOOTSTRAP_PASSWORD ?? 'Admin@123456'
-
-export async function signInWithPassword(w: BiWorld, user: string): Promise<void> {
-  await w.page.getByLabel('账号').fill(user)
-  await w.page.getByLabel('密码', { exact: true }).fill(E2E_PASSWORD)
-  await w.page.getByRole('button', { name: '登录', exact: true }).click()
-}
+export const signInWithPassword = (w: BiWorld, user: string): Promise<void> =>
+  pages.signIn(w.page, user)
 
 Given('I am signed in as {string}', async function (this: BiWorld, user: string) {
   // Coming back to an actor from earlier in the scenario: still signed in, start from home.
@@ -104,7 +51,7 @@ Given('I am signed in as {string}', async function (this: BiWorld, user: string)
   if (!returning) {
     await signInWithPassword(this, user)
   }
-  await expect(this.page.getByRole('navigation', { name: '主导航' })).toBeVisible()
+  await expect(pages.mainNav(this.page)).toBeVisible()
 })
 
 When('I open the {string} tab', async function (this: BiWorld, tab: string) {
@@ -128,5 +75,5 @@ When('I reload the page', async function (this: BiWorld) {
 })
 
 Then('I should still be signed in', async function (this: BiWorld) {
-  await expect(this.page.getByRole('navigation', { name: '主导航' })).toBeVisible()
+  await expect(pages.mainNav(this.page)).toBeVisible()
 })
