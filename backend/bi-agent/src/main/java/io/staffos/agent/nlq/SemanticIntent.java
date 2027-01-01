@@ -203,7 +203,7 @@ public record SemanticIntent(
         }
         var raw = item.get("value");
         Object value;
-        if ("is_null".equals(op)) {
+        if ("is_null".equals(op) || "is_not_null".equals(op)) {
             if (raw != null && !raw.isNull()) {
                 throw new IllegalArgumentException("判空条件不能携带其他取值");
             }

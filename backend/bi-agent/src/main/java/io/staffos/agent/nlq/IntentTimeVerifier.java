@@ -3,9 +3,9 @@ package io.staffos.agent.nlq;
 import io.staffos.agent.nlq.IntentBindings.VerificationException;
 import io.staffos.common.Scope;
 import io.staffos.language.Vocabulary;
-import io.staffos.query.QueryService;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.time.TimeResolver;
+import io.staffos.query.time.Today;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -44,8 +44,8 @@ final class IntentTimeVerifier {
             Pattern.compile("(?i)(?:20[0-9]{2}(?:[-/年.]|[0-9]{0,2})|[0-9]{1,2}月[0-9]{0,2}[日号]?)");
     private static final Vocabulary TIME_WORDS = Vocabulary.of("time");
     private static final Pattern PERIOD_CUE =
-            Pattern.compile(
-                    "(?iu)" + TIME_WORDS.rxGroup("period") + "|" + TIME_WORDS.rxGroup("rolling"));
+            LanguageWindow.words(
+                    TIME_WORDS.rxGroup("period") + "|" + TIME_WORDS.rxGroup("rolling"));
     private static final Pattern GRAIN_WORD =
             Pattern.compile("(?iu)" + TIME_WORDS.rxGroup("grain"));
     private static final Pattern COMPARE_WORD =
@@ -80,10 +80,21 @@ final class IntentTimeVerifier {
             Turn turn,
             boolean followUp,
             Scope scope,
-            QueryService queries) {
+            Today queries) {
         Day day = Day.of(queries, scope);
         TimePhrases.Range askedRange = TimePhrases.range(question, day);
-        boolean mentionedTime = askedRange != null || hasNonPhraseTimeCue(question);
+        if (askedRange == null && hasNonPhraseTimeCue(question)) {
+            var term = PERIOD_CUE.matcher(question);
+            var range = term.find() ? LanguageWindow.relative(term.group(), day.date()) : null;
+            if (range == null
+                    || term.find()
+                    || ISO_OR_YEAR.matcher(question).find()
+                    || MONTH_CUE.matcher(question).find()) {
+                throw new VerificationException("无法确认唯一的时间范围");
+            }
+            askedRange = new TimePhrases.Range(range.relative(), range.n(), Dates.of(range), "");
+        }
+        boolean mentionedTime = askedRange != null;
         QuestionFrame prev = turn.previous();
         TimeRangeValues range =
                 time == null
@@ -342,23 +353,19 @@ final class IntentTimeVerifier {
         }
         Dates askedDates = asked.dates();
         String askedRelative = asked.relative();
-        TimeSpec.TimeRange expTr =
-                askedDates != null
-                        ? askedDates.range()
-                        : askedRelative == null
-                                ? null
-                                : TimeSpec.TimeRange.relative(askedRelative, asked.n());
         Dates actualDates = actual.dates();
         String actualRelative = actual.relative();
-        TimeSpec.TimeRange actTr =
+        if (!asked.known() || actualDates == null && actualRelative == null) {
+            throw new VerificationException("无法核实时间范围");
+        }
+        var expTr =
+                askedDates != null
+                        ? askedDates.range()
+                        : TimeSpec.TimeRange.relative(askedRelative, asked.n());
+        var actTr =
                 actualDates != null
                         ? actualDates.range()
-                        : actualRelative == null
-                                ? null
-                                : TimeSpec.TimeRange.relative(actualRelative, actual.n());
-        if (expTr == null || actTr == null) {
-            return;
-        }
+                        : TimeSpec.TimeRange.relative(actualRelative, actual.n());
         TimeResolver resolver =
                 new TimeResolver(
                         Clock.fixed(
