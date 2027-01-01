@@ -68,7 +68,12 @@ export function selectionsOf(choices: FileChoices) {
 export function savedChoices(settings: FileSettings): FileChoices {
   return {
     timeField: settings.timeField,
-    methods: Object.fromEntries(settings.selections.map((item) => item.split(':'))),
+    methods: Object.fromEntries(
+      settings.selections.map((item) => {
+        const [key = '', fn = ''] = item.split(':')
+        return [key, fn]
+      }),
+    ),
   }
 }
 

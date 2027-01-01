@@ -14,6 +14,8 @@ const RULES = [
   { id: 'spotbugs-suppress', glob: '*.java', pattern: '@SuppressFBWarnings', why: 'fix the finding' },
   { id: 'checkstyle-off', glob: '*.java', pattern: 'CHECKSTYLE.OFF', why: 'follow the rule' },
   { id: 'jdbc-outside-engine', glob: 'backend/bi-agent/**/*.java', pattern: 'java.sql.', why: 'go through the query engine' },
+  { id: 'java-new-query', glob: 'backend/*/src/main/*.java', pattern: 'new SemanticQuery(', why: '从已有查询改写时用 withTime、withLimit 等方法，逐项手抄会漏掉新字段' },
+  { id: 'java-new-frame', glob: 'backend/*/src/main/*.java', pattern: 'new QuestionFrame(', why: '从已有追问帧改写时用 with、compared、extended 等方法，逐项手抄会漏掉新字段' },
   { id: 'ts-eslint-disable', glob: '*.ts*', pattern: 'eslint-disable', why: 'fix the lint error' },
   { id: 'ts-any', glob: '*.ts*', pattern: ': any', why: 'type it' },
   { id: 'ts-ignore', glob: '*.ts*', pattern: '@ts-', why: 'fix the type error' },

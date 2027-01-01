@@ -175,10 +175,8 @@ public final class LlmQuestionParser implements QuestionParser {
                 SemanticQuery q = queries.parser().parse(extractJson(answer));
                 queries.compile(q, model, scope);
                 QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
-                // 不接纳追问帧无法还原的条件，包括第二个对比期、日期字段、时区或财年设置。
-                if (!java.util.Objects.equals(frame.toQuery().filters(), q.filters())
-                        || !java.util.Objects.equals(frame.toQuery().time(), q.time())
-                        || !frame.limits(q)) {
+                // 不接纳追问帧无法还原的内容，包括第二个对比期、日期字段、时区、财年设置和用户没说过的计算。
+                if (!frame.expresses(q) || restricted(q, frame)) {
                     ModelCallTrace.note(Result.REJECTED);
                     return ruled;
                 }
@@ -231,8 +229,24 @@ public final class LlmQuestionParser implements QuestionParser {
                 || actual.limit() == null && actual.orderBy().equals(expected.toQuery().orderBy());
     }
 
+    /** 条件子集、逐条明细和没有排名依据的条数不会出现在理解说明中，不能由模型自行加上。 */
+    private static boolean restricted(SemanticQuery q, QuestionFrame frame) {
+        return q.detailRows()
+                || q.metrics().stream().anyMatch(m -> m.projection() != null)
+                || !java.util.Objects.equals(q.limit(), frame.top());
+    }
+
+    /** 「或者」、单条记录的条件、连续变化和明细都在附加要求里，整体比较，新增的要求也不会漏。 */
+    private static boolean sameExtra(QuestionFrame expected, QuestionFrame actual) {
+        return expected.extra()
+                .withSorted(null)
+                .withCutoff(null)
+                .equals(actual.extra().withSorted(null).withCutoff(null));
+    }
+
     private static boolean preserves(QuestionFrame expected, QuestionFrame actual) {
         return actual.metrics().equals(expected.metrics())
+                && sameExtra(expected, actual)
                 && actual.dimensions().equals(expected.dimensions())
                 && actual.filters().equals(expected.filters())
                 && actual.excluded().equals(expected.excluded())
