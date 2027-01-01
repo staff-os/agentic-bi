@@ -31,6 +31,8 @@
 
 应用组最多使用 3 个 Surefire 进程，基础组每个模块最多 2 个，业务组沿用单进程。每个模块仍只运行一次 Surefire，保留默认发现、Docker 分组和全部测试。多进程组在 clean 后向同一模块的 JaCoCo 执行文件追加探针结果。所有进程结束后，仍按模块执行原 report 和 check 并核对本轮报告。禁止复用上轮执行文件或降低覆盖率阈值。
 
+RealDatabaseTest、DirectSourcesTest、PostgresIntegrationTest 和 PostgresLearningTest 的数据库容器用 `withTmpFs` 把数据目录放在内存，避免多个数据库同时初始化时争抢机械盘。容器仍按测试类新建并销毁，不跨测试类、分支或预检复用，防止写死的库名、账号和各分支的迁移脚本互相影响。SQL Server 镜像以 `mssql` 用户（10001）运行，挂载时需指定属主。本机与 CI 使用同一设置。
+
 DirectSourcesTest 为独立的 SQL Server 测试容器设置 `MSSQL_MEMORY_LIMIT_MB=4096`，避免在大内存宿主机上按数百 GiB 初始化缓冲池。测试仍使用原镜像、真实 JDBC 连接和原启动超时，按次新建并销毁。该设置不影响部署和外部数据源。
 
 ## GitHub Actions
