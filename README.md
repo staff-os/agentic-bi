@@ -329,6 +329,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
+测试发布会保存实例和业务验收证据，已配置测试机时 [交付回执](docs/design/codex-delivery.md) 会核对实际版本及前后端镜像。定时任务可对同一验收版本执行[旧题回归和独立数字校验](docs/design/business-blind-validation.md#同一版本上的普通回归与严格校验)。[工程回归规则](docs/regression/engineering.md#跨领域红线与检查)列出每条红线的检查和人工复核范围。
+
 测试环境支持版本核验、权限与业务冒烟检查、失败后恢复。自动 PR 交付会保存包含检查、交付文件和镜像摘要的回执。重点问数可用已封存的独立数字金标做逐轮验收。见[测试发布](docs/design/container-publishing.md#测试环境部署与回滚)、[交付回执](docs/design/codex-delivery.md#自动交付命令)和[业务盲测](docs/design/business-blind-validation.md)。
 
 分支交付使用[统一 PR 预检](docs/design/pre-pr.md)。每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。推送时按累计改动自动做快速检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。单元、数据库和浏览器测试由 CI 执行，必需检查和审查通过后才能合并。改动预检、CI、测试编排或数据库容器测试时，先在测试机执行完整预检。

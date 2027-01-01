@@ -68,7 +68,10 @@ def seal(folder):
     for name in FILES:
         actual = hashlib.sha256((folder / name).read_bytes()).hexdigest()
         need(listed.get(name) == actual, folder.name + " 的 " + name + " 与封存摘要不一致")
-    # 出题日期同样影响答案，改了日期也不能与旧成绩比较。
+    # 新材料同时封存日期。旧材料由定时执行器用独立保存的整包摘要核对。
+    if "kit.json" in listed:
+        need(listed["kit.json"] == hashlib.sha256((folder / "kit.json").read_bytes()).hexdigest(),
+             folder.name + " 的日期配置与封存摘要不一致")
     parts = [listed[name] for name in FILES] + [read(folder / "kit.json")["as_of"]]
     return hashlib.sha256("".join(parts).encode()).hexdigest()
 
@@ -341,6 +344,8 @@ def main(root, force, require_pass):
     kits = sorted(p for p in (root / "kits").iterdir() if p.is_dir())
     need(kits and all(re.fullmatch(r"[a-z][a-z0-9_]{0,20}", k.name) for k in kits), "材料目录名须为小写字母、数字或下划线")
     seals = {k.name: seal(k) for k in kits}
+    if "sealed_kits" in config:
+        need(config["sealed_kits"] == seals, "材料清单、数据、标注或日期与固定基线不一致")
     tool = Path(__file__).resolve().parent
     scorer = hashlib.sha256(b"".join(hashlib.sha256((tool / name).read_bytes()).digest()
         for name in ("rerun.py", "validation.py", "matching.py"))).hexdigest()
@@ -387,6 +392,8 @@ def main(root, force, require_pass):
         # 复跑过程不得改动封存材料。
         need(seal(kit) == seals[kit.name], kit.name + " 在复跑期间被改动")
     passed = gate(results, require_pass)
+    need((pinned if pinned.exists() else Path(config["version_file"])).read_text().strip() == sha,
+         "测试期间版本切换，本轮不作基线")
     write(folder / "scores.json", dict(sha=sha, scorer=scorer, passed=passed, require_pass=require_pass, kits=results))
     text = report(sha, results) + ("\n本轮校验通过。\n" if passed else "\n本轮校验未通过。\n")
     write(folder / "report.md", text)

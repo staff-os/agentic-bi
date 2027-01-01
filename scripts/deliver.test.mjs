@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Attention, allNodes, decide, deliver, fileEvidence, latestChecks } from './deliver.mjs'
+import { Attention, allNodes, decide, deliver, deploymentFor, fileEvidence, latestChecks } from './deliver.mjs'
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40)
 const check = (name, state = 'passed') => ({ name, state, url: 'https://example.test/' + name })
@@ -79,6 +79,22 @@ function fake(snapshots, after = {}) {
   }
 }
 const merged = { ...ok, state: 'MERGED' }
+
+test('只关联同一合并提交和两份实际运行镜像的验收证据', async () => {
+  const images = { api: { digest: 'index-api' }, web: { digest: 'index-web' } }
+  const instances = { 'bi-api': { image: 'runtime-api' }, 'bi-web': { image: 'runtime-web' } }
+  const proof = { state: 'verified', commit: A, instances }
+  const read = () => proof
+  const matches = (part, index, running) => index === 'index-' + part && running === 'runtime-' + part
+  assert.deepEqual(await deploymentFor(A, images, read, matches), { deployment: 'verified', deploymentEvidence: proof })
+  assert.deepEqual(await deploymentFor(B, images, read, matches), { deployment: 'different_version' })
+  assert.deepEqual(await deploymentFor(null, null, () => assert.fail()), { deployment: 'not_checked' })
+  for (const state of ['missing', 'invalid', 'in_progress', 'stale', 'unavailable']) {
+    assert.deepEqual(await deploymentFor(A, images, () => ({ state })), { deployment: state })
+  }
+  instances['bi-web'].image = 'other-web'
+  assert.deepEqual(await deploymentFor(A, images, read, matches), { deployment: 'image_mismatch' })
+})
 
 test('默认停在可合并，指定后才合并且只请求一次', async () => {
   const wait = { ...ok, review: 'pending' }

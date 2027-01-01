@@ -4,7 +4,9 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -154,11 +156,103 @@ def check(site, index_sha):
     print('[测试环境] 验收通过：实际首页、静态脚本、管理员与分析师、越权反例、结构化金额和临时数据清理')
 
 
-if __name__ == "__main__":
+CHECKS = ["homepage", "script", "anonymous_401", "admin", "analyst_403", "other_owner_404",
+          "amount", "cleanup"]
+
+
+def runtime(project):
+    """只取允许公开的容器字段，不读取完整的环境变量或挂载配置。"""
+    def docker(*args):
+        return subprocess.check_output(["docker", *args], text=True, timeout=8,
+                                       stderr=subprocess.DEVNULL).strip()
+
+    containers = docker("ps", "--filter", "label=com.docker.compose.project=" + project, "-q").split()
+    template = ('{{index .Config.Labels "com.docker.compose.service"}} {{.Id}} {{.State.StartedAt}} '
+                '{{.Image}} {{.State.Health.Status}}')
+    result = {}
+    for line in docker("inspect", "--format", template, *containers).splitlines():
+        service, identity, started, image, health = line.split()
+        need(service in ("bi-api", "bi-web", "bi-meta") and service not in result and health == "healthy",
+             "无法确认唯一且健康的服务")
+        result[service] = dict(container=identity, started=started, image=image)
+    need(len(result) == 3, "缺少运行实例")
+    return result
+
+
+def accept(site, index_sha, report):
+    root = report.parent.parent
+    project = site.env["BI_TEST_PROJECT"]
+    instances = runtime(project)
+    check(site, index_sha)
+    need(instances == runtime(project), "验收期间实例发生变化")
+    evidence = dict(schema=1, project=project, commit=os.environ["BI_TEST_SHA"], checkedAt=int(time.time()),
+                    port=int(site.env["BI_TEST_PORT"]), index=index_sha, instances=instances,
+                    checks=CHECKS, log=report.name)
+    data = json.dumps(evidence, sort_keys=True).encode()
+    temp = root / "acceptance.json.tmp"
+    temp.write_bytes(data)
+    temp.replace(root / "acceptance.json")
+    print("acceptance_sha256=" + hashlib.sha256(data).hexdigest())
+
+
+def inspect_site(root):
+    """和切换共用锁。读回执时只读取首页，禁止再次登录或创建问数会话。"""
+    import fcntl
+    if not (root / "lock").is_file():
+        return dict(state="missing")
+    with (root / "lock").open() as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return dict(state="in_progress")
+        if (root / "pending").exists():
+            return dict(state="in_progress")
+        path = root / "acceptance.json"
+        if not path.is_file():
+            return dict(state="missing")
+        data = path.read_bytes()
+        evidence = json.loads(data)
+        sha = (root / "current").read_text().strip()
+        need(re.fullmatch("[0-9a-f]{40}", sha) and evidence["commit"] == sha, "当前版本不符")
+        need(set(evidence) == {"schema", "project", "commit", "checkedAt", "port", "index", "instances",
+                               "checks", "log"}, "回执字段异常")
+        report = max((root / "checks").glob("*.log"))
+        digest = hashlib.sha256(data).hexdigest()
+        lines = report.read_text().splitlines()
+        need(report.name == evidence["log"] and re.fullmatch(r"\d+-" + sha + r"\.log", report.name)
+             and lines[-1] == "acceptance_sha256=" + digest, "验收记录不匹配")
+        for part in ("api", "web"):
+            image = evidence["instances"]["bi-" + part]["image"]
+            need(f"[测试环境] {sha} {part} {image}" in lines, "缺少运行镜像核对记录")
+        need(evidence["schema"] == 1 and evidence["checks"] == CHECKS, "验收项目不完整")
+        if type(evidence["checkedAt"]) is not int or not 0 <= time.time() - evidence["checkedAt"] <= 86400:
+            return dict(state="stale")
+        site = Site(read_env(root / "env"))
+        need(evidence["project"] == site.env["BI_TEST_PROJECT"]
+             and evidence["port"] == int(site.env["BI_TEST_PORT"]), "环境不符")
+        need(evidence["instances"] == runtime(evidence["project"]), "实例已更换或重启")
+        _, page = site.request("GET", "/")
+        need(hashlib.sha256(page).hexdigest() == evidence["index"], "首页已变化")
+        return dict(state="verified", digest=digest, **evidence)
+
+
+def read_env(path):
+    return dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--evidence"]:
     try:
-        env = dict(line.split("=", 1) for line in Path(sys.argv[1]).read_text().splitlines() if "=" in line)
-        check(Site(env), sys.argv[2])
+        print(json.dumps(inspect_site(Path.cwd())))
+    except (RuntimeError, OSError, ValueError, IndexError, KeyError, TypeError, subprocess.SubprocessError):
+        print('{"state":"invalid"}')
+elif __name__ == "__main__":
+    try:
+        site = Site(read_env(Path(sys.argv[1])))
+        if len(sys.argv) == 4:
+            accept(site, sys.argv[2], Path(sys.argv[3]))
+        else:
+            check(site, sys.argv[2])
     except RuntimeError as error:
         sys.exit("验收失败：" + str(error))
-    except (OSError, TypeError, ValueError, KeyError, IndexError) as error:
+    except (OSError, TypeError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
         sys.exit("验收失败：接口、配置或结果结构异常（" + type(error).__name__ + "）")

@@ -104,6 +104,12 @@ python -B scripts/p4/sheet.py convert D:/p4/questions.xlsx D:/p4/input
 
 ## 定时复跑旧题
 
+### 同一版本上的普通回归与严格校验
+
+在既有工作目录下新建 `strict/`，独立放置配置、封存材料和运行历史。两份配置的 `version_file` 使用同一个验收站的 `current`，并分别在 `sealed_kits` 中记录经审核的「目录名 → rerun.seal 返回的摘要」。首次运行前独立核实材料，固定清单后不得根据分数更新。新材料把 `kit.json` 一起加入 SHA256SUMS。
+
+把 `scheduled.py` 与下述三个脚本放在同一个工具目录，原定时任务改为运行 `python3 -B tool/scheduled.py 工作目录`。执行器在部署共享锁内核对已验收版本，先跑普通组，再为严格组追加 `--require-pass`。普通组同版本可跳过，严格组每次执行。任一组环境失败返回 1，发现退步、新增错查或严格组未全部通过返回 2，两组符合要求才返回 0。
+
 [rerun.py](../../scripts/p4/rerun.py) 在测试机复跑已封存的题，与上一次逐题比较，用来发现退步。它不产生新的盲测成绩。
 
 工作目录放在仓库外，例如 `/opt/staffos-test/bi-blind`：

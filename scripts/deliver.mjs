@@ -15,12 +15,27 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { reconcile } from './codex-review.mjs'
 import { gate } from './pre-pr.mjs'
+import { deploymentEvidence, publishedImage } from './deploy-test.mjs'
 
 const repo = 'staff-os/agentic-bi'
 const REQUIRED = ['result', 'bi-codex-review']
 const MINUTE = 60_000
 
 export class Attention extends Error {}
+
+/** 回执只关联本次合并的两份已发布镜像。测试机不可用时保留独立的发布结论。 */
+export async function deploymentFor(commit, images, read = deploymentEvidence, matches = publishedImage) {
+  if (!commit) return { deployment: 'not_checked' }
+  const proof = read()
+  if (proof.state !== 'verified') return { deployment: proof.state }
+  if (proof.commit !== commit) return { deployment: 'different_version' }
+  try {
+    const checks = await Promise.all(['api', 'web'].map(part =>
+      matches(part, images[part].digest, proof.instances['bi-' + part].image)))
+    if (!checks.every(Boolean)) return { deployment: 'image_mismatch' }
+  } catch { return { deployment: 'unavailable' } }
+  return { deployment: 'verified', deploymentEvidence: proof }
+}
 
 /** 只留文件及版本标识，避免把代码差异和审查原文写进交付回执。 */
 export function fileEvidence(files, count, head, merged) {
@@ -272,6 +287,7 @@ export function live(title, body) {
       const delivered = fileEvidence(files, pr.changed_files, tree(head), merge && tree(merge))
       const ci = merge ? client.mainCheck(merge) : null
       const images = merge ? await client.images(merge) : null
+      const deployment = await deploymentFor(merge, images)
       if (shape(pull()) !== shape(pr)) throw new Attention('生成回执期间 PR 已变化，请重新核对')
       return {
         schema: 1, capturedAt: new Date().toISOString(), repository: repo, pr: number,
@@ -284,7 +300,7 @@ export function live(title, body) {
             c.url === 'https://github.com/' + repo + '/pull/' + number) ?? null,
           unresolved: snapshot.threads.length,
         },
-        checks: snapshot.checks, files: delivered, mainCi: ci ?? null, images, deployment: 'not_checked',
+        checks: snapshot.checks, files: delivered, mainCi: ci ?? null, images, ...deployment,
       }
     },
     sync() {

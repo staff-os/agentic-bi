@@ -54,6 +54,17 @@ class RerunTest(unittest.TestCase):
         self.assertEqual("正确", grade(dict(action="stop"), record(dict(type="clarification", payload={})))[0])
         self.assertEqual("未命中", grade(ITEM, record(dict(type="clarification", payload={})))[0])
 
+    def test_sealed_date_is_checked_before_execution(self):
+        with TemporaryDirectory() as temp:
+            folder = kit(Path(temp))
+            date_file = folder / "kit.json"
+            with (folder / "SHA256SUMS").open("a", encoding="utf-8") as stream:
+                stream.write(hashlib.sha256(date_file.read_bytes()).hexdigest() + "  kit.json\n")
+            seal(folder)
+            date_file.write_text('{"as_of":"2026-02-02"}', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "日期配置"):
+                seal(folder)
+
     def test_unfinished_turn_is_never_correct(self):
         self.assertEqual("未完成", grade(ITEM, record(answer([["甲", 12.5]]), complete=False))[0])
         self.assertEqual("未完成", grade(dict(action="stop"), record(complete=False))[0])

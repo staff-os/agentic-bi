@@ -79,6 +79,84 @@ exit 0
 }
 const linux = { skip: process.platform !== 'linux' && '需要 Linux 的 flock 和 GNU 工具' }
 
+test('只读回执核对本轮日志、实际容器、首页、时效和恢复状态', linux, t => {
+  const root = temp(t)
+  const script = `
+import contextlib
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+import time
+from unittest.mock import patch
+
+root = Path(sys.argv[1])
+smoke = runpy.run_path("deploy/test/smoke.py")
+scope = smoke["accept"].__globals__
+sha = "a" * 40
+os.environ["BI_TEST_SHA"] = sha
+report = root / "checks" / ("123-" + sha + ".log")
+report.parent.mkdir()
+(root / "current").write_text(sha)
+(root / "env").write_text("BI_TEST_LISTEN=127.0.0.1\\nBI_TEST_PORT=8092\\nBI_TEST_PROJECT=isolated\\n")
+site = smoke["Site"](smoke["read_env"](root / "env"))
+read = lambda: smoke["inspect_site"](root)["state"]
+assert read() == "missing"
+(root / "lock").touch()
+with (root / "lock").open() as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    assert read() == "in_progress"
+assert read() == "missing"
+images = {name: {"image": name, "started": "first", "container": "test"} for name in ("bi-api","bi-web","bi-meta")}
+index = hashlib.sha256(b"page").hexdigest()
+
+def invalid():
+    try:
+        read()
+    except RuntimeError:
+        return
+    raise AssertionError("失效回执通过")
+
+with patch.dict(scope, check=lambda *_: None, runtime=lambda _: images), patch.object(
+        smoke["Site"], "request", return_value=(200, b"page")) as request:
+    with report.open("w", encoding="utf8") as output, contextlib.redirect_stdout(output):
+        for part in ("api", "web"):
+            print(f"[测试环境] {sha} {part} bi-{part}")
+        smoke["accept"](site, index, report)
+    assert read() == "verified"
+    request.assert_called_once_with("GET", "/")
+    (root / "pending").touch()
+    assert read() == "in_progress"
+    (root / "pending").unlink()
+    with patch("time.time", return_value=time.time() + 86401):
+        assert read() == "stale"
+    (root / "current").write_text("b" * 40)
+    invalid()
+    (root / "current").write_text(sha)
+    images["bi-api"]["started"] = "restarted"
+    invalid()
+    images["bi-api"]["started"] = "first"
+    request.return_value = (200, b"changed")
+    invalid()
+    request.return_value = (200, b"page")
+    data = root / "acceptance.json"
+    proof = json.loads(data.read_bytes())
+    data.write_text(json.dumps(dict(proof, port=8099)))
+    invalid()
+    data.write_text(json.dumps(dict(proof, checks=["homepage"])))
+    original = report.read_text().splitlines()[:-1]
+    original.append("acceptance_sha256=" + hashlib.sha256(data.read_bytes()).hexdigest())
+    report.write_text("\\n".join(original))
+    invalid()
+`
+  const result = spawnSync('python3', ['-B', '-c', script, root], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+})
+
 test('当前版本切回旧版后仍使用操作者提交的控制脚本', linux, t => {
   const root = temp(t), local = temp(t)
   mkdirSync(join(root, 'releases', A), { recursive: true })
