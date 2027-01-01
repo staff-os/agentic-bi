@@ -49,7 +49,13 @@ case "$*" in
   *"image inspect"*Id*|"inspect --format"*Image*) echo "sha256:1111111111111111111111111111111111111111111111111111111111111111";;
   *"ps -q bi-"*) echo "$BI_TEST_SHA" > "$PROBE_SHA"; echo container;;
   *"sha256sum /usr/share"*) echo "$BI_TEST_SHA" > "$PROBE_SHA"; echo "2222222222222222222222222222222222222222222222222222222222222222  /usr/share/nginx/html/index.html";;
-  *"from flyway_schema_history"*) echo "\${MIGRATIONS:-1}";;
+  *"copy (select"*flyway_schema_history*) printf '1\t1\tBase\tV1__base.sql\t%s\n' "\${MIGRATIONS:-1}";;
+  *"from flyway_schema_history"*) echo "1|1|Base|V1__base.sql|\${MIGRATIONS:-1}";;
+  *"pg_restore --data-only"*)
+    [ -z "$BROKEN_LEGACY" ] || exit 1
+    echo 'COPY public.flyway_schema_history (installed_rank, version, description, type, script, checksum, installed_by, installed_on, execution_time, success) FROM stdin;'
+    printf '1\t1\tBase\tSQL\tV1__base.sql\t1\tbi\t2026-01-01\t1\tt\n'
+    printf '%s\n' '\\.';;
   *pg_dump*) echo dump;;
 esac
 exit 0
@@ -248,6 +254,26 @@ test('回滚只在表结构变化时恢复数据库，且不能连续回滚', li
   assert.equal(env.state('current'), A)
   assert.equal(env.run(A, ['rollback']).status, 1)
   env.run(B, ['deploy', B])
+  assert.equal(env.run(B, ['rollback'], { MIGRATIONS: '2' }).status, 0)
+  assert.match(env.calls(), /dropdb/)
+})
+
+test('旧备份迁移条数相同也按实际校验和判断是否恢复数据', linux, t => {
+  const env = release(t)
+  assert.equal(env.run(A, ['deploy', A]).status, 0)
+  const legacyUpgrade = () => {
+    assert.equal(env.run(B, ['deploy', B]).status, 0)
+    writeFileSync(env.state('previous-dump') + '.migrations', '1\n')
+  }
+  legacyUpgrade()
+  const unreadable = env.run(B, ['rollback'], { BROKEN_LEGACY: '1' })
+  assert.equal(unreadable.status, 1)
+  assert.match(unreadable.stderr, /无法从旧备份核对迁移历史/)
+  assert.equal(env.state('current'), B)
+  assert.doesNotMatch(env.calls(), /dropdb/)
+  assert.equal(env.run(B, ['rollback']).status, 0)
+  assert.doesNotMatch(env.calls(), /dropdb/)
+  legacyUpgrade()
   assert.equal(env.run(B, ['rollback'], { MIGRATIONS: '2' }).status, 0)
   assert.match(env.calls(), /dropdb/)
 })

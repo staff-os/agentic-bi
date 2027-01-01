@@ -61,6 +61,22 @@ migrations() {
     'select installed_rank, version, description, script, checksum from flyway_schema_history where success order by installed_rank' < /dev/null
 }
 
+# 旧版只保存迁移数。按 PostgreSQL COPY 格式比较备份中的完整记录，保留空值和转义。
+legacy_migrations() {
+  dc "$1" exec -T bi-meta pg_restore --data-only --schema=public --table=flyway_schema_history --file=- < "$2" |
+    awk -F '\t' -v count="$3" '
+      /^COPY public\.flyway_schema_history \(installed_rank, version, description, type, script, checksum, installed_by, installed_on, execution_time, success\) FROM stdin;$/ {
+        reading = 1; next
+      }
+      reading && $0 == "\\." { reading = 0; complete = 1; next }
+      reading {
+        if (NF != 10) bad = 1
+        if ($10 == "t") { print $1 "\t" $2 "\t" $3 "\t" $5 "\t" $6; rows++ }
+      }
+      END { if (!complete || bad || rows + 0 != count) exit 1 }
+    ' | LC_ALL=C sort -n -k1,1
+}
+
 backup() {
   dc "$1" exec -T bi-meta pg_dump -U bi -d bi -Fc < /dev/null > "$2.tmp"
   # 备份必须能读出目录，否则不继续升级。
@@ -195,8 +211,15 @@ rollback() {
   safety="$root/backups/$(date +%Y%m%d%H%M%S%N)-rollback-${current:0:12}.dump"
   backup "$current" "$safety"
   # 表结构没有变化时保留现有数据，变化时才恢复升级前的备份。
-  now=$(migrations "$current")
   before=$(cat "$dump.migrations")
+  if [[ $before =~ ^[0-9]+$ ]]; then
+    now=$(dc "$current" exec -T bi-meta psql -Xq -v ON_ERROR_STOP=1 -U bi -d bi -c \
+      'copy (select installed_rank, version, description, script, checksum from flyway_schema_history where success order by installed_rank) to stdout' < /dev/null)
+    before=$(legacy_migrations "$current" "$dump" "$before") ||
+      { say "无法从旧备份核对迁移历史，保留当前版本和数据" >&2; exit 1; }
+  else
+    now=$(migrations "$current")
+  fi
   mark_pending "$current" "$safety"
   if [ "$now" != "$before" ]; then restore "$current" "$dump"; fi
   if ! start "$previous"; then
