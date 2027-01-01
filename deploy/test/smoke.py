@@ -73,7 +73,8 @@ class Site:
         if any(account["username"] == ANALYST for account in accounts):
             token = self.login(ANALYST, password)
         else:
-            temporary = self.data("POST", ACCOUNTS, {"username": ANALYST, "roles": ["analyst"]}, admin, 201)
+            account = {"username": ANALYST, "displayName": "发布验收分析师", "roles": ["analyst"], "clearance": 0}
+            temporary = self.data("POST", ACCOUNTS, account, admin, 201)
             token = self.login(ANALYST, password, temporary["password"])
         need(token, "专用分析师不能登录")
         self.request("GET", ACCOUNTS, token=token, status=403)
