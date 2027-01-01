@@ -12,7 +12,7 @@
 
 ## CI 工作流
 
-修改 `.github/workflows/ci.yml` 时执行 actionlint 和 YAML 检查。按[分组验证说明](../design/backend-verification.md#github-actions)核对各模块的测试、覆盖率和 Docker 用例，以及浏览器各片的场景并集与重复项。计时从工作流创建到 `result` 完成。
+修改 `.github/workflows/ci.yml` 时执行 actionlint 和 YAML 检查。按[分组验证说明](../design/backend-verification.md#github-actions)核对各模块的测试、覆盖率和 Docker 用例，以及浏览器各片的场景并集与重复项。新增必须通过的任务时，同时加入 `result` 的 `needs` 和 `REQUIRED`。调整报告产物的名称或路径、修改 `scripts/ci-evidence.mjs` 时，运行 `node --test scripts/ci-evidence.test.mjs`，并用一次真实 CI 的报告核对：完整报告通过，去掉一个必验测试报告或一个浏览器分片后失败。计时从工作流创建到 `result` 完成。
 
 修改 [Maven 依赖缓存或下载重试](../design/backend-verification.md#github-actions)时，核对两次运行：主线推送后各组缓存已保存，随后的 PR 命中对应 `scope`，且 `installed` 目录没有进入缓存。
 

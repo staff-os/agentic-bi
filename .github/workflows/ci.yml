@@ -54,7 +54,7 @@ jobs:
       - name: 核对技能副本与镜像发布门禁
         run: |
           node scripts/sync-skills.mjs --check
-          node --test scripts/sync-skills.test.mjs scripts/publish-gate.test.mjs scripts/pr-size.test.mjs scripts/java-check.test.mjs scripts/deliver.test.mjs scripts/deploy-test.test.mjs
+          node --test scripts/sync-skills.test.mjs scripts/publish-gate.test.mjs scripts/pr-size.test.mjs scripts/java-check.test.mjs scripts/deliver.test.mjs scripts/deploy-test.test.mjs scripts/ci-evidence.test.mjs
       - name: 核对审查门禁的版本和来源校验
         run: node --test scripts/codex-review.test.mjs
       - name: 验证 PR 预检与 Maven 下载失败处理
@@ -311,6 +311,19 @@ jobs:
           npm run type-check
           npm run check:scenarios
           node --test support/test-server.test.ts
+      # 汇总时用它核对八个分片没有遗漏场景。
+      - working-directory: e2e
+        run: npx cucumber-js --config cucumber.config.ts --dry-run --format message:expected.ndjson
+      - uses: actions/upload-artifact@v4
+        with:
+          name: expected-scenarios
+          path: e2e/expected.ndjson
+          if-no-files-found: error
+          retention-days: 14
+
+  agent-eval:
+    name: agent eval
+    uses: ./.github/workflows/bi-agent-eval.yml
 
   e2e:
     name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -360,14 +373,14 @@ jobs:
   result:
     name: result
     if: always()
-    needs: [changes, guards, backend, app-tests, app-verify, web, web-build, jar, e2e-check, e2e]
+    needs: [changes, guards, backend, app-tests, app-verify, web, web-build, jar, e2e-check, agent-eval, e2e]
     runs-on: ubuntu-24.04
     steps:
       # 仅未命中路径的后端和前端检查允许跳过。
       - env:
           REQUIRED: >-
             ${{ needs.changes.result }} ${{ needs.guards.result }} ${{ needs.web-build.result }}
-            ${{ needs.jar.result }} ${{ needs.e2e-check.result }} ${{ needs.e2e.result }}
+            ${{ needs.jar.result }} ${{ needs.e2e-check.result }} ${{ needs.agent-eval.result }} ${{ needs.e2e.result }}
           BACKEND: ${{ needs.backend.result }} ${{ needs.app-tests.result }} ${{ needs.app-verify.result }}
           WEB: ${{ needs.web.result }}
           EXPECT_BACKEND: ${{ needs.changes.outputs.backend == 'true' && 'success' || 'skipped' }}
@@ -379,3 +392,13 @@ jobs:
           for r in $REQUIRED; do
             test "$r" = success
           done
+      # 任务成功不代表测试真的执行过，再按本轮报告核对必验测试和场景清单。
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{backend-reports-*,app-tests-*,cucumber-report-*,expected-scenarios}'
+          path: evidence
+      - name: 核对必验测试和浏览器场景没有被跳过或遗漏
+        run: node scripts/ci-evidence.mjs evidence ${{ needs.changes.outputs.backend == 'true' && '--backend' || '' }}

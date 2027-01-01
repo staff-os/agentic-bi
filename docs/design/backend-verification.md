@@ -66,6 +66,11 @@ DirectSourcesTest 为独立的 SQL Server 测试容器设置 `MSSQL_MEMORY_LIMIT
 
 用同一版本的完整报告作对照。按模块比较 Surefire 用例、跳过项、JaCoCo 行计数和静态分析结果，确认 RealDatabaseTest、DirectSourcesTest、PostgresIntegrationTest、PostgresLearningTest 实际运行。按文件与场景位置合并各片的 `report.ndjson`，核对无遗漏、无重复。记录从工作流创建到 `result` 完成的时间，包含排队与上传下载。并发占用增加，运行器不足时排队会延长总耗时。
 
+`result` 在各任务成功后再运行 `node scripts/ci-evidence.mjs 报告目录 --backend`，核对本轮上传的报告，避免测试被跳过或遗漏时仍显示通过：
+
+- 九个必验测试类都有报告，实际执行且没有超出约定的跳过。名单与预检共用 `scripts/pre-pr-run.mjs` 的 `requireTests`。未改动后端时不核对。
+- 八个分片的场景合起来与 `expected-scenarios` 完全一致。这份清单由 `e2e-check` 按默认标签试运行生成。
+
 ## 维护与核对
 
 标准 CI 继续执行 `./mvnw -B -ntp verify -Pci`，并检查 SQL 与 OpenAPI 快照。并行脚本显式调用打包之后的检查目标，新增 Maven 门禁时应同步更新脚本。修改流程后，在相同配置下分别运行标准 `clean verify` 和并行 `--clean`，核对各模块 Surefire 用例与跳过项、JaCoCo 覆盖行、静态分析结果，以及[问数评测](question-evaluation.md)的逐题结果。两次构建会写入相同的报告目录，比较前先保存首轮结果。

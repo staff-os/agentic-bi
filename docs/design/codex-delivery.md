@@ -8,7 +8,7 @@ Codex 主控在本次会话里协调工作树、运行测试、创建 PR 并跟�
 
 ## 主线条件
 
-- 在仓库 General 的 Pull Requests 下允许自动合并。在 Rulesets 中对 `refs/heads/main` 强制使用 PR、解决讨论、禁止删除和强推，并要求分支与主线同步。按 GitHub Actions 来源选择 `result` 和 `bi-codex-review` 两个必需检查。前者汇总工程验证，后者记录当前提交的代码审查。主控不会自批 PR。独立人工审批按项目另设的规则执行。
+- 在仓库 General 的 Pull Requests 下允许自动合并。在 Rulesets 中对 `refs/heads/main` 强制使用 PR、解决讨论、禁止删除和强推，并要求分支与主线同步。按 GitHub Actions 来源选择 `result` 和 `bi-codex-review` 两个必需检查。前者汇总工程验证和 [Agent 固定评测](bi-agent-eval.md)，后者记录当前提交的代码审查。主控不会自批 PR。独立人工审批按项目另设的规则执行。
 - 在 Codex 代码审查设置中连接仓库，启用开 PR 时的自动审查。新提交没有自动触发复审时，在原 PR 留言 `@codex review`。使用原生连接器，工作流无需模型密钥。
 - [审查工作流](../../.github/workflows/codex-review.yml)从主线读取[校验脚本](../../scripts/codex-review.mjs)。连接器创建、更新或删除 PR 评论时，重新获取 PR 和分页评论。公开仓库保留 GitHub 对 `pull_request_target` 的默认限制。新提交未收到摘要时，必需状态缺失即阻止合并。只接受应用 1144995 的机器人 199175422 发布的唯一 v1 审查摘要。完整提交编号一致、审查完成、两个问题标志明确为假才写成功。只看点赞或已解决讨论不能放行。
 - 写状态的任务不能检出候选分支、执行候选代码、读取 PR 产物或将评论拼成命令。脚本只为开放且指向 main 的 PR 写状态。工程构建隔离在只读的 CI 工作流中。
