@@ -113,3 +113,9 @@
 ## 报障与验收
 
 截图报障、诊断和同类排查使用 [bi-triage](../../.agents/skills/bi-triage/SKILL.md)，先核对角色、提交、实际部署和反例。验收前查 [bi-verify](../../.agents/skills/bi-verify/SKILL.md)，按[验收说明](../design/bi-verify.md)记录修复前后与未测范围。新增、调整 E2E 路径须同步[功能地图](../../.agents/skills/bi-verify/references/map.md)，在 e2e 执行 `npm run check:scenarios`。模拟网关与真实 StaffOS 登录分别报告。
+
+登录、导航、提问和读取回答只在 `e2e/verify/pages.ts` 实现一次，Cucumber 步骤、验收命令和对照程序都调用它。修改它、`drive.ts` 或 `e2e/support/test-server.ts` 时运行 `npm run check:scenarios` 和 `node --test support/test-server.test.ts`，再用 `drive.ts` 实际走一遍 open、ask、choose、cleanup，确认清理后没有残留进程。对照程序新增引用的文件须加入 `evidence.mjs` 的 `PROBE_FILES`。
+
+## 每周巡检
+
+`scripts/patrol.mjs` 只读 Git 和 GitHub，每周一由 `patrol.yml` 运行，不改代码、不发评论。修改时运行 `node --test scripts/patrol.test.mjs`，并用 `--days 14 --until 2027-01-02T00:00:00+08:00` 复查：「转换时丢失语义」和「部分数据当作全部」必须都在，后者须含 `a7ef3316`、`aa76fdef`、`c8e2da78`。有数据取不到时退出码为 2，报告开头会注明，不得当作没有问题。分类或返工判据变化后，重新生成[每周交付指标](../design/delivery-metrics.md)的全部记录。

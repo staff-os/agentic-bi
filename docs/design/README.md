@@ -97,4 +97,5 @@
 | [W9.1 版本管理](w91-implementation.md) · [W9.2 进度查询](w92-implementation.md) | 经营目标管理、分版比较、问数、看板与水位凭据 |
 | [主线能力盘点](roadmap-audit.md) | W0–W8 交付边界、跨入口口径复现、后续缺口与代码依据 |
 | [Agent 工程实践对照与改进建议](agent-engineering-practices.md) | 对照 @poteto 的 Agent 工程做法，核对验证、硬约束、审查与交付的落地情况，给出分级改进建议 |
+| [每周交付指标](delivery-metrics.md) | 返工率、首次审查通过率等指标的定义和逐周记录，由巡检脚本更新 |
 | [后续开发计划](development-plan.md) | W0–W6 迭代复核、完成状态与边界取舍记录 |
