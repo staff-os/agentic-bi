@@ -95,6 +95,36 @@ class SemanticIntentInputTest {
                 .isEqualTo("mom");
     }
 
+    @Test
+    void unresolvedTimeCannotBecomeAnUnrestrictedQuery() {
+        assertThatThrownBy(() ->
+                        IntentTimeVerifier.verify(
+                                "前几天销售额",
+                                null,
+                                Turn.NEW,
+                                false,
+                                DemoModel.steward("sam"),
+                                () -> LocalDate.of(2026, 12, 15)))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify("前几天销售额", "yesterday"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(
+                        () -> verify("近3个工作日销售额", "last_n_days", ",\"n\":3,\"days\":\"workday\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void noCalendarStillDistinguishesWorkingDaysAndOffDays() {
+        assertThat(verify("上月非工作日销售额", "last_month", ",\"days\":\"offday\"").days())
+                .isEqualTo("offday");
+        assertThat(verify("上月工作日销售额", "last_month", ",\"days\":\"workday\"").days())
+                .isEqualTo("workday");
+        for (var text : new String[] {"上月非工作日销售额", "上月工作日和休息日销售额"}) {
+            assertThatThrownBy(() -> verify(text, "last_month", ",\"days\":\"workday\""))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+    }
+
     private static IntentTimeVerifier.ResolvedTimeIntent verify(String question, String range) {
         return verify(question, range, "");
     }

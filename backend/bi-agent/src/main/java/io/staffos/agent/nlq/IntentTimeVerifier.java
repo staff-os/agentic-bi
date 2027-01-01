@@ -78,10 +78,18 @@ final class IntentTimeVerifier {
             Scope scope,
             Today queries) {
         Day day = Day.of(queries, scope);
-        TimePhrases.Range askedRange = TimePhrases.range(question, day);
+        // 日历类型由 resolveDays 单独校验，不能把“近几个工作日”简化成自然日。
+        String periods =
+                TimeChoice.RECENT_DAYS.matcher(question).find()
+                        ? question
+                        : question.replaceAll("非?工作日|休息日|法定假日|节假日", " ");
+        if (TimePhrases.unsupported(periods, day) != null) {
+            throw new VerificationException("请先明确无法解析的时间范围");
+        }
+        TimePhrases.Range askedRange = TimePhrases.range(periods, day);
         if (askedRange != null) {
-            if (!TimePhrases.oneRangeEach(question, question, day).isEmpty()
-                    || hasNonPhraseTimeCue(TimePhrases.without(question, day))) {
+            if (!TimePhrases.oneRangeEach(periods, periods, day).isEmpty()
+                    || hasNonPhraseTimeCue(TimePhrases.without(periods, day))) {
                 throw new VerificationException("请明确唯一的时间范围");
             }
         } else if (hasNonPhraseTimeCue(question)) {
@@ -212,24 +220,20 @@ final class IntentTimeVerifier {
         String days = validatedEnum(rawDays, DAY_KINDS, "不支持的日历类型: ");
         boolean everyDay = HolidayPhrases.EVERY_DAY.matcher(question).find();
         String asked = everyDay ? null : askedDayKind(question, day);
-        if (days == null) {
-            String prevDays = followUp && prev != null && !everyDay ? prev.extra().days() : null;
-            if (asked != null && !asked.equals(prevDays)) {
-                throw new VerificationException("原问题明确要求按 " + asked + " 日历口径统计，请提供 time.days");
+        String prior = followUp && prev != null && !everyDay ? prev.extra().days() : null;
+        String expected = asked == null ? prior : asked;
+        String actual = days == null ? prior : days;
+        if (!Objects.equals(expected, actual)) {
+            if (expected == null) {
+                throw new VerificationException("原问题未指定日历类型，请省略 time.days");
             }
-            return prevDays;
-        }
-        if (everyDay) {
-            throw new VerificationException("原问题已取消日历类型限制，请省略 time.days");
-        }
-        if (asked != null && !asked.equals(days)) {
+            if (actual == null) {
+                throw new VerificationException("原问题明确要求按 " + expected + " 日历口径统计，请提供 time.days");
+            }
             throw new VerificationException(
-                    "time.days(" + days + ") 与原问题要求的日历口径(" + asked + ")不一致");
+                    "time.days(" + actual + ") 与原问题要求的日历口径(" + expected + ")不一致");
         }
-        if (asked == null && (!followUp || prev == null || !days.equals(prev.extra().days()))) {
-            throw new VerificationException("原问题未指定日历类型 " + days + "，请省略 time.days");
-        }
-        return days;
+        return actual;
     }
 
     private static @Nullable String explicitGrain(
@@ -243,24 +247,24 @@ final class IntentTimeVerifier {
     }
 
     private static @Nullable String askedDayKind(String question, Day day) {
-        String parsed = HolidayPhrases.kind(question, day).kind();
-        if (parsed != null) {
-            return parsed;
-        }
-        if (question.contains("工作日") || EN_WORKDAY.matcher(question).find()) {
-            return TimeSpec.WORKDAY;
-        }
+        var kinds = new java.util.LinkedHashSet<String>();
         if (question.contains("休息日")
                 || question.contains("非工作日")
                 || EN_OFFDAY.matcher(question).find()) {
-            return TimeSpec.OFFDAY;
+            kinds.add(TimeSpec.OFFDAY);
+        }
+        if (question.replace("非工作日", "").contains("工作日") || EN_WORKDAY.matcher(question).find()) {
+            kinds.add(TimeSpec.WORKDAY);
         }
         if (question.contains("节假日")
                 || question.contains("法定假日")
                 || EN_HOLIDAY.matcher(question).find()) {
-            return TimeSpec.HOLIDAY;
+            kinds.add(TimeSpec.HOLIDAY);
         }
-        return null;
+        if (kinds.size() > 1) {
+            throw new VerificationException("请明确唯一的日历口径");
+        }
+        return kinds.isEmpty() ? HolidayPhrases.kind(question, day).kind() : kinds.getFirst();
     }
 
     private static TimeRangeValues parseTimeRange(
