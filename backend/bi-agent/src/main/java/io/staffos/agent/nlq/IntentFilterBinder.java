@@ -427,19 +427,17 @@ final class IntentFilterBinder {
             List<SemanticIntent.HavingCondition> totals) {
         String question = ctx.question();
         var expression = COMPARISON.matcher(question);
-        if (limits.isEmpty()
-                && !ROW.matcher(question).find()
-                && !SpokenObservation.PRESENCE.matcher(question).find()) {
-            requireNumericEvidence(ctx, totals);
-            return;
-        }
-        if (OR.matcher(question).find()) {
-            throw new VerificationException("单条记录条件暂不支持或关系");
+        boolean rowScope =
+                !limits.isEmpty()
+                        || ROW.matcher(question).find()
+                        || SpokenObservation.PRESENCE.matcher(question).find();
+        if ((rowScope || !totals.isEmpty()) && OR.matcher(question).find()) {
+            throw new VerificationException("数值筛选暂不支持或关系");
         }
         var names = labels(ctx.target().datasets().getFirst(), ctx.model(), ctx.scope());
         var remaining = new ArrayList<>(limits);
         int start = 0;
-        boolean grouped = false;
+        boolean grouped = !rowScope;
         while (expression.find()) {
             String op = NumericComparison.resolve(expression.group(1), expression.group(5));
             if (op == null) {
@@ -457,6 +455,9 @@ final class IntentFilterBinder {
                     Objects.toString(expression.group(3), "")
                             + Objects.toString(expression.group(4), "");
             if (grouped) {
+                if (WORDS.pattern("ask.records").matcher(question.substring(start)).find()) {
+                    throw new VerificationException("不能把记录数的行条件用作汇总门槛");
+                }
                 verifyGroupBound(ctx, totals, prefix, op, value, unit);
                 continue;
             }
@@ -477,46 +478,6 @@ final class IntentFilterBinder {
         verifyPresence(question, previous, names, remaining);
     }
 
-    /** 即使模型没有提交行条件，也必须逐一解释原文中的比较；汇总条件只能消费一次。 */
-    private static void requireNumericEvidence(
-            TargetCtx ctx, List<SemanticIntent.HavingCondition> totals) {
-        var comparison = COMPARISON.matcher(ctx.question());
-        while (comparison.find()) {
-            String op = NumericComparison.resolve(comparison.group(1), comparison.group(5));
-            if (op == null) {
-                continue;
-            }
-            if (totals.isEmpty()
-                    || OR.matcher(ctx.question()).find()
-                    || WORDS.pattern("ask.records")
-                            .matcher(ctx.question().substring(comparison.end()))
-                            .find()) {
-                throw new VerificationException("缺少明确的单条记录筛选条件");
-            }
-            String unit =
-                    Objects.toString(comparison.group(3), "")
-                            + Objects.toString(comparison.group(4), "");
-            BigDecimal value = new BigDecimal(comparison.group(2));
-            var match =
-                    totals.stream()
-                            .filter(h -> h.op().equals(op))
-                            .filter(h -> {
-                                var metric = ctx.model().metric(h.field()).orElse(null);
-                                String target =
-                                        metric == null
-                                                ? Objects.toString(h.unit(), "")
-                                                : SpokenMetrics.unit(metric);
-                                return convertUnitIfPresent(h.value(), h.unit(), target)
-                                                .compareTo(
-                                                        convertUnitIfPresent(value, unit, target))
-                                        == 0;
-                            })
-                            .findFirst()
-                            .orElseThrow(() -> new VerificationException("原文数值条件与提交的汇总门槛不符"));
-            totals.remove(match);
-        }
-    }
-
     private static void verifyGroupBound(
             TargetCtx ctx,
             List<SemanticIntent.HavingCondition> totals,
@@ -530,19 +491,32 @@ final class IntentFilterBinder {
                 ctx.metrics().stream()
                         .filter(m ->
                                 RecordLanguage.names(m).stream()
-                                        .anyMatch(s -> label.endsWith(s.toLowerCase(Locale.ROOT))))
+                                                .anyMatch(s ->
+                                                        label.endsWith(s.toLowerCase(Locale.ROOT)))
+                                        || label.endsWith(m.key().toLowerCase(Locale.ROOT)))
                         .toList();
-        if (metrics.size() != 1) {
-            throw new VerificationException("汇总门槛没有唯一指标");
+        var fields = new LinkedHashSet<String>();
+        String expected;
+        if (metrics.isEmpty() && ctx.metrics().size() == 2 && label.matches(".*(?:比率|比值|比例)$")) {
+            fields.add(QuestionFrame.RATIO_COLUMN);
+            expected = "%";
+        } else {
+            if (metrics.isEmpty() && ctx.metrics().size() == 1 && label.endsWith("总额")) {
+                metrics = ctx.metrics();
+            }
+            if (metrics.size() != 1) {
+                throw new VerificationException("汇总门槛没有唯一指标");
+            }
+            var metric = metrics.getFirst();
+            fields.add(metric.key());
+            fields.addAll(RecordLanguage.names(metric));
+            expected = SpokenMetrics.unit(metric);
         }
-        var metric = metrics.getFirst();
-        String expected = SpokenMetrics.unit(metric);
         var amount = convertUnitIfPresent(value, unit, expected);
-        var aliases = RecordLanguage.names(metric);
         for (var it = totals.iterator(); it.hasNext(); ) {
             var h = it.next();
             if (op.equals(h.op())
-                    && (h.field().equals(metric.key()) || aliases.contains(h.field()))
+                    && fields.contains(h.field())
                     && amount.compareTo(convertUnitIfPresent(h.value(), h.unit(), expected)) == 0) {
                 it.remove();
                 return;

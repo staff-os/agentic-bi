@@ -64,11 +64,21 @@ class IntentFilterBinderTest {
             String text,
             List<SemanticIntent.HavingCondition> having,
             RowFilter... rows) {
+        return bindMetrics(model, turn, text, List.of("gmv"), having, rows);
+    }
+
+    private static IntentFilterBinder.BoundFilters bindMetrics(
+            SemanticModel model,
+            Turn turn,
+            String text,
+            List<String> metrics,
+            List<SemanticIntent.HavingCondition> having,
+            RowFilter... rows) {
         var ds = new TargetDatasets(List.of(model.dataset("ds_trade").orElseThrow()), false);
         var spec =
                 new SemanticIntent.QuerySpec(
                         "ds_trade",
-                        List.of("gmv"),
+                        metrics,
                         List.of(),
                         List.of(rows),
                         "AND",
@@ -85,7 +95,7 @@ class IntentFilterBinderTest {
                         turn.previous(),
                         spec,
                         ds,
-                        List.of(model.metric("gmv").orElseThrow()),
+                        metrics.stream().map(k -> model.metric(k).orElseThrow()).toList(),
                         model,
                         USER,
                         QUERIES);
@@ -283,6 +293,32 @@ class IntentFilterBinderTest {
                 .containsExactlyInAnyOrder("pay_amount", "refund_amount");
         assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, paid, paid))
                 .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void sameUnitIsNotEvidenceThatAThresholdTargetsTheRightMetric() {
+        var paid =
+                new SemanticIntent.HavingCondition(
+                        "gmv", "gt", java.math.BigDecimal.valueOf(10000), "元");
+        var refund =
+                new SemanticIntent.HavingCondition(
+                        "refund_amount", "gt", java.math.BigDecimal.valueOf(10000), "元");
+        var upper =
+                new SemanticIntent.HavingCondition(
+                        "gmv", "lt", java.math.BigDecimal.valueOf(20000), "元");
+        var both = List.of("gmv", "refund_amount");
+        String text = "各渠道成交额与退款金额，退款金额合计超过10000元";
+        assertThatThrownBy(() -> bindMetrics(MODEL, Turn.NEW, text, both, List.of(paid)))
+                .isInstanceOf(VerificationException.class);
+        assertThat(bindMetrics(MODEL, Turn.NEW, text, both, List.of(refund)).rowLimits()).isEmpty();
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, "各渠道成交额合计超过10000元", List.of(paid, upper)))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, "各渠道成交额合计", List.of(paid)))
+                .isInstanceOf(VerificationException.class);
+        assertThat(
+                        bind(MODEL, Turn.NEW, "各渠道成交额合计超过10000元且成交额低于20000元", List.of(paid, upper))
+                                .rowLimits())
+                .isEmpty();
     }
 
     @Test
