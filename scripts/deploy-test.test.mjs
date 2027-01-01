@@ -44,10 +44,10 @@ case "$*" in
   *"image inspect"*revision*)
     case "$*" in
       *:sha-*) [ -z "$WRONG_REVISION" ] || { echo wrong; exit 0; }; echo "\${*##*:sha-}";;
-      *) [ "$BI_TEST_SHA" != "$WRONG_RUNNING_REVISION" ] || { echo wrong; exit 0; }; echo "$BI_TEST_SHA";;
+      *) running=$(cat "$PROBE_SHA"); [ "$running" != "$WRONG_RUNNING_REVISION" ] || { echo wrong; exit 0; }; echo "$running";;
     esac;;
   *"image inspect"*Id*|"inspect --format"*Image*) echo "sha256:1111111111111111111111111111111111111111111111111111111111111111";;
-  *"ps -q bi-"*) echo container;;
+  *"ps -q bi-"*) echo "$BI_TEST_SHA" > "$PROBE_SHA"; echo container;;
   *"sha256sum /usr/share"*) echo "$BI_TEST_SHA" > "$PROBE_SHA"; echo "2222222222222222222222222222222222222222222222222222222222222222  /usr/share/nginx/html/index.html";;
   *"from flyway_schema_history"*) echo "\${MIGRATIONS:-1}";;
   *pg_dump*) echo dump;;
