@@ -507,6 +507,28 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void spokenZeroRequiresItsOwnValueFieldAndDirection() {
+        var text = "支付金额为零的记录数";
+        var zero = new RowFilter("pay_amount", "eq", 0, "元");
+        var notZero = new RowFilter("pay_amount", "ne", 0, "元");
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text))
+                .isInstanceOf(VerificationException.class);
+        assertThat(bind(MODEL, Turn.NEW, text, zero).rowLimits())
+                .extracting(Extra.RowLimit::op)
+                .containsExactly("eq");
+        assertThat(bind(MODEL, Turn.NEW, "单笔支付金额不为零的记录数", notZero).rowLimits())
+                .extracting(Extra.RowLimit::op)
+                .containsExactly("ne");
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, notZero))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() ->
+                        bind(MODEL, Turn.NEW, text, new RowFilter("pay_amount", "eq", 1, "元")))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, "单笔支付金额为零点五元的记录数", zero))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
     void removalMustBeAffirmativeAndSpecificToTheCondition() {
         var prev =
                 QuestionFrame.create(List.of("gmv"))

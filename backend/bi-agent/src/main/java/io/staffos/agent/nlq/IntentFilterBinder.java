@@ -580,18 +580,23 @@ final class IntentFilterBinder {
         while (terms.find()) {
             var test = SpokenObservation.condition(question.substring(start, terms.end()));
             start = terms.end();
-            if (test == null || test.kind() != SpokenObservation.Kind.EMPTY) {
-                throw new VerificationException("无法核实记录的空值条件");
+            if (test == null
+                    || test.kind() == SpokenObservation.Kind.PRESENT
+                    || question.startsWith("点", start)
+                    || GROUP.matcher(test.field()).find() && !ROW.matcher(test.field()).find()) {
+                throw new VerificationException("无法核实记录的空值或零值条件");
             }
             var field = rowField(test.field(), names, previous);
+            var op = test.predicate(field).op();
             var found =
                     remaining.stream()
-                            .filter(r -> "is_null".equals(r.op()) && field.equals(r.field()))
-                            .findFirst();
-            if (found.isEmpty()) {
-                throw new VerificationException("原问题中的判空条件没有保留");
-            }
-            remaining.remove(found.get());
+                            .filter(r ->
+                                    field.equals(r.field())
+                                            && r.op().equals(op)
+                                            && r.value().signum() == 0)
+                            .findFirst()
+                            .orElseThrow(() -> new VerificationException("原问题中的判空或零值条件没有保留"));
+            remaining.remove(found);
         }
         if (!remaining.isEmpty()) {
             throw new VerificationException("单条记录条件没有独立的字段和数值依据");
