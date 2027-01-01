@@ -18,6 +18,21 @@ import java.util.Set;
 /** Module boundaries from the design: these fail the build when broken. */
 @AnalyzeClasses(packages = "io.staffos", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
+    /** 登记前确认结果只用于展示，或查询没有分组，只返回一行。 */
+    private static final String PREVIEW_READERS =
+            "io\\.staffos\\.("
+                    // 问数答案、口径沉淀试查和归因步骤的展示
+                    + "agent\\.(AgentService|ProjectionTurn|VerifiedQuestionService)"
+                    + "|agent\\.tool\\.SemanticQueryTool"
+                    // 没有分组，只返回一行合计，或只看有没有数据
+                    + "|agent\\.tool\\.(Baseline|MetricChangeTool|MetricPartsTool)"
+                    // 分析台、业务对象问数、重算核对、MCP 和查询接口的展示
+                    + "|analysis\\.AnalysisService"
+                    + "|app\\.intelligence\\.(AnswerEvidence|BusinessExplorer|McpTools)"
+                    + "|app\\.web\\.QueryController"
+                    // 建模试查和权限预览的展示
+                    + "|modeling\\.ModelingService|permission\\.PermissionPreview"
+                    + ")(\\$.*)?";
 
     /** The reviewer judges a report in isolation: it may not reach the agent, queries or data. */
     @ArchTest
@@ -80,23 +95,6 @@ class ArchitectureTest {
     static final ArchRule NO_MODULE_CYCLES =
             slices().matching("io.staffos.(*)..").should().beFreeOfCycles();
 
-    @ArchTest
-    static final ArchRule CALCULATIONS_DO_NOT_READ_PREVIEWS =
-            noClasses()
-                    .that()
-                    .haveNameMatching(
-                            ".*\\.(DrilldownTool|LayeredDrillTool|EvolutionService|Replayer|GoalActuals"
-                                + "|ReconciliationQueries|AnalysisCalculations|WidgetPivots)(\\$.*)?")
-                    .should()
-                    .callMethodWhere(
-                            DescribedPredicate.describe(
-                                    "调用问数预览入口",
-                                    call ->
-                                            call.getTargetOwner().isAssignableTo(QueryService.class)
-                                                    && Set.of("execute", "answer", "probe")
-                                                            .contains(call.getTarget().getName())))
-                    .because("归因、回放、试算和对账必须经 QueryService.page、allRows 或 analysisData 读取整页并核对完整性");
-
     /** Controllers reach the platform only through services; they never use JDBC. */
     @ArchTest
     static final ArchRule CONTROLLERS_STAY_THIN =
@@ -148,6 +146,30 @@ class ArchitectureTest {
                             "io.staffos.metrics..")
                     .should()
                     .callMethod(SemanticModel.class, "unfiltered");
+
+    /**
+     * 预览行只用于展示，或查询本身只返回一行合计。计算须用全部行，新增的调用方先确认属于哪一类。
+     */
+    @ArchTest
+    static final ArchRule ONLY_KNOWN_READERS_USE_PREVIEWS =
+            noClasses()
+                    .that()
+                    .resideOutsideOfPackage("io.staffos.query..")
+                    .and()
+                    .haveNameNotMatching(PREVIEW_READERS)
+                    .should()
+                    .callMethodWhere(preview())
+                    .because(
+                            "execute、answer 和 probe 只返回预览行。合计、贡献度和逐行判断请用"
+                                    + " QueryService.page 或 allRows，确实只用于展示时登记到 PREVIEW_READERS");
+
+    private static DescribedPredicate<JavaMethodCall> preview() {
+        return DescribedPredicate.describe(
+                "read preview rows",
+                call ->
+                        Set.of("execute", "answer", "probe").contains(call.getTarget().getName())
+                                && call.getTargetOwner().isEquivalentTo(QueryService.class));
+    }
 
     private static DescribedPredicate<JavaMethodCall> wholeSnapshot() {
         return DescribedPredicate.describe(
