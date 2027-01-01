@@ -104,6 +104,31 @@ class IntentDerivationTest {
     }
 
     @Test
+    void cannotInventGroupingOrDiscardArithmetic() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        assertThatThrownBy(() -> verify("本月GMV", "\"gmv\"", "", month, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        var total = grouped("本月GMV", "\"gmv\"", "", month, Turn.NEW, "");
+        assertThat(total.query().dimensions()).isEmpty();
+        for (var op : java.util.List.of("减去", "乘以", "加上")) {
+            assertThatThrownBy(() ->
+                            verify(
+                                    "本月各渠道GMV" + op + "退款金额",
+                                    "\"gmv\",\"refund_amount\"",
+                                    "",
+                                    month,
+                                    Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        var grouped = verify("本月各渠道GMV", "\"gmv\"", "", month, Turn.NEW);
+        assertThat(
+                        verify("保持原条件", "\"gmv\"", "", "", new Turn(grouped.frame(), null))
+                                .frame()
+                                .dimensions())
+                .containsExactly("channel");
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

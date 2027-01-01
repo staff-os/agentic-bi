@@ -71,7 +71,7 @@ record IntentDerivation(
     }
 
     QuestionFrame check(QuestionFrame frame, SemanticModel model, Scope scope, Day day) {
-        checkGroupsAndRank(frame, model);
+        checkGroupsAndRank(frame, model, scope);
         checkMetrics(frame, model);
         checkFormula(frame, model, day);
         var noTime = TimePhrases.without(plain, day);
@@ -84,18 +84,24 @@ record IntentDerivation(
         return checkStreak(frame, day);
     }
 
-    private void checkGroupsAndRank(QuestionFrame frame, SemanticModel model) {
+    private void checkGroupsAndRank(QuestionFrame frame, SemanticModel model, Scope scope) {
         var groups = new LinkedHashSet<String>();
-        for (var h : hits) {
-            if (h.kind() == Kind.DIMENSION
-                    && !GroupingTerms.excluded(text, h.matchedText())
-                    && !text.matches(
-                            "(?isu).*" + Pattern.quote(h.matchedText()) + "的?(?:条件|筛选|过滤|限制).*")
+        var catalog = new LanguageCatalog(model, scope, false);
+        var visible =
+                model.dimensions().stream()
+                        .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                        .toList();
+        for (var h : catalog.groups(text, visible)) {
+            if (!GroupingTerms.excluded(text, text.substring(h.start(), h.end()))
+                    && !text.substring(h.end()).matches("(?s)^的?(?:条件|筛选|过滤|限制).*")
                     && !GroupingTerms.onlyFilter(text, h.key(), model)) {
                 groups.add(h.key());
             }
         }
-        if (!groups.isEmpty() && !groups.equals(new LinkedHashSet<>(frame.dimensions()))) {
+        if (groups.isEmpty() && previous != null && !IntentFilterBinder.hasGroupDropCue(text)) {
+            groups.addAll(previous.dimensions());
+        }
+        if (!groups.equals(new LinkedHashSet<>(frame.dimensions()))) {
             throw new VerificationException("分组维度与原问不一致");
         }
         if (frame.top() != null
@@ -235,6 +241,9 @@ record IntentDerivation(
     }
 
     private void checkFormula(QuestionFrame frame, SemanticModel model, Day day) {
+        if (!QuestionFrame.RATIO.equals(frame.calc()) && Arithmetic.find(text, plain) != null) {
+            throw new VerificationException("未支持的运算不能改为仅列出原指标");
+        }
         if (IntentFilterBinder.hasDerivedDropCue(plain)) {
             if (frame.calc() != null) {
                 throw new VerificationException("不能恢复已取消的计算");

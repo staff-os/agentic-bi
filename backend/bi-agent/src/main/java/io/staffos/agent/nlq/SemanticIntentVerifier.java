@@ -412,12 +412,7 @@ final class SemanticIntentVerifier {
         }
         List<String> kept = new ArrayList<>();
         for (String prevDim : prev.dimensions()) {
-            Dimension dim = model.dimension(prevDim).orElse(null);
-            if (dim == null
-                    || !SemanticSearch.visible(model, dim.domain(), scope)
-                    || !boundOnAll(dim.key(), target.datasets(), scope)) {
-                throw new VerificationException("新数据集不支持上一轮的分组维度");
-            }
+            Dimension dim = resolveDimension(prevDim, target.datasets(), model, scope);
             if (!question.contains("不按" + dim.name()) && !question.contains("去掉" + dim.name())) {
                 kept.add(prevDim);
             }
