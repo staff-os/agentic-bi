@@ -176,7 +176,7 @@ public final class LlmQuestionParser implements QuestionParser {
                 queries.compile(q, model, scope);
                 QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
                 // 模型给出的每一个条件都必须能保存并回放，避免在转换时丢失次级排序或投影。
-                if (!frame.replays(q)) {
+                if (!frame.replays(q) || restricted(q, frame)) {
                     ModelCallTrace.note(Result.REJECTED);
                     return ruled;
                 }
@@ -216,12 +216,29 @@ public final class LlmQuestionParser implements QuestionParser {
             QuestionFrame frame) {
         if (ruled instanceof ParseOutcome.Understood expected) {
             // 对原查询也做还原校验，避免从已经丢失明细、公式或投影的帧反推出“完整”条件。
-            if (!expected.frame().replays(expected.query()) || !expected.frame().replays(query)) {
+            if (!expected.frame().replays(expected.query())
+                    || !expected.frame().replays(query)
+                    || !sameExtra(expected.frame(), frame)) {
                 return null;
             }
             return frame.extended(frame.extra().withCutoff(TimePhrases.Range.of(expected.frame())));
         }
         return rules.checkedCompletion(question, model, scope, frame);
+    }
+
+    /** 条件子集、逐条明细和没有排名依据的条数不会出现在理解说明中，不能由模型自行加上。 */
+    private static boolean restricted(SemanticQuery q, QuestionFrame frame) {
+        return q.detailRows()
+                || q.metrics().stream().anyMatch(m -> m.projection() != null)
+                || !java.util.Objects.equals(q.limit(), frame.top());
+    }
+
+    /** 「或者」、单条记录的条件、连续变化和明细都在附加要求里，整体比较，新增的要求也不会漏。 */
+    private static boolean sameExtra(QuestionFrame expected, QuestionFrame actual) {
+        return expected.extra()
+                .withSorted(null)
+                .withCutoff(null)
+                .equals(actual.extra().withSorted(null).withCutoff(null));
     }
 
     @Override

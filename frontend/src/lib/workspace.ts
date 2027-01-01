@@ -255,8 +255,13 @@ export function visibleReplies(turn: Turn): SessionEvent[] {
 export function messageDatasets(e: SessionEvent | null): PinnedDataset[] {
   const list = e?.payload.datasets
   if (!Array.isArray(list)) return []
-  return list.flatMap((d) =>
-    d && typeof d === 'object' && typeof d.key === 'string' && typeof d.name === 'string'
+  return list.flatMap((d: unknown) =>
+    d &&
+    typeof d === 'object' &&
+    'key' in d &&
+    'name' in d &&
+    typeof d.key === 'string' &&
+    typeof d.name === 'string'
       ? [{ key: d.key, name: d.name }]
       : [],
   )

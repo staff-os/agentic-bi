@@ -49,5 +49,6 @@
 ## 4. 交付前必跑门禁
 
 - 每次改动后必须执行 `npm run check`（包含 Prettier、ESLint、TypeScript 类型检查与含 `formGuardrails.test.ts` 的 Vitest 单测）及 `npm run build`。
+- ESLint 对产品代码启用需要类型信息的规则：Promise 必须等待或用 `void` 标明忽略，`switch` 须处理全部取值或写 `default`，`any` 不得直接赋值。新代码用类型判断收窄取值，不再增加 `as` 断言。删除旧断言后运行 `npm run lint:prune`，见[检查手段](../docs/regression/engineering.md#红线与检查手段)。
 - 涉及视觉或布局改动时，必须在真实浏览器中核验浅色（石墨极简）与深色（深海曜石）两套主题，确保无重叠、无裁切、无控制台报错。
 - E2E 无障碍扫描（`e2e/features/step-definitions/accessibility.steps.ts`）会自动执行 8 项运行时几何布局不变量校验（含单选方向、同行字段顶边对齐与控件溢出检查）。
