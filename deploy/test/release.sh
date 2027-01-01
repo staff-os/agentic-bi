@@ -109,7 +109,7 @@ recover() {
 }
 
 start() {
-  local sha=$1 part container expected running index_sha report
+  local sha=$1 part container expected running revision index_sha report
   local project
   project=$(project) || return 1
   dc "$sha" up -d --wait --wait-timeout 180 < /dev/null || return 1
@@ -118,7 +118,8 @@ start() {
     expected=$(docker image inspect --format '{{.Id}}' "ghcr.io/staff-os/agentic-bi-$part:$project-$sha") || return 1
     container=$(dc "$sha" ps -q "bi-$part") || return 1
     running=$(docker inspect --format '{{.Image}}' "$container") || return 1
-    if [[ ! $expected =~ ^sha256:[0-9a-f]{64}$ || $expected != "$running" ]]; then
+    revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$running") || return 1
+    if [[ ! $expected =~ ^sha256:[0-9a-f]{64}$ || $expected != "$running" || $revision != "$sha" ]]; then
       say "运行中的 $part 镜像与目标版本不一致" | tee -a "$report" >&2
       return 1
     fi
@@ -182,8 +183,9 @@ deploy() {
 
 rollback() {
   local current previous dump safety now before
-  init_env
   current=$(read_state current)
+  [ -n "$current" ] || { echo "还没有通过验收的版本" >&2; exit 1; }
+  init_env
   recover "$current"
   current=$(read_state current)
   previous=$(read_state previous)
@@ -231,6 +233,7 @@ case $command in
   rollback) rollback ;;
   status)
     [ ! -s "$root/pending" ] || echo "有未完成的恢复点，以下版本为最近记录"
+    [ -s "$root/current" ] || { echo "还没有通过验收的版本"; exit 1; }
     echo "当前版本 $(read_state current)"
     echo "可回滚到 $(read_state previous)"
     tail -5 "$root/history" 2>/dev/null || true

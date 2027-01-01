@@ -17,6 +17,7 @@ FILES = "/api/v1/question-files"
 SESSIONS = "/api/v1/sessions"
 ACCOUNTS = "/api/v1/accounts"
 ANALYST = "bi.release-probe"
+ANALYST_NAME = "发布验收分析师"
 SAMPLE = "日期,区域,运费\n2017-01-02,甲,31.25\n,甲,12.50\n2018-02-01,乙,\n"
 
 
@@ -68,14 +69,19 @@ class Site:
 
     def analyst(self, admin):
         password = self.env["BI_TEST_ANALYST_PASSWORD"]
-        # 新环境只创建一次。已存在的账号凭据不符时停止验收，由操作者检查。
         accounts = self.data("GET", ACCOUNTS, token=admin)
-        if any(account["username"] == ANALYST for account in accounts):
-            token = self.login(ANALYST, password)
-        else:
-            account = {"username": ANALYST, "displayName": "发布验收分析师", "roles": ["analyst"], "clearance": 0}
-            temporary = self.data("POST", ACCOUNTS, account, admin, 201)
-            token = self.login(ANALYST, password, temporary["password"])
+        account = next((item for item in accounts if item["username"] == ANALYST), None)
+        temporary = None
+        if account is None:
+            draft = {"username": ANALYST, "displayName": ANALYST_NAME, "roles": ["analyst"], "clearance": 0}
+            temporary = self.data("POST", ACCOUNTS, draft, admin, 201)["password"]
+        elif account.get("temporaryPassword"):
+            # 创建账号后如果响应丢失，只为已识别的专用分析师重新签发初始密码。
+            need(account.get("displayName") == ANALYST_NAME and account.get("roles") == ["analyst"]
+                 and account.get("clearance") == 0 and account.get("enabled") is True,
+                 "遇到无法识别的验收账号")
+            temporary = self.data("POST", f"{ACCOUNTS}/{ANALYST}/password", token=admin)["password"]
+        token = self.login(ANALYST, password, temporary)
         need(token, "专用分析师不能登录")
         self.request("GET", ACCOUNTS, token=token, status=403)
         roles = self.data("GET", "/api/v1/auth/me", token=token)["roles"]
