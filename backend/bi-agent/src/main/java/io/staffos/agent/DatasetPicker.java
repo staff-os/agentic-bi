@@ -228,19 +228,7 @@ public final class DatasetPicker {
                         ? col.metric()
                         : io.staffos.query.protocol.SemanticQuery.Projection.COLUMN;
         var order = new io.staffos.query.protocol.SemanticQuery.OrderBy(key, desc);
-        var sorted =
-                new io.staffos.query.protocol.SemanticQuery(
-                        q.version(),
-                        q.dataset(),
-                        q.metrics(),
-                        q.derived(),
-                        q.dimensions(),
-                        q.filters(),
-                        q.having(),
-                        q.time(),
-                        List.of(order),
-                        q.limit(),
-                        q.options());
+        var sorted = q.edit().orderBy(List.of(order)).build();
         return new ParseOutcome.Understood(
                 sorted,
                 parsed.frame().sortedByValue(ascending),

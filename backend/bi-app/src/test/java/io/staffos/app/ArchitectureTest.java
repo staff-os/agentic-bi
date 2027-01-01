@@ -10,8 +10,10 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import io.staffos.query.QueryService;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
+import java.util.Set;
 
 /** Module boundaries from the design: these fail the build when broken. */
 @AnalyzeClasses(packages = "io.staffos", importOptions = ImportOption.DoNotIncludeTests.class)
@@ -77,6 +79,23 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule NO_MODULE_CYCLES =
             slices().matching("io.staffos.(*)..").should().beFreeOfCycles();
+
+    @ArchTest
+    static final ArchRule CALCULATIONS_DO_NOT_READ_PREVIEWS =
+            noClasses()
+                    .that()
+                    .haveNameMatching(
+                            ".*\\.(DrilldownTool|LayeredDrillTool|EvolutionService|Replayer|GoalActuals"
+                                + "|ReconciliationQueries|AnalysisCalculations|WidgetPivots)(\\$.*)?")
+                    .should()
+                    .callMethodWhere(
+                            DescribedPredicate.describe(
+                                    "调用问数预览入口",
+                                    call ->
+                                            call.getTargetOwner().isAssignableTo(QueryService.class)
+                                                    && Set.of("execute", "answer", "probe")
+                                                            .contains(call.getTarget().getName())))
+                    .because("归因、回放、试算和对账必须经 QueryService.page、allRows 或 analysisData 读取整页并核对完整性");
 
     /** Controllers reach the platform only through services; they never use JDBC. */
     @ArchTest

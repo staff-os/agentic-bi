@@ -81,27 +81,30 @@ final class FollowUps {
                 listed
                         ? new ChangeRank(m.top(), m.ascending(), null)
                         : ranking(m, prev, dims, other, metrics, calc, model, scope);
-        QuestionFrame frame =
-                new QuestionFrame(
-                        metrics,
-                        List.copyOf(dims),
-                        filters,
-                        excluded,
-                        single
-                                ? List.of()
-                                : rank.limits(
-                                        limits(question, m, prev, metrics), prev, metrics, calc),
-                        range == null ? null : range.dates(),
-                        range == null ? null : range.relative(),
-                        range == null ? null : range.n(),
-                        grain,
-                        listed ? null : comparison(m, prev, range),
-                        calc,
-                        rank.top(),
-                        rank.top() != null && rank.ascending(),
-                        rank.by(),
-                        List.of(),
-                        extra.withCutoff(range));
+        var edit =
+                prev.edit()
+                        .metrics(metrics)
+                        .dimensions(List.copyOf(dims))
+                        .filters(filters)
+                        .excluded(excluded)
+                        .thresholds(
+                                single
+                                        ? List.of()
+                                        : rank.limits(
+                                                limits(question, m, prev, metrics),
+                                                prev,
+                                                metrics,
+                                                calc))
+                        .grain(grain)
+                        .compare(listed ? null : comparison(m, prev, range))
+                        .calc(calc)
+                        .rank(rank.top(), rank.top() != null && rank.ascending(), rank.by())
+                        .understood(List.of())
+                        .extra(extra.withCutoff(range));
+        if (range != null) {
+            edit.period(range.dates(), range.relative(), range.n());
+        }
+        QuestionFrame frame = edit.build();
         return checked(question, m, prev, frame, model, scope);
     }
 
