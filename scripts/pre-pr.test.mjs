@@ -132,18 +132,26 @@ test('打包回执先于后续失败，阶段计时不能超过进程总耗时',
   assert.ok(startMs >= 0 && ms >= 0 && startMs + ms <= performance.now() - start)
 })
 
-test('按整条分支的变更选择任务，公共检查配置强制全量', () => {
-  const all = { backend: true, web: true, browser: true, agent: true }
-  assert.deepEqual(plan(['README.md'], 'auto'), { backend: false, web: false, browser: false, agent: false })
+test('按整条分支的变更选择快速检查，影响检查本身或数据库容器的改动执行完整预检', () => {
+  const all = { full: true, backend: true, web: true, e2e: true, agent: true }
+  const none = { full: false, backend: false, web: false, e2e: false, agent: false }
+  assert.deepEqual(plan(['README.md'], 'auto'), none)
   assert.deepEqual(plan([], 'full'), all)
-  for (const name of ['.github/workflows/ci.yml', 'scripts/pre-pr.mjs', 'e2e/scripts/run-cucumber.ts']) {
-    assert.deepEqual(plan([name], 'auto'), all)
+  for (const name of ['.github/workflows/ci.yml', 'scripts/pre-pr.mjs', 'scripts/ci-evidence.mjs', 'backend/verify.mjs',
+    'e2e/scripts/run-cucumber.ts', 'backend/bi-engine/src/test/java/io/staffos/datasource/RealDatabaseTest.java',
+    'backend/bi-app/src/test/java/io/staffos/app/PostgresLearningTest.java']) {
+    assert.deepEqual(plan(['README.md', name], 'auto'), all, name)
   }
-  assert.deepEqual(plan(['backend/a', 'frontend/b', '.agents/skills/bi-delivery/SKILL.md'], 'auto'), all)
-  assert.ok(plan(['backend/bi-agent/Dialog.java'], 'auto').browser)
-  assert.ok(plan(['docs/api/openapi.json'], 'auto').backend)
-  assert.ok(plan(['config/a'], 'auto').backend)
-  assert.ok(plan(['e2e/features/a.feature'], 'auto').browser)
+  for (const [path, jobs] of [
+    ['backend/bi-agent/src/main/java/Dialog.java', { backend: true, agent: true }],
+    ['backend/bi-app/src/test/java/io/staffos/app/ApiContractTest.java', { backend: true, agent: true }],
+    ['config/spotbugs/exclude.xml', { backend: true, agent: true }],
+    ['docs/api/openapi.json', { agent: true }],
+    ['frontend/src/App.tsx', { web: true }],
+    ['e2e/features/a.feature', { e2e: true, agent: true }],
+    ['.agents/skills/bi-verify/references/map.md', { e2e: true, agent: true }],
+    ['.agents/skills/bi-delivery/SKILL.md', { agent: true }],
+  ]) assert.deepEqual(plan([path], 'auto'), { ...none, ...jobs }, path)
 })
 
 const success = {
@@ -157,6 +165,31 @@ test('拒绝过期、快速、缺失和失败的报告', () => {
   assert.ok(matches(report, version))
   for (const delta of [{ head: base }, { base: head }, { host: 'other' }, { mode: 'quick' }, { mode: 'full' }, { steps: [] }, { steps: [{ status: 'passed' }] }, { steps: success.steps.slice(1) },
     { passed: false }, { steps: [{ status: 'failed' }] }]) assert.ok(!matches({ ...report, ...delta }, version))
+})
+
+test('快速报告须包含改动范围内的每项检查，不能冒充完整预检', () => {
+  const report = (path, labels) => {
+    const paths = [path]
+    return { passed: true, mode: 'auto', head, base, host: 'test', paths, plan: plan(paths, 'auto'),
+      steps: [...guards, ...labels].map(label => ({ label, status: 'passed' })) }
+  }
+  const agent = ['评分规则', '本地执行器', '基线回放', '历史回放', '逐题比较', '当前回放']
+  for (const [path, labels] of [
+    ['backend/bi-agent/src/main/java/Dialog.java', ['Maven 预取', '后端快速检查', ...agent]],
+    ['frontend/src/App.tsx', ['frontend ci', 'frontend build', 'frontend lint', 'frontend format:check']],
+    ['e2e/features/a.feature', ['e2e ci', 'e2e lint', 'e2e type-check', 'e2e check:scenarios', ...agent]],
+  ]) {
+    const saved = report(path, labels)
+    assert.ok(matches(saved, saved), path)
+    for (const label of labels) {
+      assert.ok(!matches({ ...saved, steps: saved.steps.filter(step => step.label !== label) }, saved), path + ' 缺少 ' + label)
+    }
+    assert.ok(!matches({ ...saved, mode: 'full' }, saved))
+    assert.ok(!matches({ ...saved, mode: 'full', plan: plan([path], 'full') }, saved))
+  }
+  // 影响检查本身的改动只有快速检查结果时不能放行。
+  const gateChange = report('scripts/pre-pr.mjs', [])
+  assert.ok(!matches(gateChange, gateChange))
 })
 
 test('逐条核对推送提交，忽略删除和标签', () => {
@@ -342,6 +375,9 @@ test('远端预检命令包含 flock 排队并拒绝非法参数', () => {
   assert.match(cmd, /BI_PRE_PR_LOCK/)
   assert.match(cmd, /BI_PRE_PR_LOCK_TIMEOUT/)
   assert.match(cmd, new RegExp('node scripts/pre-pr-run\\.mjs ' + base + ' ' + head + ' auto$'))
+  // 快速检查单独排队，不被完整预检挡住，默认锁和自定义锁都要区分。
+  assert.match(cmd, /lock="\$\{BI_PRE_PR_LOCK:-\$HOME\/\.cache\/bi-pre-pr\.lock\}"/)
+  assert.match(remoteCommand(base, head, 'auto', false), /lock="\$\{BI_PRE_PR_LOCK:-\$HOME\/\.cache\/bi-pre-pr\.lock\}\.quick"/)
   assert.throws(() => remoteCommand('bad', head, 'auto'))
   assert.throws(() => remoteCommand(base, head, 'quick'))
 })
@@ -431,6 +467,7 @@ test('本地裸仓真实推送，模拟测试机与创建 PR，核对失败拦�
   stub('ssh', 'exit 1')
   create()
   assert.ok(readFileSync(join(dir, '.git/created'), 'utf8').includes(head1))
+  assert.match(readFileSync(join(dir, '.git/created'), 'utf8'), /快速预检通过，单元、数据库和浏览器测试以 CI 为准/)
 
   // origin/main 无冲突且未改动同文件/门禁推进时，已通过的预检报告可沿用。
   const other = mkdtempSync(join(tmpdir(), 'bi-main-drift-'))

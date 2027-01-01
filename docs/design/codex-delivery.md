@@ -15,7 +15,7 @@ Codex 主控在本次会话里协调工作树、运行测试、创建 PR 并跟�
 
 ## 验证和恢复
 
-分支交付使用[统一 PR 预检](pre-pr.md)。每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。推送时按累计改动自动检查，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。构建和浏览器回归在授权测试机的独立目录运行，审查和合并仍沿用原门禁。
+分支交付使用[统一 PR 预检](pre-pr.md)。每个克隆首次运行 `node scripts/pre-pr.mjs --install-shared 测试机SSH别名`，对所有工作树生效。推送时按累计改动自动做快速检查，完整测试由 CI 的 `result` 把关，创建 PR 使用 `node scripts/pre-pr.mjs --create "标题" 正文文件路径`。构建和浏览器回归在授权测试机的独立目录运行，审查和合并仍沿用原门禁。
 
 1. 执行 `node --test scripts/codex-review.test.mjs`。用真实 PR 核对 `node scripts/codex-review.mjs 123`（替换编号）。本地只读查询成功才返回 0。工作流本身成功只表示完成核对，应查看 PR 上的提交状态。
 2. 没有摘要、仍在审查、摘要过期或有多份摘要时保持等待。发现问题时查看行内评论，复现后修复、补测试、正常推送并重新审查。以新提交为准。不要重复发送复审请求。
