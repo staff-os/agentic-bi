@@ -12,7 +12,7 @@ import unicodedata
 
 import yaml
 
-from matching import KINDS, match, match_total
+from matching import Grid, KINDS, match, match_total
 
 
 def require(condition, message):
@@ -122,9 +122,27 @@ def validate_answer(gold):
     )
     query = gold.get("query")
     require(
-        query is None or query.get("version") == "semq/v1" and query.get("metrics"),
+        query is None or isinstance(query, dict) and query.get("version") == "semq/v1" and query.get("metrics"),
         "语义查询可以不填，填写时须完整",
     )
+    contract = gold.get("result_contract")
+    if contract is not None:
+        require(isinstance(contract, dict) and set(contract) == {"columns", "datasets"}, "结果契约需标注列和数据集")
+        require(kind in ("rows", "first") and rows and all(isinstance(row, dict) for row in rows),
+                "结果契约需要具名的预期结果行")
+        columns, datasets = contract["columns"], contract["datasets"]
+        require(isinstance(columns, dict) and set(columns) == set(rows[0]), "结果契约须覆盖每个标注列")
+        require(all(isinstance(spec, dict) and set(spec) == {"role", "unit"}
+                    and spec["role"] in ("metric", "derived", "compare", "dimension", "time")
+                    and (spec["unit"] is None or isinstance(spec["unit"], str) and spec["unit"].strip())
+                    for spec in columns.values()), "结果契约的列须标注角色和单位")
+        require(isinstance(datasets, list) and datasets
+                and all(isinstance(key, str) and key.strip() for key in datasets)
+                and len(datasets) == len(set(datasets)), "结果契约须标注完整且无重复的数据范围")
+        require(any(spec["role"] in ("metric", "derived", "compare") for spec in columns.values())
+                and all(row[key] is None or type(row[key]) in (int, float) and math.isfinite(row[key])
+                        for row in rows for key, spec in columns.items() if spec["role"] in ("metric", "derived", "compare")),
+                "结果契约须提供有效数字金标")
 
 
 def validate_gold(gold):
@@ -253,8 +271,13 @@ def different_conditions(gold, payload):
     days = ((time or {}).get("only") or {}).get("kind")
     if period != gold["period"] or days != gold.get("days"):
         return "数字相同，统计日期不同"
-    if gold.get("query") and not same(conditions(gold["query"]), conditions(payload["query"])):
-        return "数字相同，查询条件不同"
+    if gold.get("query"):
+        expected, actual = gold["query"], payload["query"]
+        if not same(conditions(expected), conditions(actual)):
+            return "数字相同，查询条件不同"
+        if gold.get("result_contract") and any(key in expected and not same(expected[key], actual.get(key))
+                for key in ("options", "order_by", "limit")):
+            return "数字相同，查询选项、排序或条数不同"
     wanted = gold.get("expected_dataset")
     if wanted and wanted not in used_datasets(payload):
         return "数字相同，使用的数据集不同"
@@ -268,23 +291,60 @@ def used_datasets(payload):
     return (payload["result"].get("lineage") or {}).get("datasets", [])
 
 
+def check_contract(contract, payload):
+    result = payload["result"]
+    lineage = (result.get("lineage") or {}).get("datasets")
+    if not isinstance(lineage, list) or not lineage or not all(isinstance(key, str) and key for key in lineage):
+        return "待复核", "缺少实际数据范围"
+    picked = (payload.get("dataset") or {}).get("key")
+    expected = set(contract["datasets"])
+    if set(lineage) != expected or (picked and picked not in expected):
+        return "错误执行", "实际数据范围不符"
+    if not result.get("columns") or result.get("status") != "ok":
+        return "待复核", "缺少结构化结果证据"
+    grid = Grid(result)
+    chosen = set()
+    for name, spec in contract["columns"].items():
+        locations = grid.named(name)
+        if len(locations) != 1 or locations[0] in chosen:
+            return "待复核", "缺少唯一的结果列"
+        i = locations[0]
+        chosen.add(i)
+        column = grid.columns[i]
+        if any(column["name"] not in row for row in result["rows"]):
+            return "待复核", "结果行缺少应有列"
+        # 接口会把没有单位表示为缺省或空字符串。
+        if column.get("role") != spec["role"] or (column.get("unit") or None) != spec["unit"]:
+            return "错误执行", "结果列的角色或单位不符"
+    return None
+
+
 def compare_answer(gold, payload):
     if gold["type"] != "answer":
         return "错误执行", "不应取数"
     query, result = payload.get("query") or {}, payload.get("result") or {}
     rows = result.get("rows")
-    # 「前三个」取满条数时同样标为截断，但要求的行都在，不算缺数据。
-    cut = result.get("truncated") and len(rows or []) != query.get("limit")
+    # 只有明确要求的榜单可以接受截断。有结果契约时，条数来自独立金标。
+    strict = gold.get("result_contract")
+    expected_limit = (gold.get("query") or {}).get("limit") if strict else query.get("limit") if query.get("order_by") else None
+    cut = result.get("truncated") and (not expected_limit or len(rows or []) != expected_limit)
     if not isinstance(rows, list) or cut or result.get("rowCount") != len(rows):
         return "待复核", "结果不完整"
     if gold.get("match") == "detail" and result.get("truncated"):
         return "待复核", "结果不完整"
     payload = dict(payload, query=query, result=result)
+    if strict:
+        failure = check_contract(strict, payload)
+        if failure:
+            return failure
     notes = match(gold, payload)
     total = match_total(gold.get("total"), result.get("total"))
     if notes is None or total is None:
         return "错误执行", "数值不符"
-    reason = different_conditions(gold, payload) or "，".join(sorted(notes | total))
+    reason = different_conditions(gold, payload)
+    if strict and reason:
+        return "错误执行", reason
+    reason = reason or "，".join(sorted(notes | total))
     return ("待复核", reason) if reason else ("正确", "")
 
 

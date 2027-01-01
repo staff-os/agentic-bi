@@ -34,6 +34,8 @@
 
 修改 `scripts/p4/rerun.py` 时运行 `python -B -m unittest discover -s scripts/p4`，并在测试机用一份封存材料实跑，确认结束后没有遗留 `bi-blind-rerun-` 容器和网络。材料、答案或出题日期与封存摘要不一致时必须中止。判分沿用 `validation.judge`，不得为复跑另设更宽的标准。报告只能写成复测，不得出现问句和数字。
 
+结果契约专项须用业务真值核对列、单位、实际数据血缘和已标注查询条件。用错数字、同值错单位、额外来源、漏筛选和截断做反例。严格验收必须逐轮通过，失败报告不得成为后续比较基线。
+
 ## 真实业务盲测
 
 修改盲测评分、运行脚本或出题模板（`scripts/p4`）时，运行 `python -B -m unittest discover -s scripts/p4` 和 `scripts/p4/tableqa`。数字不对必须记为错误执行，拿不准的记为待复核，不得计为正确。题目、答案和成绩不得入库。见[真实业务盲测](../design/business-blind-validation.md)。
