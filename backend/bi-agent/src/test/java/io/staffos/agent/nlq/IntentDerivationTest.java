@@ -160,6 +160,38 @@ class IntentDerivationTest {
     }
 
     @Test
+    void sharesMustRetainTheRequestedDenominator() {
+        String query = "本月按渠道分组看GMV占全部渠道的比例，仅看直播";
+        String body =
+                ",\"time\":{\"range\":\"this_month\"},\"row_filters\":[{\"field\":\"channel\",\"op\":\"eq\",\"value\":\"直播\"}]";
+        assertThatThrownBy(() -> single(query, "share(gmv)", Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(query, "\"gmv\"", "share(gmv)", body, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void streakCannotScanForMatchesOutsideTheLatestCompletePeriods() {
+        assertThatThrownBy(() ->
+                        verify(
+                                "本月各渠道GMV连续2天下降",
+                                "\"gmv\"",
+                                "falls(gmv,2)",
+                                ",\"time\":{\"range\":\"this_month\"}",
+                                Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        var result =
+                verify(
+                        "2026年12月12日至2026年12月14日各渠道GMV连续2天下降",
+                        "\"gmv\"",
+                        "falls(gmv,2)",
+                        ",\"time\":{\"start\":\"2026-12-12\",\"end\":\"2026-12-14\"}",
+                        Turn.NEW);
+        assertThat(result.frame().dates())
+                .isEqualTo(new Dates(DATE.minusDays(3), DATE.minusDays(1)));
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

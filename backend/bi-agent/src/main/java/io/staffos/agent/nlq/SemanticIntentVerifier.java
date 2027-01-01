@@ -374,14 +374,13 @@ final class SemanticIntentVerifier {
             if (expr.startsWith("ratio(") && expr.endsWith(")")) {
                 verifyRatioOperands(expr, metricKeys);
                 calc = assignSingleCalc(calc, QuestionFrame.RATIO, expr);
-            } else if (expr.startsWith("share(") && expr.endsWith(")")) {
-                verifySingleDerivedOperand(
-                        "share", expr.substring(6, expr.length() - 1), metricKeys);
-                calc = assignSingleCalc(calc, QuestionFrame.SHARE, expr);
-            } else if (expr.startsWith("daily(") && expr.endsWith(")")) {
-                verifySingleDerivedOperand(
-                        "daily", expr.substring(6, expr.length() - 1), metricKeys);
-                calc = assignSingleCalc(calc, QuestionFrame.DAILY, expr);
+            } else if (expr.matches("(?:share|daily)\\(.+\\)")) {
+                String fn = expr.substring(0, expr.indexOf('('));
+                if (metricKeys.size() != 1
+                        || !expr.equals(fn + "(" + metricKeys.getFirst() + ")")) {
+                    throw new VerificationException("计算操作数与指标不一致");
+                }
+                calc = assignSingleCalc(calc, fn, expr);
             } else if ((expr.startsWith("falls(") || expr.startsWith("rises("))
                     && expr.endsWith(")")) {
                 if (streak != null) {
@@ -476,13 +475,6 @@ final class SemanticIntentVerifier {
     private static void verifyRatioOperands(String expr, List<String> metricKeys) {
         if (metricKeys.size() != 2 || !expr.equals("ratio(" + String.join(",", metricKeys) + ")")) {
             throw new VerificationException("ratio 分子分母顺序必须与声明的两个指标一致");
-        }
-    }
-
-    private static void verifySingleDerivedOperand(
-            String fn, String operand, List<String> metricKeys) {
-        if (operand.isEmpty() || metricKeys.size() != 1 || !metricKeys.contains(operand)) {
-            throw new VerificationException(fn + " 计算操作数未在 metrics 中声明: " + operand);
         }
     }
 

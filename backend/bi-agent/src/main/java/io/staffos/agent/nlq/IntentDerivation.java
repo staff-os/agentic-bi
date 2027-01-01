@@ -73,7 +73,7 @@ record IntentDerivation(
     QuestionFrame check(QuestionFrame frame, SemanticModel model, Scope scope, Day day) {
         checkGroupsAndRank(frame, model, scope);
         checkMetrics(frame, model);
-        checkFormula(frame, model, day);
+        checkFormula(frame, model, scope, day);
         var noTime = TimePhrases.without(plain, day);
         var conditions =
                 Conditions.read(
@@ -233,14 +233,14 @@ record IntentDerivation(
                         && !previous.metrics().equals(frame.metrics())) {
             throw new VerificationException("连续变化的指标或统计周期不一致");
         }
-        var editor = frame.edit().grain(streak.grain());
-        if (frame.dates() == null && frame.range() == null) {
-            editor.period(Compound.periods(streak, day.date()), null, null);
+        var periods = Compound.periods(streak, day.date());
+        if (frame.range() != null || frame.dates() != null && !periods.equals(frame.dates())) {
+            throw new VerificationException("连续变化必须使用最近的完整周期");
         }
-        return editor.build();
+        return frame.edit().grain(streak.grain()).period(periods, null, null).build();
     }
 
-    private void checkFormula(QuestionFrame frame, SemanticModel model, Day day) {
+    private void checkFormula(QuestionFrame frame, SemanticModel model, Scope scope, Day day) {
         var ratio = Ratio.find(text, plain, hits, previous, day);
         if (ratio == null && Arithmetic.find(text, plain) != null) {
             throw new VerificationException("未支持的运算不能改为仅列出原指标");
@@ -254,12 +254,8 @@ record IntentDerivation(
         var said = Calculations.read(plain, TimePhrases.without(plain, day));
         String requested = said.calc();
         if (ratio != null) {
-            if (ratio.ranked(Ranking.of(text).at(), text, hits).ranked()) {
-                throw new VerificationException("不能先按单项指标排名再计算比率");
-            }
-            if (!ratio.metrics().equals(frame.metrics())
-                    || ratio.apart() != null
-                    || ratio.part() && !Ratio.sameUnit(frame.metrics(), model)) {
+            said = said.dividing(ratio.ranked(Ranking.of(text).at(), text, hits));
+            if (!ratio.metrics().equals(frame.metrics())) {
                 throw new VerificationException("分子分母或计算范围与原问不一致");
             }
             requested = QuestionFrame.RATIO;
@@ -274,7 +270,8 @@ record IntentDerivation(
                 throw new VerificationException("不能将上一轮计算直接套用到其他指标");
             }
         }
-        if (!Objects.equals(requested, frame.calc())) {
+        if (!Objects.equals(requested, frame.calc())
+                || Calculations.check(text, frame, said, model, scope) != null) {
             throw new VerificationException("派生计算与原问或上一轮确认的公式不一致");
         }
     }
