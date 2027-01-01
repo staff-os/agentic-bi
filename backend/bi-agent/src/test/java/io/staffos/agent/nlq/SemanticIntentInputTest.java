@@ -243,6 +243,45 @@ class SemanticIntentInputTest {
         assertThat(result.dates()).isNull();
     }
 
+    @Test
+    void namedWeekendDatesAreAbsoluteAndDoNotAuthorizeCalendarFiltering() {
+        absolute("上星期六销售额", "2026-12-12", "2026-12-12");
+        absolute("上星期日销售额", "2026-12-13", "2026-12-13");
+        assertThatThrownBy(() -> absolute("上星期六销售额", "2026-12-13", "2026-12-13"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "sales last 3 workdays",
+                "sales past three working days",
+                "sales previous 7 business days",
+                "sales last 3 holidays"
+            })
+    void cannotDiscardCountedCalendarWindows(String text) {
+        var spec = parse("\"time\":{\"days\":\"workday\"}").query();
+        assertThat(spec).isNotNull();
+        assertThatThrownBy(() ->
+                        IntentTimeVerifier.verify(
+                                text,
+                                spec.time(),
+                                Turn.NEW,
+                                false,
+                                DemoModel.steward("sam"),
+                                () -> LocalDate.of(2026, 12, 15)))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() ->
+                        IntentTimeVerifier.verify(
+                                text,
+                                null,
+                                Turn.NEW,
+                                false,
+                                DemoModel.steward("sam"),
+                                () -> LocalDate.of(2026, 12, 15)))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();

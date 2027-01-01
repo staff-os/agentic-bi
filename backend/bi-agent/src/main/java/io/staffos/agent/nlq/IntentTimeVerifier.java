@@ -55,6 +55,12 @@ final class IntentTimeVerifier {
     private static final Pattern EN_WORKDAY = Pattern.compile("(?i)\\bworkdays?\\b");
     private static final Pattern EN_OFFDAY = Pattern.compile("(?i)\\boffdays?\\b");
     private static final Pattern EN_HOLIDAY = Pattern.compile("(?i)\\bholidays?\\b");
+    private static final Pattern COUNTED_DAYS =
+            LanguageWindow.words(
+                    "(?:[0-9]+|(?:"
+                            + TIME_WORDS.rx("rolling.start")
+                            + ")(?: +[a-z0-9]+)?) +(?:(?:business|working|non-working)"
+                            + " +days?|(?:workday|offday|holiday)s?)");
 
     private IntentTimeVerifier() {}
 
@@ -78,6 +84,13 @@ final class IntentTimeVerifier {
             Scope scope,
             Today queries) {
         Day day = Day.of(queries, scope);
+        if (COUNTED_DAYS.matcher(question).find()) {
+            throw new VerificationException("无法核实按日历类型计数的时间范围");
+        }
+        if (TimePhrases.without(question, day)
+                .matches("(?isu).*(?:\\bweek(?:end|day)s?\\b|周末|星期[六日天]).*")) {
+            throw new VerificationException("自然星期不能替换成含调休的日历口径");
+        }
         // 日历类型由 resolveDays 单独校验，不能把“近几个工作日”简化成自然日。
         String window =
                 LanguageWindow.joinDateIntervals(
@@ -258,9 +271,6 @@ final class IntentTimeVerifier {
     }
 
     private static @Nullable String askedDayKind(String question) {
-        if (question.matches("(?isu).*(?:\\bweek(?:end|day)s?\\b|周末|星期[六日天]).*")) {
-            throw new VerificationException("自然星期不能替换成含调休的日历口径");
-        }
         var kinds = new java.util.LinkedHashSet<String>();
         String requested = HolidayPhrases.requested(question).kind();
         if (requested != null) {
