@@ -441,6 +441,41 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void scopeIsNotChosenByTheCandidate() {
+        var row = new RowFilter("gmv", "gt", 10000, "元");
+        var total =
+                new SemanticIntent.HavingCondition(
+                        "gmv", "gt", java.math.BigDecimal.valueOf(10000), "元");
+        var grouped = "各渠道成交额超过10000元";
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, grouped, row))
+                .isInstanceOf(VerificationException.class);
+        assertThat(bind(MODEL, Turn.NEW, grouped, List.of(total)).rowLimits()).isEmpty();
+        var ambiguous = "成交额超过10000元";
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, ambiguous, row))
+                .isInstanceOf(VerificationException.class);
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, ambiguous, List.of(total)))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void explicitReplacementMayReverseTheDirection() {
+        var prior = rows("单笔支付金额超过500元的进账", new RowFilter("pay_amount", "gt", 500, "元"));
+        var lower = new RowFilter("pay_amount", "lt", 100, "元");
+        assertThat(bind(MODEL, prior, "改为单笔支付金额低于100元的进账", lower).rowLimits())
+                .extracting(Extra.RowLimit::op)
+                .containsExactly("lt");
+        assertThat(
+                        bind(
+                                        MODEL,
+                                        prior,
+                                        "且单笔支付金额低于1000元的进账",
+                                        new RowFilter("pay_amount", "lt", 1000, "元"))
+                                .rowLimits())
+                .extracting(Extra.RowLimit::op)
+                .containsExactlyInAnyOrder("lt", "gt");
+    }
+
+    @Test
     void removalMustBeAffirmativeAndSpecificToTheCondition() {
         var prev =
                 QuestionFrame.create(List.of("gmv"))

@@ -37,6 +37,8 @@ final class IntentFilterBinder {
     private static final Pattern ROW = WORDS.pattern("scope.row");
     private static final Pattern OR = LanguageWindow.words(WORDS.rx("join.or"));
     private static final Pattern TOTAL = Pattern.compile(WORDS.rx("scope.total") + "|汇总|分组|求和");
+    private static final Pattern GROUP =
+            LanguageWindow.words(WORDS.rx("group.marker") + "|" + WORDS.rx("group.back"));
     private static final Pattern NEGATED =
             Pattern.compile(WORDS.rx("edit.negation") + "(?:再|去|请)?\\s*" + WORDS.rx("edit.drop"));
     private static final Pattern DROP_ALL_FILTERS =
@@ -201,13 +203,10 @@ final class IntentFilterBinder {
                                         || SpokenObservation.PRESENCE.matcher(t).find())
                         .toList();
         boolean change = numeric.size() == 1 && REPLACE.matcher(numeric.getFirst()).find();
-        if ("is_null".equals(old) != "is_null".equals(next)) {
-            if (!change) {
-                throw new VerificationException("请明确是否替换原有判空或数值条件");
-            }
-            return true;
+        if (!change && "is_null".equals(old) != "is_null".equals(next)) {
+            throw new VerificationException("请明确是否替换原有判空或数值条件");
         }
-        return change && overridesBound(old, next);
+        return change;
     }
 
     private static void checkRemovalTargets(String question, QuestionFrame prev) {
@@ -223,14 +222,6 @@ final class IntentFilterBinder {
                 throw new VerificationException("多个条件使用同一数值，请指定要取消的字段");
             }
         }
-    }
-
-    private static boolean overridesBound(String priorOp, String nextOp) {
-        return priorOp.equals(nextOp)
-                || "eq".equals(nextOp)
-                || "is_null".equals(nextOp)
-                || priorOp.startsWith("gt") && nextOp.startsWith("gt")
-                || priorOp.startsWith("lt") && nextOp.startsWith("lt");
     }
 
     private static Map<String, List<String>> inheritMemberMap(
@@ -472,17 +463,14 @@ final class IntentFilterBinder {
             List<SemanticIntent.HavingCondition> totals) {
         String question = ctx.question();
         var expression = COMPARISON.matcher(question);
-        boolean rowScope =
-                !limits.isEmpty()
-                        || ROW.matcher(question).find()
-                        || SpokenObservation.PRESENCE.matcher(question).find();
-        if ((rowScope || !totals.isEmpty()) && OR.matcher(question).find()) {
+        if ((!limits.isEmpty() || !totals.isEmpty()) && OR.matcher(question).find()) {
             throw new VerificationException("数值筛选暂不支持或关系");
         }
         var names = labels(ctx.target().datasets().getFirst(), ctx.model(), ctx.scope());
         var remaining = new ArrayList<>(limits);
         int start = 0;
-        boolean grouped = !rowScope;
+        Boolean grouped =
+                previous != null && !previous.dimensions().isEmpty() ? Boolean.TRUE : null;
         while (expression.find()) {
             String op = NumericComparison.resolve(expression.group(1), expression.group(5));
             if (op == null) {
@@ -492,8 +480,13 @@ final class IntentFilterBinder {
             start = expression.end();
             if (ROW.matcher(prefix).find()) {
                 grouped = false;
-            } else if (TOTAL.matcher(prefix).find()) {
+            } else if (TOTAL.matcher(prefix).find() || GROUP.matcher(prefix).find()) {
                 grouped = true;
+            } else if (grouped == null) {
+                if (!question.substring(start).stripLeading().startsWith("的")) {
+                    throw new VerificationException("请明确门槛用于单条记录还是汇总结果");
+                }
+                grouped = false;
             }
             var value = new BigDecimal(expression.group(2));
             String unit =
