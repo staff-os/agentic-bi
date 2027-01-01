@@ -313,6 +313,11 @@ class EditConservationTest {
         "上周GMV最低的3个渠道, 本月前2名, true",
         "上周GMV最低的3个渠道, 前2名, true",
         "上周GMV最低的3个渠道, 本月最高的2个, false",
+        "上周GMV最低的3个渠道, 从高到低前2名, false",
+        "上周GMV最低的3个渠道, 本月从高到低的前2名, false",
+        "上周GMV最低的3个渠道, 本月降序前2名, false",
+        "上周GMV最低的3个渠道, 本月从低到高前2名, true",
+        "上周GMV最高的3个渠道, 本月从低到高前2名, true",
         "上周GMV最低的3个渠道, 本月订单数前2名, false",
         "上周GMV最高的3个渠道, 本月前2名, false"
     })

@@ -235,7 +235,7 @@ public final class QueryService implements Today {
     }
 
     /** 看板组件的整页数据：返回查询行数上限内的全部行，并使用结果缓存。为区分“正好达到上限”与“还有更多行”，执行时多取一行，多出的行不进入结果、下载和缓存。 */
-    public QueryResult page(SemanticQuery query, Scope scope) {
+    public QueryRows page(SemanticQuery query, Scope scope) {
         return measurements.request(
                 Path.PAGE,
                 () -> {
@@ -243,7 +243,8 @@ public final class QueryService implements Today {
                     boolean probe = limit < limits.maxLimit();
                     CompiledQuery compiled =
                             compile(probe ? query.withLimit(limit + 1) : query, scope);
-                    return cached(compiled, scope, new Rows(limit, limit, false, Kind.PAGE));
+                    var result = cached(compiled, scope, new Rows(limit, limit, false, Kind.PAGE));
+                    return new QueryRows(result, null);
                 });
     }
 
@@ -357,13 +358,12 @@ public final class QueryService implements Today {
      * 在指定的语义模型上取回全部行，不使用缓存。{@link #execute(SemanticQuery, SemanticModel, Scope)}
      * 只返回预览行，对结果求和时须用这个方法。查询没有写行数时放宽到系统上限，并多取一行来区分“正好达到上限”与“还有更多行”，仍取不完时结果标记为截断，多出的行不返回。
      */
-    public QueryResult allRows(SemanticQuery query, SemanticModel model, Scope scope) {
+    public QueryRows allRows(SemanticQuery query, SemanticModel model, Scope scope) {
         return allRows(query, model, scope, false);
     }
 
     /** 受权财务核对使用精确十进制，不缓存也不开放下载地址。 */
-    public QueryResult allRows(
-            SemanticQuery query, SemanticModel model, Scope scope, boolean exact) {
+    public QueryRows allRows(SemanticQuery query, SemanticModel model, Scope scope, boolean exact) {
         return measurements.request(
                 Path.ALL_ROWS,
                 () -> {
@@ -389,14 +389,16 @@ public final class QueryService implements Today {
                                                                     limit + 1,
                                                                     exact)))
                                     : compile(query, model, scope);
-                    return assessed(
-                            run(
+                    var result =
+                            assessed(
+                                    run(
+                                            compiled,
+                                            scope,
+                                            versions.version(compiled.dataSource()),
+                                            new Rows(limit, limit, exact, Kind.ALL_ROWS)),
                                     compiled,
-                                    scope,
-                                    versions.version(compiled.dataSource()),
-                                    new Rows(limit, limit, exact, Kind.ALL_ROWS)),
-                            compiled,
-                            scope);
+                                    scope);
+                    return new QueryRows(result, query.limit());
                 });
     }
 
@@ -406,7 +408,11 @@ public final class QueryService implements Today {
     }
 
     /** 保留本次编译的脱敏列键，避免后续分组使用展示名反查或再次编译。 */
-    public record AnalysisPage(QueryResult result, Set<String> maskedColumns) {}
+    public record AnalysisPage(QueryRows data, Set<String> maskedColumns) {
+        public QueryResult result() {
+            return data.result();
+        }
+    }
 
     public AnalysisPage analysisData(SemanticQuery query, Scope scope) {
         return measurements.request(
@@ -433,7 +439,7 @@ public final class QueryService implements Today {
                                             rows),
                                     compiled,
                                     scope);
-                    return new AnalysisPage(result, compiled.masks().keySet());
+                    return new AnalysisPage(new QueryRows(result, null), compiled.masks().keySet());
                 });
     }
 

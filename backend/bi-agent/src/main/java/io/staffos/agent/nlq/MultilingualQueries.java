@@ -351,26 +351,38 @@ public final class MultilingualQueries {
         if (!validOrder(request, previous, rank, groups, grain, metrics, calc)) {
             return null;
         }
+        Integer top = rank == null || rank.count() == 0 ? null : rank.count();
+        boolean ascending = rank != null && rank.ascending();
         var frame =
-                new QuestionFrame(
-                        metrics,
-                        groups,
-                        previous == null ? Map.of() : previous.filters(),
-                        previous == null ? Map.of() : previous.excluded(),
-                        previous == null ? List.of() : previous.thresholds(),
-                        Dates.of(range),
-                        range.relative(),
-                        range.n(),
-                        grain,
-                        compare,
-                        calc,
-                        rank == null || rank.count() == 0 ? null : rank.count(),
-                        rank != null && rank.ascending(),
-                        null,
-                        List.of(),
-                        previous == null
-                                ? Extra.NONE
-                                : Extra.NONE.withRows(previous.extra().rows()));
+                previous == null
+                        ? new QuestionFrame(
+                                metrics,
+                                groups,
+                                Map.of(),
+                                Map.of(),
+                                List.of(),
+                                Dates.of(range),
+                                range.relative(),
+                                range.n(),
+                                grain,
+                                compare,
+                                calc,
+                                top,
+                                ascending,
+                                null,
+                                List.of(),
+                                Extra.NONE)
+                        : previous.edit()
+                                .metrics(metrics)
+                                .dimensions(groups)
+                                .period(Dates.of(range), range.relative(), range.n())
+                                .grain(grain)
+                                .compare(compare)
+                                .calc(calc)
+                                .rank(top, ascending, null)
+                                .understood(List.of())
+                                .extra(previous.extra().withSorted(null))
+                                .build();
         return rank != null && rank.count() == 0 ? frame.sortedByValue(rank.ascending()) : frame;
     }
 

@@ -117,6 +117,7 @@ public final class AnalysisCalculations {
     /** 以当前身份取整页结果并追加计算列，不使用截断的预览行。 */
     public QueryResult result() {
         var page = queries.analysisData(query, scope);
+        // 分析台的窗口按用户选择的前 N 行计算，保留页面的截断标志。
         var raw = page.result();
         // 固定粒度、小计和合计会移除时间粒度。它们必须与主查询共用同一次解析的区间。
         var resolved = raw.lineage().resolvedTime();
@@ -129,7 +130,7 @@ public final class AnalysisCalculations {
             return raw;
         }
         List<Map<String, Object>> rows = new ArrayList<>();
-        raw.rows().forEach(r -> rows.add(new LinkedHashMap<>(r)));
+        page.data().pageRows().forEach(r -> rows.add(new LinkedHashMap<>(r)));
         var columns = new ArrayList<>(raw.columns());
         var warnings = new ArrayList<>(raw.warnings());
         for (var c : calculations) {
@@ -246,8 +247,8 @@ public final class AnalysisCalculations {
                     if (!page.maskedColumns().isEmpty()) {
                         throw invalid("分组维度对你脱敏，不能用于计算小计或固定值");
                     }
-                    var r = page.result();
-                    if (r.truncated()) {
+                    var r = page.data();
+                    if (!r.complete()) {
                         throw invalid("分组数量达到上限，请缩小筛选范围后再计算");
                     }
                     return new PivotSummary(k, r.rows());

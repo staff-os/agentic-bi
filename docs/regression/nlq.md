@@ -12,6 +12,8 @@
 
 ## 条件守恒
 
+修改已有查询从 `SemanticQuery.edit()`、`TimeSpec.edit()` 或 `QuestionFrame.edit()` 起步，EditorTest 确认修改入口不漏任何组成部分。新增协议字段须在 QuestionConservationTest 登记可执行的删除反例或豁免原因。直接构造查询和追问帧的位置受 `scripts/no-new-violations.mjs` 约束。用临时新增字段、额外排序、投影、明细及无法回放的派生式做反例，核对正确候选仍可采纳。LanguagePackTest 额外拦截后端生产 Java、JSON 中复制的题号和超过六个字符的固定问句字面量。
+
 修改问句解析、模型结果核对或查询结构时运行 QuestionConservationTest。它用替身模型返回改动过的查询，确认都不会被采纳：
 
 - **少一个条件**：逐类删除时间、范围、粒度、日期类型、对比、筛选、分组、门槛、公式、指标、条数和排名，并把“或者”改成“并且”。
@@ -21,11 +23,11 @@
 
 测试按 `SemanticQuery` 及其引用的各层 record 列出全部组成部分。新增字段后测试会失败并指出字段名，须补上对应用例，或写明豁免原因。固定题集没有覆盖的条件，把问法加到测试的 `MORE`。
 
-`LlmQuestionParser` 核对模型结果时，`Extra` 的内容整体比较，不得改成逐项列举。从已有的 `SemanticQuery`、`TimeSpec` 或 `QuestionFrame` 改写时使用 `edit()`，只写要改的部分，例如 `query.edit().filters(next).build()`，不要逐项手抄。构造器只用于解析和全新构造，产品代码中 `new SemanticQuery(` 和 `new QuestionFrame(` 的数量只减不增，写全限定类名同样计入。EditorTest 确认修改入口不漏任何组成部分。
+`LlmQuestionParser` 核对模型结果时，`Extra` 的内容整体比较，不得改成逐项列举。从已有查询或追问帧改写时使用 `withTime`、`withLimit`、`with`、`extended` 等方法，不要逐项手抄。产品代码中 `new SemanticQuery(` 和 `new QuestionFrame(` 的数量只减不增。
 
 修改追问合并（`FollowUps`）、直接改写（`QueryEdits`）、数据集选择（`DatasetPicker`）或输出要求（`OutputRequirements`）时运行 EditConservationTest：
 
-- **追问**：没有提到的条件保持不变。随之不再成立的条件，移除说明里必须写明，说不清时追问。只说“前2名”、没说方向也没换指标或分组时，沿用上一轮从高或从低取的方向。
+- **追问**：没有提到的条件保持不变。随之不再成立的条件，移除说明里必须写明，说不清时追问。上一轮从最低的取起，本轮只说“前2名”、没换指标或分组时，仍从最低的取起，明确说“最高”或“从高到低”才改变。
 - **直接改写**：除说到的部分外完全相同，否则不改。
 - **模型补充追问**：不能去掉或替换已有条件。
 - **选择数据集**：重新解析只能补回漏掉的条件，不能再丢条件。

@@ -66,22 +66,19 @@ public record SemanticQuery(
                                         || "calculated_value".equals(d.name()));
     }
 
-    /** 改写查询的唯一入口：只写要改的部分，其余自动保留，新增字段也不会漏。 */
+    /** 从当前查询起步，只有显式设置的字段才会改变。构建时经原构造器复制集合。 */
     public Editor edit() {
         return new Editor(this);
     }
 
-    /** 仅替换时间条件，保留筛选树、排序、投影和上限。 */
     public SemanticQuery withTime(TimeSpec next) {
         return edit().time(next).build();
     }
 
-    /** The same query with another row limit. */
     public SemanticQuery withLimit(int rows) {
         return edit().limit(rows).build();
     }
 
-    /** 从已有对象出发的修改，没有提到的部分保持不变。 */
     public static final class Editor {
         private String version;
         private @Nullable String dataset;
@@ -95,72 +92,72 @@ public record SemanticQuery(
         private @Nullable Integer limit;
         private @Nullable Options options;
 
-        private Editor(SemanticQuery from) {
-            version = from.version;
-            dataset = from.dataset;
-            metrics = from.metrics;
-            derived = from.derived;
-            dimensions = from.dimensions;
-            filters = from.filters;
-            having = from.having;
-            time = from.time;
-            orderBy = from.orderBy;
-            limit = from.limit;
-            options = from.options;
+        private Editor(SemanticQuery source) {
+            version = source.version();
+            dataset = source.dataset();
+            metrics = source.metrics();
+            derived = source.derived();
+            dimensions = source.dimensions();
+            filters = source.filters();
+            having = source.having();
+            time = source.time();
+            orderBy = source.orderBy();
+            limit = source.limit();
+            options = source.options();
         }
 
-        public Editor version(String next) {
-            version = next;
+        public Editor version(String value) {
+            version = value;
             return this;
         }
 
-        public Editor dataset(@Nullable String next) {
-            dataset = next;
+        public Editor dataset(@Nullable String value) {
+            dataset = value;
             return this;
         }
 
-        public Editor metrics(List<MetricRef> next) {
-            metrics = next;
+        public Editor metrics(List<MetricRef> value) {
+            metrics = value;
             return this;
         }
 
-        public Editor derived(List<Derived> next) {
-            derived = next;
+        public Editor derived(List<Derived> value) {
+            derived = value;
             return this;
         }
 
-        public Editor dimensions(List<DimensionRef> next) {
-            dimensions = next;
+        public Editor dimensions(List<DimensionRef> value) {
+            dimensions = value;
             return this;
         }
 
-        public Editor filters(@Nullable FilterNode next) {
-            filters = next;
+        public Editor filters(@Nullable FilterNode value) {
+            filters = value;
             return this;
         }
 
-        public Editor having(@Nullable FilterNode next) {
-            having = next;
+        public Editor having(@Nullable FilterNode value) {
+            having = value;
             return this;
         }
 
-        public Editor time(@Nullable TimeSpec next) {
-            time = next;
+        public Editor time(@Nullable TimeSpec value) {
+            time = value;
             return this;
         }
 
-        public Editor orderBy(List<OrderBy> next) {
-            orderBy = next;
+        public Editor orderBy(List<OrderBy> value) {
+            orderBy = value;
             return this;
         }
 
-        public Editor limit(@Nullable Integer next) {
-            limit = next;
+        public Editor limit(@Nullable Integer value) {
+            limit = value;
             return this;
         }
 
-        public Editor options(@Nullable Options next) {
-            options = next;
+        public Editor options(@Nullable Options value) {
+            options = value;
             return this;
         }
 

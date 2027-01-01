@@ -310,8 +310,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                         && java.util.Objects.equals(
                                 TimePhrases.grain(m.said().plain(), m.range(), m.said().hits()),
                                 actual.grain())
-                        && (top == null
-                                || top.equals(actual.top()) && m.ascending() == actual.ascending())
+                        && java.util.Objects.equals(top, actual.top())
+                        && (top == null || m.ascending() == actual.ascending())
                         && java.util.Objects.equals(m.said().conditions().rankedBy(), actual.by())
                         && Unsupported.stated(m.said(), actual, model, scope);
         return matches ? actual.extended(actual.extra().withCutoff(m.range())) : null;

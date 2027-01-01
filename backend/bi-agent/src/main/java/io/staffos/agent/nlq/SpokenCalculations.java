@@ -445,13 +445,7 @@ record SpokenCalculations(
                                         denom == null ? field : QuestionFrame.RATIO_COLUMN, true))
                         : List.<OrderBy>of();
         var query =
-                q.edit()
-                        .dataset(ds.key())
-                        .metrics(refs)
-                        .derived(derived)
-                        .having(null)
-                        .orderBy(order)
-                        .build();
+                q.edit().dataset(ds.key()).metrics(refs).derived(derived).orderBy(order).build();
         queries.compile(query, model, scope);
         List<String> hints = new ArrayList<>();
         hints.add("计算：" + plan.label());

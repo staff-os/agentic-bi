@@ -176,7 +176,7 @@ record ScopedReport(CatalogRequest request) {
         if (filter == null) {
             return parsed;
         }
-        var query = q.edit().filters(filter).having(null).build();
+        var query = q.edit().filters(filter).build();
         src.queries().compile(query, src.model(), src.scope());
         var hints = new ArrayList<>(parsed.frame().understood());
         hints.add("共同条件：" + request.describe(filter));

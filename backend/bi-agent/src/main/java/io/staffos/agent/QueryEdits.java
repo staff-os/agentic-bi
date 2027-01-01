@@ -134,9 +134,9 @@ final class QueryEdits {
 
     private SemanticQuery build() {
         return original.edit()
-                .metrics(List.copyOf(metrics))
+                .metrics(metrics)
                 .derived(derived)
-                .dimensions(List.copyOf(groups))
+                .dimensions(groups)
                 .filters(
                         clauses.isEmpty()
                                 ? null

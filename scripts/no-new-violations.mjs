@@ -14,8 +14,8 @@ const RULES = [
   { id: 'spotbugs-suppress', glob: '*.java', pattern: '@SuppressFBWarnings', why: 'fix the finding' },
   { id: 'checkstyle-off', glob: '*.java', pattern: 'CHECKSTYLE.OFF', why: 'follow the rule' },
   { id: 'jdbc-outside-engine', glob: 'backend/bi-agent/**/*.java', pattern: 'java.sql.', why: 'go through the query engine' },
-  { id: 'java-new-query', glob: 'backend/*/src/main/*.java', regex: 'new +([a-z]+\\.)*SemanticQuery\\(', why: '从已有查询改写时用 query.edit()，逐项手抄会漏掉新字段' },
-  { id: 'java-new-frame', glob: 'backend/*/src/main/*.java', regex: 'new +([a-z]+\\.)*QuestionFrame\\(', why: '从已有追问帧改写时用 frame.edit()，逐项手抄会漏掉新字段' },
+  { id: 'java-new-query', glob: 'backend/*/src/main/**/*.java', pattern: 'new ([[:alnum:]_.]+\\.)?SemanticQuery[[:space:]]*\\(', regex: true, why: '修改已有查询请使用 query.edit()' },
+  { id: 'java-new-frame', glob: 'backend/*/src/main/**/*.java', pattern: 'new ([[:alnum:]_.]+\\.)?QuestionFrame[[:space:]]*\\(', regex: true, why: '修改已有追问条件请使用 frame.edit()' },
   { id: 'ts-eslint-disable', glob: '*.ts*', pattern: 'eslint-disable', why: 'fix the lint error' },
   { id: 'ts-any', glob: '*.ts*', pattern: ': any', why: 'type it' },
   { id: 'ts-ignore', glob: '*.ts*', pattern: '@ts-', why: 'fix the type error' },
@@ -33,7 +33,7 @@ const base = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', r
 
 function count(ref, rule) {
   // Options before the pattern; the base commit or, for HEAD, the working tree with new files.
-  const args = ['grep', '-c', rule.regex ? '-E' : '-F', ...(ref ? [] : ['--untracked']), '-e', rule.regex ?? rule.pattern]
+  const args = ['grep', '-c', rule.regex ? '-E' : '-F', ...(ref ? [] : ['--untracked']), '-e', rule.pattern]
   if (ref) args.push(ref)
   args.push('--', rule.glob)
   try {
@@ -57,7 +57,7 @@ for (const rule of RULES) {
   console.log(`${mark} ${rule.id.padEnd(24)} ${String(before).padStart(4)} -> ${String(after).padStart(4)}`)
   if (after > before) {
     failed = true
-    console.error(`     ${rule.id}: ${after - before} new "${rule.pattern ?? rule.regex}" (${rule.why})`)
+    console.error(`     ${rule.id}: ${after - before} new "${rule.pattern}" (${rule.why})`)
   }
 }
 process.exit(failed ? 1 : 0)

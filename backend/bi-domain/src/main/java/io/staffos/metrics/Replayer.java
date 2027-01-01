@@ -1,6 +1,7 @@
 package io.staffos.metrics;
 
 import io.staffos.common.Scope;
+import io.staffos.query.QueryRows;
 import io.staffos.query.QueryService;
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
@@ -72,8 +73,8 @@ final class Replayer {
         List<Replay.Compared> split = List.of();
         Replay.Coverage coverage = null;
         if (dimension != null) {
-            QueryResult r = byDimension(model, metric, before, after, dimension, scope);
-            coverage = new Replay.Coverage(r.rows().size(), r.truncated());
+            QueryRows r = byDimension(model, metric, before, after, dimension, scope);
+            coverage = new Replay.Coverage(r.result().rowCount(), !r.complete());
             split =
                     pairs(r, metric).stream()
                             .sorted(before == null ? HIGHEST_VALUE_FIRST : LARGEST_DIFFERENCE_FIRST)
@@ -108,15 +109,14 @@ final class Replayer {
                         null,
                         null);
         List<MetricRef> metrics = List.of(new MetricRef(metric, caliber, null));
-        QueryResult r = queries.execute(query(metrics, List.of(), time), model, scope);
-        return values(r);
+        return values(queries.allRows(query(metrics, List.of(), time), model, scope));
     }
 
     /**
      * 上周按维度拆开的值，新旧口径在一条查询里算出，由数据库按维度原值配对。不能分别查询再按显示的名称配对：
      * 脱敏后不同的取值可能名称相同，分别取数时还可能被行数上限截在不同位置。
      */
-    private QueryResult byDimension(
+    private QueryRows byDimension(
             SemanticModel model,
             String metric,
             @Nullable String before,
@@ -185,7 +185,9 @@ final class Replayer {
     }
 
     /** 每行一个取值。名称相同的行是不同的取值，不能合并。 */
-    private static List<Replay.Compared> pairs(QueryResult r, String metric) {
+    private static List<Replay.Compared> pairs(QueryRows page, String metric) {
+        // 同一行内两侧已由数据库配对。只展示已读到的配对，覆盖范围随试算一起保存。
+        QueryResult r = page.result();
         String label = column(r, "dimension");
         String before =
                 r.columns().stream()
@@ -194,7 +196,7 @@ final class Replayer {
                         .findFirst()
                         .orElse(null);
         List<Replay.Compared> out = new ArrayList<>();
-        for (Map<String, Object> row : r.rows()) {
+        for (Map<String, Object> row : page.pageRows()) {
             out.add(
                     Replay.Compared.of(
                             String.valueOf(row.get(label)),
@@ -232,8 +234,8 @@ final class Replayer {
                 NO_CACHE);
     }
 
-    private static Map<String, Double> values(QueryResult r) {
-        String value = column(r, "metric");
+    private static Map<String, Double> values(QueryRows r) {
+        String value = column(r.result(), "metric");
         Map<String, Double> out = new LinkedHashMap<>();
         for (Map<String, Object> row : r.rows()) {
             out.put(String.valueOf(row.get("period")), number(row.get(value)));

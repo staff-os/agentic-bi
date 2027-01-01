@@ -229,12 +229,13 @@ class RelationBindingTest {
         var rel = bind(source, Mode.AT_EVENT, null);
         check.relation(source, admin, rel);
         var bound = rel.apply(source, "area", admin, fixture.permissions);
-        var result = fixture.service.allRows(fixture.service.parser().parse(QUERY), bound, admin);
-        assertThat(result.rows())
+        var page = fixture.service.allRows(fixture.service.parser().parse(QUERY), bound, admin);
+        assertThat(page.rows())
                 .containsExactlyInAnyOrder(
                         Map.of("area", "华东", "gmv", 40.0), Map.of("area", "华南", "gmv", 180.0));
-        assertThat(result.lineage().datasets()).contains("ds_trade", "customer_history");
-        assertThat(result.sql()).contains("valid_from <= f.dt", "f.dt < bi_related.valid_to");
+        assertThat(page.result().lineage().datasets()).contains("ds_trade", "customer_history");
+        assertThat(page.result().sql())
+                .contains("valid_from <= f.dt", "f.dt < bi_related.valid_to");
         assertThat(
                         fixture.service.values(
                                 "area",
@@ -282,10 +283,10 @@ class RelationBindingTest {
     void centsSurviveCompilationAndJdbcConversion() {
         db.update("UPDATE payment_day SET pay_amount=100000000000000000.01 WHERE payment_id=1");
         var q = fixture.service.parser().parse(QUERY.replace(",\"dimensions\":[\"area\"]", ""));
-        var result = fixture.service.allRows(q, model(), admin, true);
-        assertThat(result.rows().getFirst().get("gmv"))
+        var page = fixture.service.allRows(q, model(), admin, true);
+        assertThat(page.rows().getFirst().get("gmv"))
                 .isEqualTo(new BigDecimal("100000000000000180.01"));
-        assertThatThrownBy(() -> fixture.service.stored(result.resultId(), admin))
+        assertThatThrownBy(() -> fixture.service.stored(page.result().resultId(), admin))
                 .isInstanceOf(BiException.class);
     }
 }

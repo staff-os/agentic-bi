@@ -1,5 +1,6 @@
 package io.staffos.agent.tool;
 
+import io.staffos.query.QueryRows;
 import io.staffos.query.QueryService;
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
@@ -66,12 +67,13 @@ public final class DrilldownTool implements AnalysisTool {
                         List.of(),
                         MAX_VALUES,
                         null);
-        QueryResult r = queries.page(q, call.scope());
+        QueryRows page = queries.page(q, call.scope());
+        QueryResult r = page.result();
         String dimCol = r.columns().get(0).name();
         String dimLabel = r.columns().get(0).label();
         OutputColumn mcol =
                 r.columns().stream().filter(c -> c.name().equals(metric)).findFirst().orElseThrow();
-        if (r.truncated()) {
+        if (!page.complete()) {
             return tooMany(dimension, dimLabel, r);
         }
         String format = mcol.format() == null ? "number" : mcol.format();
@@ -82,7 +84,7 @@ public final class DrilldownTool implements AnalysisTool {
         List<Map<String, Object>> rows = new ArrayList<>();
         double total = 0;
         double scale = 1;
-        for (Map<String, Object> row : r.rows()) {
+        for (Map<String, Object> row : page.rows()) {
             double cur = MetricChangeTool.num(row.get(metric));
             double prev = MetricChangeTool.num(row.get(metric + "_" + compare + "_prev"));
             double delta =

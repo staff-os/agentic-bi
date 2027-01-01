@@ -4,11 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.SemanticQuery.MetricRef;
+import io.staffos.query.protocol.SemanticQuery.Options;
+import io.staffos.query.protocol.SemanticQuery.OrderBy;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.semantic.model.SemanticModel;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -112,6 +117,7 @@ class QuestionConservationTest {
     /** 查询结构新增字段时在这里失败，必须补上删除方式或写明豁免原因。 */
     @Test
     void everyPartOfAQueryIsDroppedOrExempt() {
+        assertThat(EXEMPT.values()).allSatisfy(reason -> assertThat(reason).isNotBlank());
         var registered = new ArrayList<>(DROPPED.keySet());
         registered.addAll(INVENTED.keySet());
         registered.addAll(EXEMPT.keySet());
@@ -298,20 +304,34 @@ class QuestionConservationTest {
         var time = q.time();
         if (time != null) {
             out.put("时间", q.edit().time(null).build());
-            if (time.grain() != null) {
-                out.put("时间粒度", q.withTime(time.edit().grain(null).build()));
+            var grain = time.grain();
+            var range = time.range();
+            var compare = time.compare();
+            var days = time.days();
+            if (grain != null) {
+                out.put("时间粒度", q.withTime(time(time, null, range, compare, days)));
             }
-            if (time.range() != null) {
-                out.put("时间范围", q.withTime(time.edit().range(null).build()));
+            if (range != null) {
+                out.put("时间范围", q.withTime(time(time, grain, null, compare, days)));
             }
-            if (!time.compare().isEmpty()) {
-                out.put("对比", q.withTime(time.edit().compare(List.of()).build()));
+            if (!compare.isEmpty()) {
+                out.put("对比", q.withTime(time(time, grain, range, List.of(), days)));
             }
-            if (time.days() != null) {
-                out.put("日期类型", q.withTime(time.edit().days(null).build()));
+            if (days != null) {
+                out.put("日期类型", q.withTime(time(time, grain, range, compare, null)));
             }
         }
         return out;
+    }
+
+    private static TimeSpec time(
+            TimeSpec from,
+            @Nullable String grain,
+            TimeSpec.@Nullable TimeRange range,
+            List<String> compare,
+            @Nullable String days) {
+        return new TimeSpec(
+                from.field(), grain, range, compare, from.timezone(), from.calendar(), days);
     }
 
     /** 逐个删掉条件树的叶子，只剩一个子条件时去掉外层。 */
@@ -347,5 +367,56 @@ class QuestionConservationTest {
         var next = new ArrayList<>(list);
         next.remove(index);
         return next;
+    }
+
+    @Test
+    void independentlyDropsGrainRollupAndProjection() {
+        var base = ((ParseOutcome.Understood) RULES.parse("上周GMV", MODEL, SAM)).query();
+        var time = base.time();
+        var daily = base.withTime(new TimeSpec(null, "day", time.range(), List.of(), null, null));
+        var listing = daily.edit().options(new Options("detail", null, "prefer", null)).build();
+        var ref =
+                new MetricRef(
+                        "gmv", null, null, new SemanticQuery.Projection("subset", "channel", "直播"));
+        var subset = base.edit().metrics(List.of(ref)).build();
+        assertThat(drops(daily)).containsEntry("时间粒度", base);
+        assertThat(listing.edit().options(null).build()).isEqualTo(daily);
+        assertThat(subset.edit().metrics(base.metrics()).build()).isEqualTo(base);
+        assertThat(QuestionFrame.fromQuery(base, List.of()).replays(daily)).isFalse();
+        assertThat(QuestionFrame.fromQuery(daily, List.of()).replays(listing)).isFalse();
+        assertThat(QuestionFrame.fromQuery(base, List.of()).replays(subset)).isFalse();
+    }
+
+    /** 次级排序或派生表达式即使可以编译，无法无损还原也不能采用。 */
+    @Test
+    void modelCannotSmuggleSecondaryOrderingOrAnUnrepresentableExpression() {
+        String plain = "上周华东各渠道GMV前3名";
+        String incomplete = "上周华东各渠道卖了多少钱前3名";
+        var base = ((ParseOutcome.Understood) RULES.parse(plain, MODEL, SAM)).query();
+        assertThat(answer(incomplete, base))
+                .isInstanceOfSatisfying(
+                        ParseOutcome.Understood.class,
+                        accepted -> assertThat(accepted.source()).isEqualTo("model"));
+        var secondary =
+                base.edit()
+                        .orderBy(List.of(base.orderBy().getFirst(), new OrderBy("channel", false)))
+                        .build();
+        var calculation =
+                base.edit()
+                        .derived(
+                                List.of(
+                                        new SemanticQuery.Derived(
+                                                "relative_to_avg", "vs_average(gmv)")))
+                        .build();
+        for (var candidate : List.of(secondary, calculation)) {
+            F.queries.compile(candidate, MODEL, SAM);
+            assertThat(answer(incomplete, candidate))
+                    .as(candidate.toString())
+                    .isInstanceOf(ParseOutcome.Clarify.class);
+            assertThat(answer(plain, candidate))
+                    .isInstanceOfSatisfying(
+                            ParseOutcome.Understood.class,
+                            fallback -> assertThat(fallback.query()).isEqualTo(base));
+        }
     }
 }

@@ -2,6 +2,20 @@
 
 接口测试环境、后端并行验证、CI、预检、镜像发布和研发技能。通用门禁和其他领域见[仓库协作指南](../../AGENTS.md)。
 
+## 跨领域红线与检查
+
+| 红线 | 强制检查 | 仍需审查 |
+| --- | --- | --- |
+| 租户与权限 | ArchitectureTest、TenantIsolationTest、SharedResultsApiTest | 新错误文案与数据泄露风险 |
+| 先确认再取数 | ChoiceReplayTest、QuestionConservationTest | 新入口须证明未确认时查询次数为零 |
+| 不写特判 | LanguagePackTest、check-agents.test.mjs | 改写、拆句和无法机械识别的业务专名 |
+| 计算口径 | ArchitectureTest、DrilldownTest、MetricApiTest | 新计算入口须核对完整集或明确限制 |
+| 敏感内容不入库 | gitleaks、check-agents.test.mjs | 未登记材料、业务原文、二进制和改写的内容 |
+| 测试隔离 | test-server.test.ts、deploy-test.test.mjs | 仅靠审查确认新增依赖采用隔离库及回环替身 |
+| 契约与快照 | ApiContractTest、CompilerSnapshotTest、java-check.test.mjs | 核对预期差异与可空语义 |
+
+运行 `node --test scripts/check-agents.test.mjs` 和 `node scripts/check-agents.mjs`。每条红线须唯一对应一行，检查列要列出有效测试或标明「仅靠审查」。在测试机的预检环境设置 `BI_BLIND_FINGERPRINTS` 指向仓库外的摘要清单。配置后清单缺失、为空、格式不合法、匹配封存文件或问句时均阻断，只报告文件位置。公开 CI 仅使用仓库内规则。
+
 ## 红线与检查手段
 
 [跨领域红线](../../AGENTS.md#3-跨领域红线)目前由下列检查强制执行。新增红线时在这里补一行，没有自动检查的写明“仅靠审查”。“部分”表示只覆盖已写的用例，新入口仍须人工核对。
@@ -14,11 +28,11 @@
 | 不忽略条件，不擅自增加限制 | QuestionConservationTest | 覆盖单轮问句的模型结果。追问和数据集选择只有各自的用例 |
 | 确认前不执行结果查询 | ChoiceReplayTest | 部分 |
 | 词表放入语言资源 | LanguagePackTest | 充分 |
-| 不按题号、原句、业务专名写分支 | 无 | 仅靠审查 |
+| 不按题号、原句、业务专名写分支 | LanguagePackTest，检查固定题号和较长问句 | 部分 |
 | 冻结题集、标注和期望不按结果修改 | 无 | 仅靠审查 |
-| 贡献度、合计和试算读取全部行 | DrilldownTest、MetricApiTest、VerifiedQuestionServiceTest、DashboardRowsTest | 部分 |
+| 贡献度、合计和试算读取全部行 | QueryRowsTest、ArchitectureTest、DrilldownTest、MetricApiTest、VerifiedQuestionServiceTest、DashboardRowsTest | 部分 |
 | 凭据不入库 | gitleaks，推送前和 CI 各执行一次 | 充分 |
-| 业务行、模型权重、盲测题目与成绩不入库 | 无 | 仅靠审查 |
+| 业务行、模型权重、盲测题目与成绩不入库 | 预检比对外部盲测材料摘要 | 部分 |
 | 会话原文不进入信号、候选、审计或外部索引 | LearningApiTest、SettlementCardApiTest | 部分 |
 | 测试不连接真实供应商或收件人 | 无 | 仅靠审查 |
 | 接口与 SQL 快照先审阅差异 | ApiContractTest、CompilerSnapshotTest | 充分 |
@@ -65,6 +79,8 @@
 修改 `scripts/deliver.mjs` 时运行 `node --test scripts/deliver.test.mjs`，并对一个开放和一个已合并的 PR 只读核对 `live().read()` 的结果。覆盖起步时已落后、合并后中断再执行、同一提交重复申请复审三种情况。必需检查没有上报、审查对应旧提交、合并状态未知都只能继续等待，不能当作通过。
 
 交付回执覆盖同提交检查、合并树的文件内容与模式、改名和删除，以及该合并提交对应的主线 CI 和 API、Web 镜像摘要。使用 `--inspect` 只读核对真实 PR 的开放和合并状态。
+
+对已配置的测试机运行 `node scripts/deploy-test.mjs evidence`，检查部署中、恢复中、日志改动、实例重启、首页变化、证据过期和非目标版本。回执只为与合并提交和两份发布镜像均一致的有效验收标明已验证。
 
 ## 预检、钩子与 Maven 预取
 

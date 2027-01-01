@@ -186,7 +186,7 @@ record ProjectionTurn(
             return false;
         }
         var restored = t.edit().range(targetTime.range()).build();
-        return target.equals(q.edit().time(restored).build());
+        return target.equals(q.withTime(restored));
     }
 
     private boolean requested(EditHistory state, String text, Scope scope) {

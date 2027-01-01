@@ -305,7 +305,7 @@ public class AnswerEvidence {
                             dates.timezone(),
                             dates.calendar(),
                             t == null ? null : t.days());
-            return new Fixed(q.edit().time(locked).build(), dates);
+            return new Fixed(q.withTime(locked), dates);
         } catch (RuntimeException missing) {
             return null;
         }
