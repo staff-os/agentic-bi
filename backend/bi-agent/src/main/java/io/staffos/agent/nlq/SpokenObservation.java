@@ -27,6 +27,9 @@ record SpokenObservation(String field, Kind kind, String unit) {
             LEXICON.expand("(?:为空|空白|没填(?:写)?|未填(?:写)?|{{observed.empty}}|没有填写?)");
     private static final String KNOWN =
             "(?:有值|非空|不为空|已填(?:写)?|有填写?|填了|已登记|已记录|有登记|有记录|(?:留下了|有)有效数值)";
+    static final Pattern PRESENCE =
+            Pattern.compile(
+                    ABSENT + "|" + KNOWN + "|" + LEXICON.expand("(?:{{observed.operator}})零"));
     private static final String ZERO = LEXICON.expand("(?:{{observed.operator}})(?:零|0)");
     private static final Pattern TEST =
             Pattern.compile(
