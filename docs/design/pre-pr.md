@@ -18,7 +18,7 @@ node scripts/pre-pr.mjs --install-shared bi-test
 - 只想让单个工作树使用另一台测试机时，在该工作树执行 `node scripts/pre-pr.mjs --install 测试机SSH别名`，它的设置优先于共享配置。该方式需要启用 extensions.worktreeConfig。
 - 停用共享入口时，删除 `git rev-parse --git-common-dir` 下的 `hooks/pre-push`，再执行 `git config --file 该目录/config --unset bi.preprHost`。
 
-测试机的临时目录必须可执行脚本。测试机需 Git、Node 24、npm、Python 3、JDK 21、Bash、flock（util-linux）、unzip 或 tar、Docker、Chromium 系统依赖、yamllint 1.35.1、codespell 2.4.1、Gitleaks 8.28 和 actionlint。可在测试账号的 `~/.config/bi-pre-pr/env` 设置 PATH、JAVA_HOME、Maven、Playwright 缓存路径，以及可选的 `BI_PRE_PR_LOCK`（默认 `$HOME/.cache/bi-pre-pr.lock`）和 `BI_PRE_PR_LOCK_TIMEOUT`（等待锁超时秒数）。不要写入令牌。每次使用新的临时目录和动态分配的空闲回环端口，不复用旧服务、JAR、dist 或浏览器报告。
+测试机的临时目录必须可执行脚本。测试机需 Git、Node 24、npm、Python 3、JDK 21、Bash、flock 和 unshare（util-linux）、ip（iproute2）、unzip 或 tar、Docker、Chromium 系统依赖、yamllint 1.35.1、codespell 2.4.1、Gitleaks 8.28 和 actionlint。可在测试账号的 `~/.config/bi-pre-pr/env` 设置 PATH、JAVA_HOME、Maven、Playwright 缓存路径，以及可选的 `BI_PRE_PR_LOCK`（默认 `$HOME/.cache/bi-pre-pr.lock`）和 `BI_PRE_PR_LOCK_TIMEOUT`（等待锁超时秒数）。不要写入令牌。每次使用新的临时目录和动态分配的空闲回环端口，不复用旧服务、JAR、dist 或浏览器报告。
 
 ## 使用
 
@@ -40,6 +40,7 @@ node scripts/pre-pr.mjs --create "变更标题" ../pr-body.md
 - 发起新预检前会加本地仓库锁同步 `origin/main`（避免多工作树并发 `git fetch` 争锁），要求当前 `HEAD` 已包含最新主线，暂存区、工作区和未跟踪文件均干净。遇到冲突先处理，不自动改写提交。删除和标签推送不触发分支预检，混合推送中出现非 `HEAD` 分支则停止。
 - 改了后端代码时，`--quick` 会编译并对改动的模块运行 SpotBugs，约一分钟，使用 `JAVA_HOME` 指向的 JDK 21。也可以单独执行 `node scripts/java-check.mjs`。最常见的命中是对同一个可空访问器先判空再调用一次，改为先取局部变量再判空使用。
 - 一个 PR 新增的产品代码上限为 1000 行，测试、文档、生成文件和删除的代码不计入。超过时拆成可以分别评审和回滚的 PR。确实不能拆分时，在任一提交信息末尾单独写一行 `Large-Change: 原因`，原因会随合并提交保留。`--quick` 还会计入尚未提交的改动，预检和 CI 只看已提交的内容。
+- 获准推送和建 PR 后，可用 `node scripts/deliver.mjs "变更标题" ../pr-body.md` 一次完成预检、推送、建 PR，并等待检查和审查。加上 `--merge` 时会在通过后合并，再核对主线检查和镜像发布，只在获准合并时使用。说明见[自动交付](codex-delivery.md#自动交付命令)。
 - 显式 `auto` 和 `full` 总是重新运行。钩子和建 PR 命令优先复用同一测试机、同一候选的最新成功报告。若预检期间或复核时 `origin/main` 仅做无冲突快进推进，且未修改当前分支触及的同名文件，也未修改门禁、构建或静态检查定义（含工作流、预检脚本、`config/`、`backend/verify.mjs`、`pom.xml` 及前端/E2E 构建与检查配置），则允许保留或沿用本次通过结果（合并前仍由 GitHub 同步主线与必需检查把关）；出现合并冲突、同文件改动、上述门禁或构建配置变更、非快进变更或候选提交变化时均拒绝放行并要求同步主线重跑。推送失败应先查原始失败任务，修复后重新检查。
 - 仅在 GitHub 账号为 staff-os、远端功能分支与候选匹配且主线满足上述一致或安全推进条件时，建 PR 命令才会复用同源开放 PR 或创建到 staff-os/agentic-bi 的 main。新 PR 正文自动追加候选与基线（若主线已安全推进会一并标注）。已有 PR 不会被覆盖。正文需自行列出专项、跳过和风险。
 - 本地钩子无法接管网页创建、直接调用 gh 或 API、未安装的克隆以及显式绕过钩子的操作。Codex 交付必须走上述入口，GitHub 的必需检查继续独立把关。不要把本地报告视为服务端授权。
@@ -66,7 +67,7 @@ node scripts/pre-pr.mjs --create "变更标题" ../pr-body.md
 
 公共检查通过后，后端验证、前端、浏览器准备和按需评测并行执行。前端按 `npm ci → npm run build → npm run check` 排列，两个 TypeScript 编译步骤不会同时写同一增量文件。只需构建前端的任务仍按上表执行。
 
-后端整个打包步骤成功后通过进程消息确认 JAR 就绪。编排器还要收到前端构建成功、浏览器准备完成并核实两份产物，才会启动八个分片。分片可与测试和静态分析重叠执行。每片在启动前动态向系统申请 4 个互不重复且 IPv4/IPv6 均空闲的回环端口（并在释放探测句柄后再启动服务），空闲时领取下一片。分片失败仍会汇总其余结果，所有已启动任务退出后才清理副本。任何必需检查失败都不能放行，浏览器已通过也一样。
+后端整个打包步骤成功后通过进程消息确认 JAR 就绪。编排器还要收到前端构建成功、浏览器准备完成并核实两份产物，才会启动八个分片。分片可与测试和静态分析重叠执行。每片在只有回环网卡的独立网络命名空间中运行，避免后端 Docker 测试或同机其他容器增删网卡时，Chromium 以 `ERR_NETWORK_CHANGED` 中断请求、页面缺少样式。非 root 账号需允许创建用户命名空间，创建失败时该分片直接失败。每片在启动前动态向系统申请 4 个互不重复且 IPv4/IPv6 均空闲的回环端口（并在释放探测句柄后再启动服务），空闲时领取下一片。分片失败仍会汇总其余结果，所有已启动任务退出后才清理副本。任何必需检查失败都不能放行，浏览器已通过也一样。
 
 可见 CPU 数至少 32 且内存上限至少 64 GiB 的测试机默认启用[后端分组](backend-verification.md#预检并行模式)，其他机器沿用后端常规模式。浏览器默认同时跑 4 片，为数据库初始化和前端测试保留资源。可在测试账号环境文件中设置 `BI_PRE_PR_BROWSER_WORKERS` 为 1 到 8，改变并发上限不会减少场景。共享主机不要仅按 CPU 数开满并发。
 

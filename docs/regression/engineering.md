@@ -18,13 +18,21 @@
 
 ## 预检并发
 
-修改[预检并发](../design/pre-pr.md#并发和耗时)时，在同一测试机对照完整检查的逐项结果。前后端本轮构建成功才可启动浏览器，打包成功不能代替测试成功，晚返回的失败必须阻断交付。后端多进程只允许在 clean 的 CI 副本中追加本轮探针数据，复核各模块的 Surefire、Docker、JaCoCo、SpotBugs 和浏览器分片并集。
+修改[预检并发](../design/pre-pr.md#并发和耗时)时，在同一测试机对照完整检查的逐项结果。前后端本轮构建成功才可启动浏览器，打包成功不能代替测试成功，晚返回的失败必须阻断交付。浏览器分片须经 `loopbackOnly` 与宿主网卡隔离：同机容器增删网卡会让 Chromium 丢失样式表，进度条等无文字元素高度变为 0，表现为偶发不可见，不得改用重试或加长超时。后端多进程只允许在 clean 的 CI 副本中追加本轮探针数据，复核各模块的 Surefire、Docker、JaCoCo、SpotBugs 和浏览器分片并集。
 
 新增或升级测试数据库容器时，[数据目录放在内存](../design/backend-verification.md#预检并行模式)，并核对新镜像的数据路径与运行用户。不得改为跨测试类或跨预检复用容器。
 
 ## 提交前 Java 检查与 PR 规模
 
 修改 `scripts/java-check.mjs` 时运行 `node --test scripts/java-check.test.mjs`，并在一个后端模块里临时写入“先判空再重复调用可空访问器”，确认命令失败且指出正确行号，删除后恢复通过。读到的条数必须与报告里的 `total_bugs` 一致，报告缺失、残缺或格式变化都要报错，不能当作没有问题。修改 `scripts/pr-size.mjs` 时运行 `node --test scripts/pr-size.test.mjs`。
+
+## 测试环境部署
+
+修改 `scripts/deploy-test.mjs` 或 `deploy/test` 时，在 Linux 运行 `node --test scripts/deploy-test.test.mjs`，并在测试机实跑部署、升级、验收失败自动恢复和手动回滚。故障演练要让新版本改动数据后再失败，确认版本和数据都已恢复。不得影响测试机上的其他环境，不得输出密钥。
+
+## 自动交付
+
+修改 `scripts/deliver.mjs` 时运行 `node --test scripts/deliver.test.mjs`，并对一个开放和一个已合并的 PR 只读核对 `live().read()` 的结果。覆盖起步时已落后、合并后中断再执行、同一提交重复申请复审三种情况。必需检查没有上报、审查对应旧提交、合并状态未知都只能继续等待，不能当作通过。
 
 ## 预检、钩子与 Maven 预取
 

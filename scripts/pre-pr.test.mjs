@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { evaluateDrift, guards, matches, remoteCommand, shouldCheck, withLocalLock } from './pre-pr.mjs'
-import { allocatePorts, pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
+import { allocatePorts, loopbackOnly, pipeline, plan, runShards, scenarios, summarizeTests, requireTests, verifySelection } from './pre-pr-run.mjs'
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40), zero = '0'.repeat(40)
 
@@ -76,6 +76,32 @@ test('分片并发有上限，快片继续领取任务，失败也要等在途�
   await rejected
   assert.equal(active, 0)
   for (const value of [0, 9, NaN, 1.5]) await assert.rejects(runShards(value, async () => {}))
+})
+
+test('浏览器分片只能看到回环网卡，回环服务照常可用', t => {
+  const [cmd, args] = loopbackOnly('node', ['a b.ts', '--shard', '1/8'], 0)
+  assert.equal(cmd, 'unshare')
+  assert.deepEqual(args.slice(-4), ['node', 'a b.ts', '--shard', '1/8'])
+  assert.equal(args.includes('--map-root-user'), false)
+  assert.equal(loopbackOnly('node', [], 1000)[1].includes('--map-root-user'), true)
+
+  const probe = spawnSync(...loopbackOnly('true', []))
+  if (probe.error || probe.status !== 0) return t.skip('当前系统不允许创建网络命名空间')
+  const script = `
+    const server = require('node:http').createServer((_, res) => res.end('ok')).listen(0, '127.0.0.1', async () => {
+      const text = await (await fetch('http://localhost:' + server.address().port)).text()
+      const links = require('node:fs').readFileSync('/proc/net/dev', 'utf8').match(/^ *[^ :|]+(?=:)/gm).map(v => v.trim())
+      console.log(JSON.stringify({ text, links }))
+      server.close()
+    })`
+  const result = spawnSync(...loopbackOnly(process.execPath, ['-e', script]), { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const { text, links } = JSON.parse(result.stdout)
+  assert.equal(text, 'ok')
+  // 内核可能自带未启用的隧道设备，宿主的网卡（eth、docker、veth）一律不能出现。
+  assert.ok(links.includes('lo'))
+  assert.deepEqual(links.filter(name => /^(eth|en|docker|br-|veth)/.test(name)), [])
+  assert.equal(spawnSync(...loopbackOnly('sh', ['-c', 'exit 7'])).status, 7)
 })
 
 test('预检多进程只允许干净构建与 CI 测试配置同时使用', () => {

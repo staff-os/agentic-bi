@@ -115,7 +115,7 @@ export function shouldCheck(input, head) {
   return branch
 }
 
-export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|\.gitleaks\.toml$|config\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene|publish-gate|sync-skills|pr-size)|backend\/(?:verify\.mjs$|mvnw(?:\.cmd)?$|\.mvn\/|(?:[^/]+\/)?pom\.xml$)|frontend\/(?:package(?:-lock)?\.json$|eslint\.config\.|tsconfig[^/]*\.json$|vite\.config\.|vitest\.config\.|\.prettierrc)|e2e\/(?:scripts\/|support\/|agent-eval\/|package(?:-lock)?\.json$|cucumber\.config\.|test-env\.|eslint\.config\.|tsconfig[^/]*\.json$|\.prettierrc))/
+export const GATE_DRIFT_PATHS = /^(?:\.github\/|\.githooks\/|\.gitleaks\.toml$|config\/|scripts\/(?:pre-pr|prepare-maven|no-new-violations|check-agents|check-text-hygiene|publish-gate|sync-skills|pr-size|deliver|deploy-test)|backend\/(?:verify\.mjs$|mvnw(?:\.cmd)?$|\.mvn\/|(?:[^/]+\/)?pom\.xml$)|frontend\/(?:package(?:-lock)?\.json$|eslint\.config\.|tsconfig[^/]*\.json$|vite\.config\.|vitest\.config\.|\.prettierrc)|e2e\/(?:scripts\/|support\/|agent-eval\/|package(?:-lock)?\.json$|cucumber\.config\.|test-env\.|eslint\.config\.|tsconfig[^/]*\.json$|\.prettierrc))/
 
 export function evaluateDrift(mainPaths, branchPaths, hasConflict) {
   if (hasConflict) return { ok: false, reason: '与最新 origin/main 存在合并冲突' }
@@ -356,7 +356,7 @@ function reusableReport(saved, state) {
   return { ok: true, drifted: saved.base !== state.main, base: saved.base, currentBase: state.main, paths }
 }
 
-function gate(mode, reuse, expectedHead) {
+export function gate(mode, reuse, expectedHead) {
   const state = localState(expectedHead)
   const dir = join(git('rev-parse', '--absolute-git-dir'), 'pre-pr')
   mkdirSync(dir, { recursive: true })
@@ -454,7 +454,7 @@ export function main([command = '--auto', ...args]) {
   if (command === '--quick' && !args.length) {
     for (const task of [['scripts/check-text-hygiene.mjs'], ['scripts/check-agents.mjs'], ['scripts/sync-skills.mjs', '--check'], ['scripts/no-new-violations.mjs', 'origin/main'],
       ['--test', 'scripts/check-agents.test.mjs', 'scripts/codex-review.test.mjs', 'scripts/pre-pr.test.mjs',
-        'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs', 'scripts/pr-size.test.mjs', 'scripts/java-check.test.mjs'],
+        'scripts/publish-gate.test.mjs', 'scripts/sync-skills.test.mjs', 'scripts/pr-size.test.mjs', 'scripts/java-check.test.mjs', 'scripts/deliver.test.mjs', 'scripts/deploy-test.test.mjs'],
       ['scripts/java-check.mjs', 'origin/main'], ['scripts/pr-size.mjs', 'origin/main', '--pending']]) {
       execFileSync(process.execPath, task, { stdio: 'inherit' })
     }

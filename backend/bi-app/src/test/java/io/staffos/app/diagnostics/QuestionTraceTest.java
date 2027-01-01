@@ -2,6 +2,9 @@ package io.staffos.app.diagnostics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -123,6 +126,42 @@ class QuestionTraceTest {
             service.close();
             meters.close();
         }
+    }
+
+    @Test
+    void failuresCausedByShutdownAreNotCountedAsTransport() throws Exception {
+        var sending = new CountDownLatch(1);
+        // 关闭客户端引起的连接错误可能先于中断到达发送线程，这里固定这个先后顺序。
+        var broken = mock(JsonMapper.class);
+        when(broken.writeValueAsBytes(any()))
+                .thenAnswer(call -> {
+                    sending.countDown();
+                    try {
+                        new CountDownLatch(1).await();
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException("连接已关闭", e);
+                    }
+                    return new byte[0];
+                });
+        var sink =
+                new TraceSink(
+                        meters,
+                        broken,
+                        "http://127.0.0.1:1/v1/traces",
+                        "",
+                        "100",
+                        "false",
+                        "false",
+                        "",
+                        "");
+        sink.send(new QuestionTrace.Key(TRACE, "0123456789abcdef", true), List.of());
+        assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
+        sink.stop();
+        await().timeout(5, TimeUnit.SECONDS)
+                .untilAsserted(() ->
+                        assertThat(meters.counter("bi.trace.dropped", "reason", "shutdown").count())
+                                .isOne());
+        assertThat(meters.counter("bi.trace.dropped", "reason", "transport").count()).isZero();
     }
 
     @Test
