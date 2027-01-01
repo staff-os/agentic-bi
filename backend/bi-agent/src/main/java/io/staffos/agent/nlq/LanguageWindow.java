@@ -162,8 +162,16 @@ record LanguageWindow(
                 grain);
     }
 
+    // 保留窗口线索，即使数量或单位尚不能由 PERIOD 解析，也不能丢掉时间要求。
+    private static final Pattern ROLLING_CUE =
+            words(
+                    FOREIGN.rx("rolling.start")
+                            + "|"
+                            + FOREIGN.rx("rolling.qualifier")
+                            + "|(?:近|过去)(?=\\s*[0-9])");
+
     static boolean mentionsPeriod(String text) {
-        return PERIOD.matcher(text).find();
+        return PERIOD.matcher(text).find() || ROLLING_CUE.matcher(text).find();
     }
 
     /** 仅统一完整日期区间的连接词，其余条件交给原有的多期间和不完整日期校验。 */
@@ -183,7 +191,7 @@ record LanguageWindow(
                 return null;
             }
             var result = range(term, now);
-            return term.find() ? null : result;
+            return mentionsPeriod(term.replaceFirst(" ")) ? null : result;
         } catch (DateTimeException | NumberFormatException invalid) {
             return null;
         }

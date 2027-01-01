@@ -393,6 +393,42 @@ class SemanticIntentInputTest {
         assertThat(follow("不看工作日，改看休息日", frame, "\"days\":\"offday\"").grain()).isEqualTo("month");
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "sales last 1000 days",
+                "sales last 0 days",
+                "sales last five weeks",
+                "sales past 9999 months"
+            })
+    void unresolvedWindowsCannotDisappear(String text) {
+        assertThatThrownBy(() ->
+                        IntentTimeVerifier.verify(
+                                text,
+                                null,
+                                Turn.NEW,
+                                false,
+                                DemoModel.steward("sam"),
+                                () -> LocalDate.of(2026, 12, 15)))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text + " or last month", "last_month"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "business days excluding a region",
+                "business days except one city",
+                "business days without returns"
+            })
+    void unrelatedExclusionsCannotNegateTheCalendar(String conditions) {
+        var text = "sales last month on " + conditions;
+        assertThat(verify(text, "last_month", ",\"days\":\"workday\"").days()).isEqualTo("workday");
+        assertThatThrownBy(() -> verify(text, "last_month"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();

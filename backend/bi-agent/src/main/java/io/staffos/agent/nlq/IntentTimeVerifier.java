@@ -45,7 +45,12 @@ final class IntentTimeVerifier {
     private static final Vocabulary TIME_WORDS = Vocabulary.of("time");
     private static final Pattern GRAIN_WORD = LanguageWindow.words(TIME_WORDS.rxGroup("grain"));
     private static final Pattern EXCLUDE =
-            LanguageWindow.words(Vocabulary.of("conditions").rx("filter.exclude") + "|not");
+            LanguageWindow.words(
+                    "(?:"
+                            + Vocabulary.of("conditions").rx("filter.exclude")
+                            + "|not)\\s+(?:the\\s+)?(?:"
+                            + TIME_WORDS.rxGroup("calendarKind")
+                            + ")");
     private static final Pattern TREND_CUE = LanguageWindow.words(TIME_WORDS.rx("series.trend"));
     private static final Pattern MONTH_CUE = monthCuePattern();
     private static final String REMOVE = "(?:去掉|取消|不看|不要)(?:之前|刚才|原来)?的?(?:那个|这个)?";
@@ -295,7 +300,7 @@ final class IntentTimeVerifier {
         while (day.find()) {
             kinds.add(TIME_WORDS.meaning("calendarKind", day.group()));
         }
-        if (kinds.size() > 1 || !kinds.isEmpty() && EXCLUDE.matcher(question).find()) {
+        if (kinds.size() > 1 || EXCLUDE.matcher(question).find()) {
             throw new VerificationException("请明确唯一的日历口径");
         }
         return kinds.isEmpty() ? null : kinds.getFirst();
