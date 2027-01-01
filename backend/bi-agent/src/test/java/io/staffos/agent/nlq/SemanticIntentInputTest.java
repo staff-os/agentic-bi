@@ -357,6 +357,19 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @Test
+    void unsupportedReferenceCannotDisappearFromAnOtherwiseValidPeriod() {
+        String text = "本季度销售额比上季度";
+        assertThatThrownBy(() -> verify(text, "this_quarter"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "this_quarter", ",\"compare\":\"yoy\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(verify("本月销售额比上个月", "this_month", ",\"compare\":\"mom\"").compare())
+                .isEqualTo("mom");
+        assertThatThrownBy(() -> verify("销售额环比", "last_week"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();

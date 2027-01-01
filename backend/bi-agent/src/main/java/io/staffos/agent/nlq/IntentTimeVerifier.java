@@ -205,6 +205,10 @@ final class IntentTimeVerifier {
 
     private static @Nullable String explicitCompare(
             String question, TimePhrases.@Nullable Range period, Day day) {
+        if (TimePhrases.unsupportedCompare(question, period, day) != null
+                || period == null && TimePhrases.needsCompareUnit(question)) {
+            throw new VerificationException("无法核实对比周期，请明确期间和比较方式");
+        }
         String asked = TimePhrases.compare(question, period, day);
         var matcher = LanguageWindow.COMPARE.matcher(question);
         if (!matcher.find()) {
