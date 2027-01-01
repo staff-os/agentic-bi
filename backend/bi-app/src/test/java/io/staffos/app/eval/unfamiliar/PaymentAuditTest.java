@@ -22,6 +22,7 @@ import io.staffos.query.QueryService;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.exec.JdbcQueryExecutor;
+import io.staffos.query.protocol.SemanticQuery.Options;
 import io.staffos.query.result.FreshnessLookup;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultCache;
@@ -247,10 +248,12 @@ class PaymentAuditTest {
                         queries.currentDataVersion("ledger"),
                         queries.accessFingerprint(ADMIN),
                         model.version());
+        var compiled = queries.compile(request, ADMIN);
         var truth =
                 new Truth(
                         reference(REFERENCE, Order.ORDERED),
-                        queries.compile(request, ADMIN).fingerprint(),
+                        compiled.fingerprint(),
+                        compiled.sqlHash(),
                         List.of("", "元"),
                         List.of("paid_total", "store_key"));
         var baseline =
@@ -274,14 +277,39 @@ class PaymentAuditTest {
         assertThat(after.digest()).isEqualTo(before.digest());
         assertThat(before.counts()).isEqualTo(Map.of(Verdict.VERIFIED, 1));
         assertThat(after.counts()).isEqualTo(Map.of(Verdict.WRONG_CONDITIONS, 1));
+        // 当前账本没有空值。强加填充值仍应视为修改了用户要求。
+        var options = new Options("none", 0.0, "prefer", null);
+        var filled = queries.execute(request.edit().options(options).build(), ADMIN);
+        var altered = new Observation(filled, full(filled, ADMIN));
+        assertThat(NumberAudit.check(truth.ledger(), filled, altered.rows()))
+                .isEqualTo(Verdict.VERIFIED);
+        var changedOptions = baseline.score(context, Map.of("case", altered));
+        assertThat(changedOptions.counts()).isEqualTo(Map.of(Verdict.WRONG_CONDITIONS, 1));
         ledger.execute("insert into paid values (8,'A','01',150,date '2026-12-01')");
         var drift = queries.execute(request, ADMIN);
         var stale = new Observation(drift, full(drift, ADMIN));
         assertThat(stale.rows()).isEqualTo(correct.rows());
         var expired = baseline.score(context, Map.of("case", stale));
         assertThat(expired.counts()).isEqualTo(Map.of(Verdict.STALE_CONTEXT, 1));
+        ledger.execute("update paid set amount = 150 where id = 1");
+        var changed = queries.execute(request, ADMIN);
+        var changedRows = new Observation(changed, full(changed, ADMIN));
+        assertThat(changedRows.rows()).isNotEqualTo(correct.rows());
+        var staleRows = baseline.score(context, Map.of("case", changedRows));
+        assertThat(staleRows.counts()).isEqualTo(Map.of(Verdict.STALE_CONTEXT, 1));
         var dir = Files.createDirectories(Path.of("target", "question-eval"));
-        var summary = Map.of("baseline", before, "missingFilter", after, "changedData", expired);
+        var summary =
+                Map.of(
+                        "baseline",
+                        before,
+                        "missingFilter",
+                        after,
+                        "changedData",
+                        expired,
+                        "changedOptions",
+                        changedOptions,
+                        "changedDataAndRows",
+                        staleRows);
         Files.writeString(
                 dir.resolve("experience-ledger.json"),
                 JsonMapper.builder().build().writeValueAsString(summary) + "\n");

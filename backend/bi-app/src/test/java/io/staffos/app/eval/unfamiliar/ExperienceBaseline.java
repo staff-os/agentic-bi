@@ -50,9 +50,14 @@ final class ExperienceBaseline {
     }
 
     /** 条件指纹来自事先标注的独立请求，参考行来自独立账本。无单位的维度用空串占位。 */
-    record Truth(Reference ledger, String conditions, List<String> units, List<String> sortKeys) {
+    record Truth(
+            Reference ledger,
+            String conditions,
+            String sqlHash,
+            List<String> units,
+            List<String> sortKeys) {
         Truth {
-            requireKeys(conditions);
+            requireKeys(conditions, sqlHash);
             units = List.copyOf(units);
             sortKeys = List.copyOf(sortKeys);
             if (ledger.columns().size() != units.size()
@@ -64,9 +69,15 @@ final class ExperienceBaseline {
         }
     }
 
-    record Observation(QueryResult result, List<Map<String, Object>> rows) {}
+    record Observation(@Nullable QueryResult result, List<Map<String, Object>> rows) {}
 
-    record Report(String digest, int denominator, Map<Verdict, Integer> counts) {}
+    /** denominator 和 counts 保留逐轮口径，任务数按根去重且要求每轮都有独立验证。 */
+    record Report(
+            String digest,
+            int denominator,
+            Map<Verdict, Integer> counts,
+            int taskCount,
+            long verifiedTasks) {}
 
     private final Context context;
     private final List<Sample> acceptance;
@@ -121,14 +132,21 @@ final class ExperienceBaseline {
         }
         var remaining = new HashMap<>(results);
         var counts = new EnumMap<Verdict, Integer>(Verdict.class);
+        var tasks = new HashMap<String, Boolean>();
         for (var sample : acceptance) {
             var verdict = check(sample.truth(), remaining.remove(sample.id()));
             counts.merge(verdict, 1, Integer::sum);
+            tasks.merge(sample.root(), verdict == Verdict.VERIFIED, Boolean::logicalAnd);
         }
         if (!remaining.isEmpty()) {
             throw new IllegalArgumentException("结果包含非验收样本");
         }
-        return new Report(digest, acceptance.size(), Map.copyOf(counts));
+        return new Report(
+                digest,
+                acceptance.size(),
+                Map.copyOf(counts),
+                tasks.size(),
+                tasks.values().stream().filter(Boolean.TRUE::equals).count());
     }
 
     private Verdict check(@Nullable Truth truth, @Nullable Observation observation) {
@@ -140,6 +158,17 @@ final class ExperienceBaseline {
         }
         var ledger = truth.ledger();
         var result = observation.result();
+        if (result == null || !"ok".equals(result.status())) {
+            return Verdict.NO_RESULT;
+        }
+        // 快照或权限变化会连带影响行值，先识别不可比较的回放。
+        var lineage = result.lineage();
+        if (!lineage.unverified()
+                && (!context.access().equals(lineage.aclFingerprint())
+                        || !context.snapshot().equals(lineage.dataAsOf())
+                        || context.semanticVersion() != lineage.modelVersion())) {
+            return Verdict.STALE_CONTEXT;
+        }
         var rows = observation.rows();
         // 先按完整行集检查漏行、重复次数及明细抵销，再只比较显式排序键的位置。
         var bag =
@@ -153,13 +182,9 @@ final class ExperienceBaseline {
         if (verdict != Verdict.VERIFIED) {
             return verdict;
         }
-        var lineage = result.lineage();
-        if (!context.access().equals(lineage.aclFingerprint())
-                || !context.snapshot().equals(lineage.dataAsOf())
-                || context.semanticVersion() != lineage.modelVersion()) {
-            return Verdict.STALE_CONTEXT;
-        }
-        if (!truth.conditions().equals(lineage.queryFingerprint())) {
+        // 空值填充等选项会改变实际表达式，却不在语义指纹中。
+        if (!truth.conditions().equals(lineage.queryFingerprint())
+                || !truth.sqlHash().equals(lineage.sqlHash())) {
             return Verdict.WRONG_CONDITIONS;
         }
         var units = result.columns().stream().map(c -> Objects.toString(c.unit(), "")).toList();

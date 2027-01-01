@@ -50,7 +50,7 @@ class ExperienceBaselineTest {
                         List.of("amount@v1"),
                         Order.ORDERED,
                         desc ? rows.reversed() : rows);
-        var truth = new Truth(reference, "bound", List.of("", "元"), keys);
+        var truth = new Truth(reference, "bound", "query", List.of("", "元"), keys);
         return new Sample("one", Split.ACCEPTANCE, "family", "root", "batch", truth);
     }
 
@@ -131,6 +131,26 @@ class ExperienceBaselineTest {
     }
 
     @Test
+    void countsATaskOnlyWhenAllItsTurnsPass() {
+        var first = sample(KEYS, false);
+        var second = new Sample("two", Split.ACCEPTANCE, "family", "root", "batch", first.truth());
+        var other =
+                new Sample("three", Split.ACCEPTANCE, "family", "other", "batch", first.truth());
+        var baseline = new ExperienceBaseline(FROZEN, List.of(first, second, other));
+        var good = new Observation(result("payments", "元", false), ROWS);
+        var bad = new Observation(result("payments", "万元", false), ROWS);
+        var partial = baseline.score(FROZEN, Map.of("one", good, "two", bad, "three", good));
+        assertThat(partial.counts()).isEqualTo(Map.of(Verdict.VERIFIED, 2, Verdict.WRONG_UNIT, 1));
+        assertThat(partial.taskCount()).isEqualTo(2);
+        assertThat(partial.verifiedTasks()).isOne();
+        assertThat(baseline.score(FROZEN, Map.of("one", good)).verifiedTasks()).isZero();
+        assertThat(
+                        baseline.score(FROZEN, Map.of("one", good, "two", good, "three", good))
+                                .verifiedTasks())
+                .isEqualTo(2);
+    }
+
+    @Test
     void freezesExpectationsAndKeepsMissingEvidenceInTheDenominator() {
         var missing = new Sample("two", Split.ACCEPTANCE, "family", "root", "batch", null);
         var baseline = new ExperienceBaseline(FROZEN, List.of(sample(KEYS, false), missing));
@@ -145,6 +165,7 @@ class ExperienceBaselineTest {
         assertThatThrownBy(() -> baseline.score(drift, Map.of()))
                 .isInstanceOf(IllegalArgumentException.class);
         var observation = new Observation(result("payments", "元", false), ROWS);
+        assertThat(baseline.score(FROZEN, Map.of("one", observation)).verifiedTasks()).isZero();
         assertThatThrownBy(() -> baseline.score(FROZEN, Map.of("other", observation)))
                 .isInstanceOf(IllegalArgumentException.class);
         var stale = new ExperienceBaseline(drift, List.of(sample(KEYS, false)));
