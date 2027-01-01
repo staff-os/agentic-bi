@@ -11,6 +11,24 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 class SemanticIntentInputTest {
+    private static final LanguageCatalog CATALOG = catalog();
+
+    private static LanguageCatalog catalog() {
+        var model = DemoModel.load(LocalDate.of(2026, 12, 15));
+        var d = model.dimension("area").orElseThrow();
+        var grouped =
+                new io.staffos.semantic.model.Dimension(
+                        d.key(),
+                        d.name(),
+                        java.util.List.of("天线类型"),
+                        d.domain(),
+                        d.type(),
+                        d.parent(),
+                        d.values());
+        return new LanguageCatalog(
+                model.toBuilder().putDimension(grouped).build(), DemoModel.steward("sam"), false);
+    }
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static SemanticIntent parse(String conditions) {
@@ -103,7 +121,7 @@ class SemanticIntentInputTest {
                                 null,
                                 Turn.NEW,
                                 false,
-                                DemoModel.steward("sam"),
+                                CATALOG,
                                 () -> LocalDate.of(2026, 12, 15)))
                 .isInstanceOf(IntentBindings.VerificationException.class);
         assertThatThrownBy(() -> verify("前几天销售额", "yesterday"))
@@ -235,7 +253,7 @@ class SemanticIntentInputTest {
                         spec.time(),
                         Turn.NEW,
                         false,
-                        DemoModel.steward("sam"),
+                        CATALOG,
                         () -> LocalDate.of(2026, 3, 1));
         assertThat(result.relative()).isEqualTo("last_n_days");
         assertThat(result.n()).isEqualTo(28);
@@ -268,7 +286,7 @@ class SemanticIntentInputTest {
                                 spec.time(),
                                 Turn.NEW,
                                 false,
-                                DemoModel.steward("sam"),
+                                CATALOG,
                                 () -> LocalDate.of(2026, 12, 15)))
                 .isInstanceOf(IntentBindings.VerificationException.class);
         assertThatThrownBy(() ->
@@ -277,7 +295,7 @@ class SemanticIntentInputTest {
                                 null,
                                 Turn.NEW,
                                 false,
-                                DemoModel.steward("sam"),
+                                CATALOG,
                                 () -> LocalDate.of(2026, 12, 15)))
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
@@ -331,7 +349,7 @@ class SemanticIntentInputTest {
                 spec.time(),
                 new Turn(frame, null),
                 true,
-                DemoModel.steward("sam"),
+                CATALOG,
                 () -> LocalDate.of(2026, 12, 15));
     }
 
@@ -348,7 +366,7 @@ class SemanticIntentInputTest {
                         spec.time(),
                         Turn.NEW,
                         false,
-                        DemoModel.steward("sam"),
+                        CATALOG,
                         () -> LocalDate.of(2026, 12, 15));
         assertThat(result.compare()).isEqualTo("mom");
         assertThatThrownBy(() -> absolute("11月GMV比10月", "2026-11-01", "2026-11-30"))
@@ -408,7 +426,7 @@ class SemanticIntentInputTest {
                                 null,
                                 Turn.NEW,
                                 false,
-                                DemoModel.steward("sam"),
+                                CATALOG,
                                 () -> LocalDate.of(2026, 12, 15)))
                 .isInstanceOf(IntentBindings.VerificationException.class);
         assertThatThrownBy(() -> verify(text + " or last month", "last_month"))
@@ -429,16 +447,21 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @Test
+    void publishedGroupPrefixIsNotATimeGrain() {
+        var text = "yesterday 按天线类型分组查询 GMV";
+        assertThat(verify(text, "yesterday").grain()).isNull();
+        assertThatThrownBy(() -> verify(text, "yesterday", ",\"grain\":\"day\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(verify(text + "，按周统计", "yesterday", ",\"grain\":\"week\"").grain())
+                .isEqualTo("week");
+    }
+
     private static void absolute(String text, String start, String end) {
         var spec = parse("\"time\":{\"start\":\"" + start + "\",\"end\":\"" + end + "\"}").query();
         assertThat(spec).isNotNull();
         IntentTimeVerifier.verify(
-                text,
-                spec.time(),
-                Turn.NEW,
-                false,
-                DemoModel.steward("sam"),
-                () -> LocalDate.of(2026, 12, 15));
+                text, spec.time(), Turn.NEW, false, CATALOG, () -> LocalDate.of(2026, 12, 15));
     }
 
     private static IntentTimeVerifier.ResolvedTimeIntent verify(String question, String range) {
@@ -450,11 +473,6 @@ class SemanticIntentInputTest {
         var spec = parse("\"time\":{\"range\":\"" + range + "\"" + extra + "}").query();
         assertThat(spec).isNotNull();
         return IntentTimeVerifier.verify(
-                question,
-                spec.time(),
-                Turn.NEW,
-                false,
-                DemoModel.steward("sam"),
-                () -> LocalDate.of(2026, 12, 15));
+                question, spec.time(), Turn.NEW, false, CATALOG, () -> LocalDate.of(2026, 12, 15));
     }
 }
