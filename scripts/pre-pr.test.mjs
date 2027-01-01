@@ -355,7 +355,12 @@ test('真实 Git 基线无效与新增豁免必须失败', t => {
 test('产品代码新增手工构造查询对象必须失败，测试代码不受限', t => {
   const { dir, options } = fixture(t)
   const run = () => spawnSync(process.execPath, ['scripts/no-new-violations.mjs', 'HEAD'], options)
-  for (const [type, rule] of [['SemanticQuery', /java-new-query/], ['QuestionFrame', /java-new-frame/]]) {
+  for (const [type, rule] of [
+    ['SemanticQuery', /java-new-query/],
+    ['QuestionFrame', /java-new-frame/],
+    // 全限定类名同样计入，否则可以绕过检查。
+    ['io.staffos.query.protocol.SemanticQuery', /java-new-query/],
+  ]) {
     for (const [source, status] of [['test', 0], ['main', 1]]) {
       const folder = join(dir, 'backend/bi-demo/src/' + source + '/java/demo')
       mkdirSync(folder, { recursive: true })
