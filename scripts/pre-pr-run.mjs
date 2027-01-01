@@ -7,14 +7,20 @@ import { availableParallelism, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+// 这些改动会影响检查本身，或只有在测试机上才能提前验证，推送前仍执行完整预检。
+const FULL = /^(?:\.github\/|\.githooks\/|scripts\/(?:pre-pr|prepare-maven|ci-evidence)|backend\/verify\.mjs$|backend\/[^/]+\/src\/test\/(?:.+\/)?(?:RealDatabaseTest|DirectSourcesTest|Postgres\w*Test)\.java$|e2e\/(?:scripts|support|package|cucumber|test-env))/
+
+/** full 为真时执行全部检查。否则按改动范围快速检查，单元、数据库和浏览器测试由 CI 完成。 */
 export function plan(paths, mode) {
   const touches = pattern => paths.some(path => pattern.test(path))
-  const full = mode === 'full' || touches(/^(?:\.github\/|\.githooks\/|scripts\/(?:pre-pr|prepare-maven)|e2e\/(?:scripts|support|package|cucumber|test-env))/)
-  const backend = full || touches(/^(backend|config|docs\/api)\//)
-  const web = full || touches(/^frontend\//)
-  const browser = full || backend || web || touches(/^(?:e2e\/|Dockerfile|docker-compose|deploy\/)/)
-  // 业务代码使用整个确定性套件，避免业务标签遗漏跨模块回归。
-  return { backend, web, browser, agent: backend || touches(/^(?:\.agents\/|scripts\/bi_worker\/|e2e\/)/) }
+  const full = mode === 'full' || touches(FULL)
+  return {
+    full,
+    backend: full || touches(/^(?:backend|config)\//),
+    web: full || touches(/^frontend\//),
+    e2e: full || touches(/^(?:e2e|\.agents\/skills\/bi-verify)\//),
+    agent: full || touches(/^(?:backend|config|docs\/api|\.agents|scripts\/bi_worker|e2e)\//),
+  }
 }
 
 function git(...args) {
@@ -248,29 +254,36 @@ async function run(base, head, mode) {
   }
   async function backend(packaged) {
     await step('Maven 预取', 'bash', ['scripts/prepare-maven.sh'])
-    if (report.plan.backend) {
-      await step('Docker 可用性', 'docker', ['version', '--format', '{{.Server.Version}}'])
-      try {
-        const args = ['backend/verify.mjs', '--clean', '--ci']
-        if (large) args.push('--pre-pr')
-        report.backendPhases = []
-        await step('后端完整验证', process.execPath, args, '.', {}, message => {
-          if (message?.type === 'phase') report.backendPhases.push(message)
-          if (message?.type === 'packaged') {
-            report.packagedMs = Date.now() - start
-            console.error('[预检] 后端产物就绪')
-            packaged()
-          }
-        })
-      } finally {
-        report.classes = backendEvidence()
-      }
-      requireTests(report.classes)
-      await step('SQL 和 API 快照', 'git', ['diff', '--exit-code', 'HEAD', '--', 'backend/*/src/test/resources/golden', 'docs/api'])
-    } else {
-      await step('浏览器后端构建', './mvnw', ['-B', '-ntp', 'package', '-pl', 'bi-app', '-am', '-Dmaven.test.skip=true', '-Dquality.skip=true'], 'backend')
-      packaged()
+    await step('Docker 可用性', 'docker', ['version', '--format', '{{.Server.Version}}'])
+    try {
+      const args = ['backend/verify.mjs', '--clean', '--ci']
+      if (large) args.push('--pre-pr')
+      report.backendPhases = []
+      await step('后端完整验证', process.execPath, args, '.', {}, message => {
+        if (message?.type === 'phase') report.backendPhases.push(message)
+        if (message?.type === 'packaged') {
+          report.packagedMs = Date.now() - start
+          console.error('[预检] 后端产物就绪')
+          packaged()
+        }
+      })
+    } finally {
+      report.classes = backendEvidence()
     }
+    requireTests(report.classes)
+    await step('SQL 和 API 快照', 'git', ['diff', '--exit-code', 'HEAD', '--', 'backend/*/src/test/resources/golden', 'docs/api'])
+  }
+  // 快速检查不打包、不安装，也不运行测试。
+  async function quickBackend() {
+    await step('Maven 预取', 'bash', ['scripts/prepare-maven.sh'])
+    await node('后端快速检查', 'scripts/java-check.mjs', base, '--all')
+  }
+  async function quickWeb() {
+    await npm('frontend', 'ci')
+    await together(['build', 'lint', 'format:check'].map(target => npm('frontend', target)))
+  }
+  async function quickE2e() {
+    for (const target of ['ci', 'lint', 'type-check', 'check:scenarios']) await npm('e2e', target)
   }
   async function build() {
     await npm('frontend', 'ci')
@@ -278,7 +291,7 @@ async function run(base, head, mode) {
   }
   async function check() {
     // 共享测试机的可见 CPU 数远大于 CI 单机，限制并行进程，保留原超时和所有断言。
-    if (report.plan.web) await step('frontend check', 'npm', ['run', 'check'], 'frontend', {
+    await step('frontend check', 'npm', ['run', 'check'], 'frontend', {
       VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS || '4',
     })
   }
@@ -329,7 +342,12 @@ async function run(base, head, mode) {
     await guards()
     const jobs = []
     if (report.plan.agent) jobs.push(agent())
-    if (report.plan.browser) jobs.push(pipeline({ backend, build, check, prepare: browserPrep, browsers }))
+    if (report.plan.full) jobs.push(pipeline({ backend, build, check, prepare: browserPrep, browsers }))
+    else {
+      if (report.plan.backend) jobs.push(quickBackend())
+      if (report.plan.web) jobs.push(quickWeb())
+      if (report.plan.e2e) jobs.push(quickE2e())
+    }
     await together(jobs)
     if (git('status', '--porcelain') || git('rev-parse', 'HEAD') !== head) throw new Error('预检期间源码发生变化')
     report.passed = true
