@@ -20,6 +20,7 @@ import io.staffos.monitor.MonitorRun.Status;
 import io.staffos.monitor.MonitorService.ItemView;
 import io.staffos.monitor.MonitorSpec.AlertSpec;
 import io.staffos.monitor.MonitorSpec.SubscriptionSpec;
+import io.staffos.query.QueryLimits;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -346,6 +347,28 @@ class MonitorServiceTest {
         service.runNow(SAM, v.item().id());
         service.runNow(SAM, v.item().id());
         assertThat(inbox(ALICE)).hasSize(1);
+    }
+
+    /** 预览行数可以配置，只看预览会漏掉排在后面的分组。 */
+    @Test
+    void everyGroupIsJudgedHoweverShortThePreviewIs() {
+        Duration timeout = Duration.ofSeconds(30);
+        var short1 = new MonitorFixture(new QueryLimits(1000, 10_000, 1, timeout, timeout));
+        AlertSpec low =
+                new AlertSpec(
+                        "gmv",
+                        Grain.WEEK,
+                        Map.of(),
+                        "area",
+                        Condition.threshold("<", 1_000_000_000),
+                        LocalTime.of(9, 0),
+                        List.of("sam"),
+                        Set.of(Channel.INBOX));
+        ItemView v = short1.service.create(SAM, "GMV 偏低", low);
+        assertThat(short1.service.runNow(SAM, v.item().id()).status()).isEqualTo(Status.TRIGGERED);
+        assertThat(short1.inboxService.list(SAM, null))
+                .extracting(InboxMessage::title)
+                .containsExactlyInAnyOrder("【告警】GMV 偏低 · 华东", "【告警】GMV 偏低 · 华南", "【告警】GMV 偏低 · 华北");
     }
 
     @Test

@@ -38,6 +38,8 @@
 | 接口与 SQL 快照先审阅差异 | ApiContractTest、CompilerSnapshotTest | 充分 |
 | 可空访问器先取局部变量 | SpotBugs，提交前由 `scripts/java-check.mjs` 执行 | 充分 |
 
+`QueryService` 的 `execute`、`answer` 和 `probe` 只返回预览行。读取它们的类都登记在 ArchitectureTest 的 `PREVIEW_READERS`，新增前先确认结果只用于展示，或没有分组、只返回一行合计。已登记的类内部是否用预览做了计算，仍须人工核对。
+
 `scripts/no-new-violations.mjs` 与主线比较各类写法的数量，只减不增。调整其中的规则时运行 `node --test scripts/pre-pr.test.mjs`。
 
 前端需要类型信息的 ESLint 规则只检查产品代码。已有的类型断言按文件登记在 `frontend/eslint-suppressions.json`，超出登记数量即失败。删除断言后 ESLint 会提示登记多余，在 `frontend` 运行 `npm run lint:prune` 更新。不得用 `--suppress-all` 或手工调高数量放行新断言。
