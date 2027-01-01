@@ -352,6 +352,22 @@ test('真实 Git 基线无效与新增豁免必须失败', t => {
   assert.equal(run('HEAD').status, 1)
 })
 
+test('产品代码新增手工构造查询对象必须失败，测试代码不受限', t => {
+  const { dir, options } = fixture(t)
+  const run = () => spawnSync(process.execPath, ['scripts/no-new-violations.mjs', 'HEAD'], options)
+  for (const [type, rule] of [['SemanticQuery', /java-new-query/], ['QuestionFrame', /java-new-frame/]]) {
+    for (const [source, status] of [['test', 0], ['main', 1]]) {
+      const folder = join(dir, 'backend/bi-demo/src/' + source + '/java/demo')
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(join(folder, 'Demo.java'), 'var q = new ' + type + '(a, b);\n')
+      const result = run()
+      assert.equal(result.status, status, source + ' ' + type)
+      if (status) assert.match(result.stderr, rule)
+      rmSync(join(folder, 'Demo.java'))
+    }
+  }
+})
+
 test('动态端口分配不重复、避开已占用并在返回前释放探测句柄', async () => {
   const used = new Set()
   const batches = await Promise.all([allocatePorts(4, used), allocatePorts(4, used)])

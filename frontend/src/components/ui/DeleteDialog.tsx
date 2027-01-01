@@ -49,7 +49,9 @@ export function DeleteDialog({
       busyLabel={action + '中…'}
       danger
       onClose={onClose}
-      {...(onConfirm ? { action: '确认' + action, onConfirm: submit } : { alternative })}
+      {...(onConfirm
+        ? { action: '确认' + action, onConfirm: () => void submit() }
+        : { alternative })}
     >
       {error && (
         <p role="alert" className="m-0 text-sm wrap-anywhere text-danger">
