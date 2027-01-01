@@ -66,8 +66,42 @@ class SemanticIntentInputTest {
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"上月或本月的销售额", "上月销售额 or this week", "sales last month 或本周"})
+    void cannotSelectOneOfMultiplePeriods(String text) {
+        assertThatThrownBy(() -> verify(text, "last_month"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void checksBothRollingCountAndUnit() {
+        var text = "sales last 7 days";
+        assertThat(verify(text, "last_n_days", ",\"n\":7").n()).isEqualTo(7);
+        assertThat(verify("近3天按天统计销售额", "last_n_days", ",\"n\":3,\"grain\":\"day\"").n())
+                .isEqualTo(3);
+        assertThatThrownBy(() -> verify(text, "last_n_days", ",\"n\":8"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() -> verify(text, "last_n_weeks", ",\"n\":7"))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yoy", "dod", "mom"})
+    void unsupportedQuarterlyComparisonCannotBeReplaced(String mode) {
+        assertThatThrownBy(
+                        () -> verify("本季度销售额环比", "this_quarter", ",\"compare\":\"" + mode + "\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThat(verify("本月销售额环比", "this_month", ",\"compare\":\"mom\"").compare())
+                .isEqualTo("mom");
+    }
+
     private static IntentTimeVerifier.ResolvedTimeIntent verify(String question, String range) {
-        var spec = parse("\"time\":{\"range\":\"" + range + "\"}").query();
+        return verify(question, range, "");
+    }
+
+    private static IntentTimeVerifier.ResolvedTimeIntent verify(
+            String question, String range, String extra) {
+        var spec = parse("\"time\":{\"range\":\"" + range + "\"" + extra + "}").query();
         assertThat(spec).isNotNull();
         return IntentTimeVerifier.verify(
                 question,

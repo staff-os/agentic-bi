@@ -162,6 +162,24 @@ record LanguageWindow(
                 grain);
     }
 
+    static boolean mentionsPeriod(String text) {
+        return PERIOD.matcher(text).find();
+    }
+
+    /** 验证模型候选时也按完整时间短语绑定，不能仅消费滚动窗口的起始词。 */
+    static @Nullable TimeRange singlePeriod(String text, LocalDate now) {
+        var term = PERIOD.matcher(text);
+        try {
+            if (!term.find()) {
+                return null;
+            }
+            var result = range(term, now);
+            return term.find() ? null : result;
+        } catch (DateTimeException | NumberFormatException invalid) {
+            return null;
+        }
+    }
+
     private static @Nullable TimeRange range(Matcher term, LocalDate now) {
         var from = term.group("start");
         if (from != null) {

@@ -43,13 +43,9 @@ final class IntentTimeVerifier {
     private static final Pattern ISO_OR_YEAR =
             Pattern.compile("(?i)(?:20[0-9]{2}(?:[-/年.]|[0-9]{0,2})|[0-9]{1,2}月[0-9]{0,2}[日号]?)");
     private static final Vocabulary TIME_WORDS = Vocabulary.of("time");
-    private static final Pattern PERIOD_CUE =
-            LanguageWindow.words(
-                    TIME_WORDS.rxGroup("period") + "|" + TIME_WORDS.rxGroup("rolling"));
     private static final Pattern GRAIN_WORD =
             Pattern.compile("(?iu)" + TIME_WORDS.rxGroup("grain"));
-    private static final Pattern COMPARE_WORD =
-            Pattern.compile("(?iu)" + TIME_WORDS.rxGroup("compare"));
+    private static final Pattern COMPARE_WORD = LanguageWindow.words(TIME_WORDS.rxGroup("compare"));
     private static final Pattern TREND_CUE = Pattern.compile("(?iu)趋势|走势|曲线|trend|over\\s+time");
     private static final Pattern MONTH_CUE = monthCuePattern();
     private static final Pattern DROP_GRAIN =
@@ -83,13 +79,16 @@ final class IntentTimeVerifier {
             Today queries) {
         Day day = Day.of(queries, scope);
         TimePhrases.Range askedRange = TimePhrases.range(question, day);
-        if (askedRange == null && hasNonPhraseTimeCue(question)) {
-            var term = PERIOD_CUE.matcher(question);
-            var range = term.find() ? LanguageWindow.relative(term.group(), day.date()) : null;
+        if (askedRange != null) {
+            if (!TimePhrases.oneRangeEach(question, question, day).isEmpty()
+                    || hasNonPhraseTimeCue(TimePhrases.without(question, day))) {
+                throw new VerificationException("请明确唯一的时间范围");
+            }
+        } else if (hasNonPhraseTimeCue(question)) {
+            var range = LanguageWindow.singlePeriod(question, day.date());
             if (range == null
-                    || term.find()
-                    || ISO_OR_YEAR.matcher(question).find()
-                    || MONTH_CUE.matcher(question).find()) {
+                    || MONTH_CUE.matcher(question).find()
+                    || ISO_OR_YEAR.matcher(question).find()) {
                 throw new VerificationException("无法确认唯一的时间范围");
             }
             askedRange = new TimePhrases.Range(range.relative(), range.n(), Dates.of(range), "");
@@ -160,40 +159,24 @@ final class IntentTimeVerifier {
         boolean dropped = DROP_COMPARE.matcher(question).find();
         TimePhrases.Range effectiveRange = effectiveRange(askedRange, prev, followUp);
         String expected = dropped ? null : explicitCompare(question, effectiveRange, day);
-        boolean hasWord = !dropped && (expected != null || COMPARE_WORD.matcher(question).find());
-        if (compare == null) {
-            return handleOmittedCompare(expected, hasWord, dropped, followUp, prev);
+        var words = COMPARE_WORD.matcher(question);
+        if (!dropped && words.find() && (expected == null || words.find())) {
+            throw new VerificationException("无法确认唯一的对比方式，请明确比较周期");
         }
-        if (dropped) {
-            throw new VerificationException("原问题已取消同期对比，请省略 time.compare");
-        }
-        if (followUp && prev != null && compare.equals(prev.compare()) && expected == null) {
-            return compare;
-        }
-        if (!hasWord) {
-            throw new VerificationException("原问题未要求同期对比，请省略 time.compare");
-        }
-        if (expected != null && !expected.equals(compare)) {
-            throw new VerificationException(
-                    "time.compare(" + compare + ") 与原问题要求的对比方式(" + expected + ")不一致");
-        }
-        return compare;
-    }
-
-    private static @Nullable String handleOmittedCompare(
-            @Nullable String expected,
-            boolean hasWord,
-            boolean dropped,
-            boolean followUp,
-            @Nullable QuestionFrame prev) {
         String prevCompare = !dropped && followUp && prev != null ? prev.compare() : null;
-        if (expected != null && !expected.equals(prevCompare)) {
-            throw new VerificationException("原问题明确要求 " + expected + " 同期对比，请提供 time.compare");
+        String required = expected == null ? prevCompare : expected;
+        String actual = compare == null ? prevCompare : compare;
+        if (!Objects.equals(required, actual)) {
+            if (compare == null) {
+                throw new VerificationException("原问题明确要求 " + expected + " 同期对比，请提供 time.compare");
+            }
+            if (required == null) {
+                throw new VerificationException("原问题未要求同期对比，请省略 time.compare");
+            }
+            throw new VerificationException(
+                    "time.compare(" + compare + ") 与原问题要求的对比方式(" + required + ")不一致");
         }
-        if (hasWord && prevCompare == null) {
-            throw new VerificationException("原问题明确要求同期对比，请提供 time.compare");
-        }
-        return prevCompare;
+        return actual;
     }
 
     private static TimePhrases.@Nullable Range effectiveRange(
@@ -476,7 +459,7 @@ final class IntentTimeVerifier {
     private static boolean hasNonPhraseTimeCue(String question) {
         return ISO_OR_YEAR.matcher(question).find()
                 || MONTH_CUE.matcher(question).find()
-                || PERIOD_CUE.matcher(question).find();
+                || LanguageWindow.mentionsPeriod(question);
     }
 
     private static Pattern monthCuePattern() {
