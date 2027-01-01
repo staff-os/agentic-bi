@@ -219,6 +219,55 @@ class IntentFilterBinderTest {
     }
 
     @Test
+    void explicitReversalDoesNotAlsoKeepAnOppositeFilter() {
+        var original =
+                QuestionFrame.create(List.of("gmv"))
+                        .filters(Map.of("channel", List.of("直播")))
+                        .build();
+        var exclude = new RowFilter("channel", "ne", "直播", null);
+        var include = new RowFilter("channel", "eq", "直播", null);
+        var negative = bind(MODEL, new Turn(original, null), "改为排除直播的进账", exclude);
+        assertThat(negative.filters()).isEmpty();
+        assertThat(negative.excluded()).containsEntry("channel", List.of("直播"));
+        var blocked =
+                original.edit()
+                        .filters(Map.of())
+                        .excluded(Map.of("channel", List.of("直播", "搜索")))
+                        .build();
+        var positive = bind(MODEL, new Turn(blocked, null), "改为只看直播的进账", include);
+        assertThat(positive.filters()).containsEntry("channel", List.of("直播"));
+        assertThat(positive.excluded()).containsEntry("channel", List.of("搜索"));
+        assertThatThrownBy(() -> bind(MODEL, new Turn(original, null), "同时排除直播的进账", exclude))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
+    void extraExclusionKeepsTheOriginalInclusionForUndo() {
+        var allowed = Map.of("channel", List.of("直播", "搜索"));
+        var origin = QuestionFrame.create(List.of("gmv")).filters(allowed).build();
+        var result =
+                bind(
+                        MODEL,
+                        new Turn(origin, null),
+                        "如果不算直播还剩多少进账",
+                        new RowFilter("channel", "ne", "直播", null));
+        assertThat(result.filters()).isEqualTo(allowed);
+        assertThat(result.excluded()).containsEntry("channel", List.of("直播"));
+    }
+
+    @Test
+    void verifiesEachNullCheckIndependently() {
+        String text = "支付金额为空且退款金额为空的进账";
+        var paid = new RowFilter("pay_amount", "is_null", null, null);
+        var returned = new RowFilter("refund_amount", "is_null", null, null);
+        assertThat(bind(MODEL, Turn.NEW, text, paid, returned).rowLimits())
+                .extracting(Extra.RowLimit::field)
+                .containsExactlyInAnyOrder("pay_amount", "refund_amount");
+        assertThatThrownBy(() -> bind(MODEL, Turn.NEW, text, paid, paid))
+                .isInstanceOf(VerificationException.class);
+    }
+
+    @Test
     void removalMustBeAffirmativeAndSpecificToTheCondition() {
         var prev =
                 QuestionFrame.create(List.of("gmv"))

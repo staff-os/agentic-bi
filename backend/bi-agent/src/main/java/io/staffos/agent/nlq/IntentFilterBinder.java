@@ -3,6 +3,7 @@ package io.staffos.agent.nlq;
 import io.staffos.agent.nlq.IntentBindings.TargetDatasets;
 import io.staffos.agent.nlq.IntentBindings.VerificationException;
 import io.staffos.common.Scope;
+import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
@@ -30,17 +31,12 @@ final class IntentFilterBinder {
     private static final Set<String> MEMBER_OPS = Set.of("eq", "ne", "in", "not_in");
     private static final Set<String> NUMERIC_OPS = Set.of("gt", "gte", "lt", "lte", "eq", "ne");
     private static final Pattern COMPARISON = NumericComparison.expression(true);
-    private static final Pattern ROW =
-            io.staffos.language.Vocabulary.of("conditions").pattern("scope.row");
-    private static final Pattern OR =
-            LanguageWindow.words(io.staffos.language.Vocabulary.of("conditions").rx("join.or"));
-    private static final Pattern TOTAL =
-            Pattern.compile(
-                    io.staffos.language.Vocabulary.of("conditions").rx("scope.total")
-                            + "|汇总|分组|求和");
+    private static final Vocabulary WORDS = Vocabulary.of("conditions");
+    private static final Pattern ROW = WORDS.pattern("scope.row");
+    private static final Pattern OR = LanguageWindow.words(WORDS.rx("join.or"));
+    private static final Pattern TOTAL = Pattern.compile(WORDS.rx("scope.total") + "|汇总|分组|求和");
     private static final Pattern NEGATED =
-            Pattern.compile(
-                    "(?:不|别|勿|莫|无需|禁止|不必|不能|不要|不得|不想)(?:再|去|请)?\\s*(?:取消|去掉|移除|不限|不看|不分|不按|全部显示|显示全部)");
+            Pattern.compile(WORDS.rx("edit.negation") + "(?:再|去|请)?\\s*" + WORDS.rx("edit.drop"));
     private static final Pattern DROP_ALL_FILTERS =
             Pattern.compile("(?:(?:去掉|取消|移除)(?:所有|全部)的?|不限)(?:条件|筛选)");
     private static final String DROP = "(?:去掉|取消|移除|不限)(?:之前|刚才|原来)?的?(?:那个|这个)?";
@@ -132,9 +128,18 @@ final class IntentFilterBinder {
         Map<String, List<String>> excluded = new LinkedHashMap<>(bound.excluded());
         List<Extra.RowLimit> rowLimits = new ArrayList<>(bound.rowLimits());
         if (!bound.either()) {
-            inheritMemberMap(question, prev.filters(), filters, target, model, scope);
+            inheritMemberMap(
+                    question,
+                    prev.filters(),
+                    filters,
+                    bound.excluded(),
+                    true,
+                    target,
+                    model,
+                    scope);
         }
-        inheritMemberMap(question, prev.excluded(), excluded, target, model, scope);
+        inheritMemberMap(
+                question, prev.excluded(), excluded, bound.filters(), false, target, model, scope);
         if (!prev.extra().rows().isEmpty()
                 && prev.metrics().stream()
                         .anyMatch(metric ->
@@ -208,6 +213,8 @@ final class IntentFilterBinder {
             String question,
             Map<String, List<String>> source,
             Map<String, List<String>> dest,
+            Map<String, List<String>> opposite,
+            boolean inclusion,
             TargetDatasets target,
             SemanticModel model,
             Scope scope) {
@@ -220,7 +227,18 @@ final class IntentFilterBinder {
             if (tryResolveDimension(dimKey, target.datasets(), model, scope) == null) {
                 throw new VerificationException("上一轮筛选无法在全部目标数据集上继续使用");
             }
-            dest.put(dimKey, new ArrayList<>(entry.getValue()));
+            var retained = new ArrayList<>(entry.getValue());
+            if (retained.removeAll(opposite.getOrDefault(dimKey, List.of()))
+                    && !WORDS.pattern("edit.replace").matcher(question).find()) {
+                if (!inclusion || retained.isEmpty()) {
+                    throw new VerificationException("同一成员同时包含与排除，请明确要替换的条件");
+                }
+                // 对原有范围追加部分排除时保留原集合，以便后续取消排除。
+                retained = new ArrayList<>(entry.getValue());
+            }
+            if (!retained.isEmpty()) {
+                dest.put(dimKey, retained);
+            }
         }
     }
 
@@ -498,8 +516,10 @@ final class IntentFilterBinder {
             Map<String, Set<DatasetField>> names,
             List<Extra.RowLimit> remaining) {
         var terms = SpokenObservation.PRESENCE.matcher(question);
+        int start = 0;
         while (terms.find()) {
-            var test = SpokenObservation.condition(question.substring(0, terms.end()));
+            var test = SpokenObservation.condition(question.substring(start, terms.end()));
+            start = terms.end();
             if (test == null || test.kind() != SpokenObservation.Kind.EMPTY) {
                 throw new VerificationException("无法核实记录的空值条件");
             }
