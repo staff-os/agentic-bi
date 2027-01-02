@@ -304,34 +304,20 @@ class QuestionConservationTest {
         var time = q.time();
         if (time != null) {
             out.put("时间", q.edit().time(null).build());
-            var grain = time.grain();
-            var range = time.range();
-            var compare = time.compare();
-            var days = time.days();
-            if (grain != null) {
-                out.put("时间粒度", q.withTime(time(time, null, range, compare, days)));
+            if (time.grain() != null) {
+                out.put("时间粒度", q.withTime(time.edit().grain(null).build()));
             }
-            if (range != null) {
-                out.put("时间范围", q.withTime(time(time, grain, null, compare, days)));
+            if (time.range() != null) {
+                out.put("时间范围", q.withTime(time.edit().range(null).build()));
             }
-            if (!compare.isEmpty()) {
-                out.put("对比", q.withTime(time(time, grain, range, List.of(), days)));
+            if (!time.compare().isEmpty()) {
+                out.put("对比", q.withTime(time.edit().compare(List.of()).build()));
             }
-            if (days != null) {
-                out.put("日期类型", q.withTime(time(time, grain, range, compare, null)));
+            if (time.days() != null) {
+                out.put("日期类型", q.withTime(time.edit().days(null).build()));
             }
         }
         return out;
-    }
-
-    private static TimeSpec time(
-            TimeSpec from,
-            @Nullable String grain,
-            TimeSpec.@Nullable TimeRange range,
-            List<String> compare,
-            @Nullable String days) {
-        return new TimeSpec(
-                from.field(), grain, range, compare, from.timezone(), from.calendar(), days);
     }
 
     /** 逐个删掉条件树的叶子，只剩一个子条件时去掉外层。 */

@@ -76,6 +76,11 @@ final class HolidayPhrases {
         if (today.holidays().years().isEmpty()) {
             return new Kind(null, q);
         }
+        return requested(q);
+    }
+
+    /** 提取原话的日历要求。真正执行时仍须校验租户日历是否可用。 */
+    static Kind requested(String q) {
         Matcher every = EVERY_DAY.matcher(q);
         if (every.find()) {
             StringBuilder rest = new StringBuilder(q);
