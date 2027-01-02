@@ -18,6 +18,9 @@ final class NumberAudit {
         INCOMPLETE,
         WRONG_SOURCE,
         WRONG_CALIBER,
+        WRONG_UNIT,
+        WRONG_CONDITIONS,
+        STALE_CONTEXT,
         WRONG_COLUMNS,
         WRONG_ROWS,
         WRONG_ORDER
