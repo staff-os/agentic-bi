@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -9,6 +10,7 @@ import java.util.stream.Stream;
 /** 分组的否定语义由规则解析和执行前核验共享，不能把用户排除的分组变成输出列。 */
 public final class GroupingTerms {
     private static final Vocabulary LEXICON = Vocabulary.of("request");
+    static final Pattern ADDITIVE = Pattern.compile("(再|同时|也)按");
 
     private static final String NEGATIVE =
             "(?:不(?:需要|要|用|必)?|(?:^|(?<=[，,。；;！!?？请]))别|无需)(?:再|另外|单独)?";
@@ -74,6 +76,13 @@ public final class GroupingTerms {
                 .find();
     }
 
+    static boolean removed(String question, Dimension dimension) {
+        return Stream.concat(Stream.of(dimension.name()), dimension.synonyms().stream())
+                .filter(label -> !label.isBlank())
+                .anyMatch(label ->
+                        excluded(question, label) || question.contains("去掉" + label + "分组"));
+    }
+
     public static boolean conflicts(String question, SemanticQuery query, SemanticModel model) {
         String text = question.replaceAll("\\s+", "");
         if (query.dimensions().isEmpty() && !query.detailRows()) {
@@ -87,7 +96,7 @@ public final class GroupingTerms {
                 }
             }
         }
-        if (!NO_KEY.matcher(text).find()) {
+        if (!NO_KEY.matcher(text).find() && !text.contains("去掉")) {
             return false;
         }
         if (!query.dimensions().isEmpty() && NO_GROUPS.matcher(text).find()) {
@@ -97,8 +106,6 @@ public final class GroupingTerms {
                 || query.dimensions().stream()
                         .map(ref -> model.dimension(ref.dimension()))
                         .flatMap(java.util.Optional::stream)
-                        .flatMap(d -> Stream.concat(Stream.of(d.name()), d.synonyms().stream()))
-                        .filter(label -> !label.isBlank())
-                        .anyMatch(label -> excluded(text, label));
+                        .anyMatch(d -> removed(text, d));
     }
 }
