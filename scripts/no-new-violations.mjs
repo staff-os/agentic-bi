@@ -7,8 +7,10 @@
  *   node scripts/no-new-violations.mjs <base-ref>
  */
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 
-const RULES = [
+export const RULES = [
   { id: 'java-suppress-warnings', glob: '*.java', pattern: '@SuppressWarnings', why: 'fix the warning instead' },
   { id: 'java-disabled-test', glob: '*.java', pattern: '@Disabled', why: 'delete or fix the test' },
   { id: 'spotbugs-suppress', glob: '*.java', pattern: '@SuppressFBWarnings', why: 'fix the finding' },
@@ -22,16 +24,8 @@ const RULES = [
   { id: 'e2e-skip', glob: '*.feature', pattern: '@skip', why: 'no placeholder scenarios' },
 ]
 
-const ref = process.argv[2]
-if (!ref) {
-  console.error('usage: no-new-violations.mjs <base-ref>')
-  process.exit(2)
-}
-const base = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}'], {
-  encoding: 'utf8',
-}).trim()
-
-function count(ref, rule) {
+/** ref 为空时统计工作区，含未跟踪的新文件。 */
+export function count(ref, rule) {
   // Options before the pattern; the base commit or, for HEAD, the working tree with new files.
   const args = ['grep', '-c', rule.regex ? '-E' : '-F', ...(ref ? [] : ['--untracked']), '-e', rule.pattern]
   if (ref) args.push(ref)
@@ -49,15 +43,27 @@ function count(ref, rule) {
   }
 }
 
-let failed = false
-for (const rule of RULES) {
-  const before = count(base, rule)
-  const after = count(null, rule)
-  const mark = after > before ? 'FAIL' : 'ok  '
-  console.log(`${mark} ${rule.id.padEnd(24)} ${String(before).padStart(4)} -> ${String(after).padStart(4)}`)
-  if (after > before) {
-    failed = true
-    console.error(`     ${rule.id}: ${after - before} new "${rule.pattern}" (${rule.why})`)
+function main(ref) {
+  if (!ref) {
+    console.error('usage: no-new-violations.mjs <base-ref>')
+    process.exit(2)
   }
+  const base = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}'], {
+    encoding: 'utf8',
+  }).trim()
+
+  let failed = false
+  for (const rule of RULES) {
+    const before = count(base, rule)
+    const after = count(null, rule)
+    const mark = after > before ? 'FAIL' : 'ok  '
+    console.log(`${mark} ${rule.id.padEnd(24)} ${String(before).padStart(4)} -> ${String(after).padStart(4)}`)
+    if (after > before) {
+      failed = true
+      console.error(`     ${rule.id}: ${after - before} new "${rule.pattern}" (${rule.why})`)
+    }
+  }
+  process.exit(failed ? 1 : 0)
 }
-process.exit(failed ? 1 : 0)
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main(process.argv[2])

@@ -16,6 +16,9 @@ const IGNORED = [
   /^docs\//, /\.md$/, /^\.claude\/skills\//, /(^|\/)package-lock\.json$/, /\.(snap|svg|png|jpg|webp|ico|woff2?)$/,
 ]
 
+/** 测试、文档和生成文件不算产品代码。 */
+export const isProduct = path => !IGNORED.some(pattern => pattern.test(path))
+
 export function measure(numstat) {
   const files = []
   // -z 输出中重命名的路径为空，后面依次跟旧路径和新路径。
@@ -25,7 +28,7 @@ export function measure(numstat) {
     if (!match) continue
     let path = match[3]
     if (!path) { path = parts[i + 2]; i += 2 }
-    if (match[1] === '-' || IGNORED.some(pattern => pattern.test(path))) continue
+    if (match[1] === '-' || !isProduct(path)) continue
     files.push({ path, added: Number(match[1]) })
   }
   files.sort((a, b) => b.added - a.added)

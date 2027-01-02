@@ -3,6 +3,21 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 
 export const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
+
+/** 决定对照结论的全部程序。任何一个变化后，旧报告都不能与新报告比较。 */
+export const PROBE_FILES = [
+  'pages.ts',
+  'probe.ts',
+  'evidence.mjs',
+  'run.mjs',
+  'bundle.mjs',
+  '../support/test-server.ts',
+]
+export function probeDigest(read) {
+  const hash = createHash('sha256')
+  for (const file of PROBE_FILES) hash.update(createHash('sha256').update(read(file)).digest('hex'))
+  return hash.digest('hex')
+}
 export function folder(name) {
   const dir = resolve(name)
   mkdirSync(dir, { mode: 0o700 })

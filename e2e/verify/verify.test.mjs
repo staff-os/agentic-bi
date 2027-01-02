@@ -1,13 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { loadMap, lookup } from './map.mjs'
-import { judge, digest } from './evidence.mjs'
+import { judge, digest, PROBE_FILES } from './evidence.mjs'
 import { compareDirs } from './bundle.mjs'
+import { identities, pageOf, staleArtifacts, stopOwned, versionOf } from './drive.ts'
 
 const rows = loadMap()
 test('从投诉定位功能、角色和标签，未知路径不能猜测', () => {
@@ -154,5 +164,95 @@ test('禁止复用站点，缺少门户身份也不能发起请求', (t) => {
     )
     assert.equal(res.status, 2, res.stderr)
     assert.equal(JSON.parse(readFileSync(join(cwd, 'test/report.json'), 'utf8')).status, 'BLOCKED')
+  }
+})
+
+const drive = (t, args, env = {}) => {
+  const home = temp(t)
+  const res = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('drive.ts', import.meta.url)), ...args],
+    {
+      env: {
+        ...process.env,
+        E2E_REUSE_SERVER: '',
+        E2E_BASE_URL: '',
+        BI_VERIFY_HOME: join(home, 'runs'),
+        ...env,
+      },
+      encoding: 'utf8',
+    },
+  )
+  return { home, status: res.status, out: JSON.parse(res.stdout) }
+}
+test('地图中的每个分组都有可用身份，写明的页面能解析', () => {
+  for (const row of rows) assert.ok(identities(row).length, row.id)
+  const page = (id, user) =>
+    pageOf(
+      rows.find((r) => r.id === id),
+      user,
+    )
+  assert.equal(page('choice', 'sam'), '问数')
+  assert.equal(page('roles', 'alice'), '运行诊断')
+  assert.equal(page('metrics', 'sam'), '指标目录')
+  assert.equal(page('inbox', 'alice'), '订阅与告警')
+  assert.equal(page('models', 'ada'), null)
+})
+test('演练只说明动作，不创建运行目录', (t) => {
+  const { home, status, out } = drive(t, ['open', 'roles', '--as', 'ada', '--dry-run'])
+  assert.equal(status, 0)
+  assert.deepEqual([out.dryRun, out.signInAs, out.page], [true, 'ada', '运行诊断'])
+  assert.deepEqual(readdirSync(home), [])
+})
+test('拒绝共享站点，错误均给出下一步', (t) => {
+  for (const [args, env, error, next] of [
+    [['open', 'choice'], { E2E_REUSE_SERVER: '1' }, /只连接自己启动/, /portal/],
+    [['open', 'choice'], { E2E_BASE_URL: 'http://example.test' }, /只连接自己启动/, /portal/],
+    [['open', '选过期末库存怎么又问'], {}, /没有编号/, /choice/],
+    [['open', 'choice', '--as', 'guest'], {}, /没有登记身份/, /sam/],
+    [['ask', '你好'], {}, /没有运行中/, /open/],
+    [['deploy'], {}, /未知命令/, /doctor/],
+  ]) {
+    const { home, status, out } = drive(t, args, env)
+    assert.equal(status, 2)
+    assert.equal(out.ok, false)
+    assert.match(out.error, error)
+    assert.match(out.next, next)
+    assert.deepEqual(readdirSync(home), [])
+  }
+})
+test('产物比源码旧时标出，没有 Git 的副本不猜提交号', (t) => {
+  const root = temp(t)
+  const jar = join(root, 'backend/bi-app/target/bi-app.jar')
+  const source = join(root, 'backend/bi-app/src/main/A.java')
+  for (const file of [jar, source]) {
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, '')
+  }
+  utimesSync(source, 1000, 1000)
+  assert.deepEqual(staleArtifacts(root), [])
+  assert.deepEqual(versionOf(root), { sha: null, source: 'unknown', stale: false })
+  utimesSync(jar, 500, 500)
+  assert.deepEqual(staleArtifacts(root), ['bi-app.jar'])
+  assert.throws(() => versionOf(root, 'main'), /40 位/)
+  assert.deepEqual(versionOf(root, 'a'.repeat(40)), {
+    sha: 'a'.repeat(40),
+    source: 'caller',
+    stale: true,
+  })
+})
+test('只停止命令行带本轮标记的进程', async (t) => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'bi-e2e-mine'])
+  t.after(() => child.kill('SIGKILL'))
+  await once(child, 'spawn')
+  assert.equal(await stopOwned(child.pid, 'bi-e2e-other'), 'not-ours')
+  assert.equal(child.exitCode ?? child.signalCode, null)
+  assert.equal(await stopOwned(child.pid, 'bi-e2e-mine'), 'stopped')
+})
+test('对照程序引用的本地文件都计入探针摘要', () => {
+  for (const file of PROBE_FILES) {
+    const text = readFileSync(new URL(file, import.meta.url), 'utf8')
+    for (const [, target] of text.matchAll(/from '(\.[^']+)'/g))
+      assert.ok(PROBE_FILES.includes(target.replace(/^\.\/(?!\.)/, '')), file + ' → ' + target)
   }
 })

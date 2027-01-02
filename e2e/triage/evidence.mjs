@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { checkBundle } from '../verify/bundle.mjs'
-import { judge } from '../verify/evidence.mjs'
+import { judge, probeDigest } from '../verify/evidence.mjs'
 
 export const repo = fileURLToPath(new URL('../..', import.meta.url))
 export const read = (file) => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
@@ -139,10 +139,8 @@ export function observation(dir, key) {
     '浏览器验收不完整',
   )
   const version = revision(r.version)
-  const localProbe = createHash('sha256')
-  for (const file of ['probe.feature', 'probe.steps.ts', 'evidence.mjs', 'run.mjs', 'bundle.mjs'])
-    localProbe.update(hash(readFileSync(join(repo, 'e2e', 'verify', file))))
-  requireProof(localProbe.digest('hex') === r.probe, '需使用当前验收程序重新采集')
+  const localProbe = probeDigest((file) => readFileSync(join(repo, 'e2e', 'verify', file)))
+  requireProof(localProbe === r.probe, '需使用当前验收程序重新采集')
   return {
     version,
     status: r.status,
