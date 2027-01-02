@@ -12,7 +12,7 @@ node e2e/verify/map.mjs roles
 node --test e2e/verify/verify.test.mjs
 ```
 
-[功能地图](../../.agents/skills/bi-verify/references/map.md)负责导航。完整场景以 e2e/features 为准。新增、改名或删除文件须同步地图，改业务路径要同时复核角色、预期、反例和实际选择器。检查会拒绝孤立、重复、消失或没有场景的文件。只有下列两个历史案例有专用对照程序，其他场景使用原有 Cucumber 入口。例子如下。
+[功能地图](../../.agents/skills/bi-verify/references/map.md)负责导航。完整场景以 e2e/features 为准。新增、改名或删除文件须同步地图，改业务路径要同时复核角色、预期、反例和实际选择器。检查会拒绝孤立、重复、消失或没有场景的文件。单个问题先用下节的通用命令复现。需要整组回归时使用原有 Cucumber 入口，例子如下。
 
 ```sh
 cd e2e
@@ -21,9 +21,29 @@ node scripts/run-cucumber.ts -- --tags '(@clarification-edit or @portal-diagnost
 
 演示场景仅在独立测试副本执行。角色、模拟网关、数据、浏览器上下文与共享站点隔离。并发使用不同源码目录和端口，避免覆盖 cucumber-report。按需单独启用无障碍及外部模型场景。外部调用和共享站点写操作需在授权范围内。
 
+## 通用验收命令
+
+[drive.ts](../../e2e/verify/drive.ts) 启动一个独立的演示环境，服务和浏览器在命令之间保持运行，可以逐步操作和观察。先构建好后端 jar 和前端 dist，并在 e2e 执行过 `npm ci` 和 `npm run e2e:install`。
+
+| 命令 | 作用 |
+| --- | --- |
+| `doctor [--root 目录] [--port 端口]` | 只读检查 JDK、浏览器、产物摘要、产物是否比源码旧、端口归属、未清理的运行及其登录状态 |
+| `open 编号 --as 身份` | 首次执行时启动服务，登录后进入功能地图登记的页面。再次执行可切换页面或身份 |
+| `ask "问题"` | 提问并等待结束，返回 `status`、澄清选项、结论、理解的条件和结果表前 20 行 |
+| `choose "选项文字"` | 点最近一轮澄清的选项，返回内容同 `ask`。文字可以只写一部分，但必须恰好命中一项 |
+| `snapshot [区域名]`、`shot [区域名]` | 保存可访问性树或截图，区域名如「回答」「需要澄清」 |
+| `cleanup` | 停止本轮的服务和浏览器，删除含登录令牌的浏览器资料，保留截图、快照和日志 |
+
+- 每条命令输出一个 JSON。退出码 0 表示命令完成，2 表示受阻，`next` 说明下一步。命令完成不等于功能正确，结论由验收人对照预期给出。
+- `open`、`ask`、`choose`、`cleanup` 支持 `--dry-run`。
+- 验收其他版本时，给首次 `open` 加 `--root` 指向已构建的副本。副本没有 Git 时须用 `--rev` 提供完整提交号，否则 `version.sha` 为空。`version.stale` 为 true 表示构建后源码又改过，须重新构建。
+- 只连接自己启动的回环服务。设置了 `E2E_REUSE_SERVER` 或 `E2E_BASE_URL` 时拒绝执行。
+- 证据默认写入系统临时目录的 `bi-verify`，可用 `BI_VERIFY_HOME` 指定其他位置，不要放在仓库内。`server.log` 留在隔离区，不随报告提交。
+- 同一仓库目录有多个未清理的运行时，用 `--run` 指定。其他工作树的运行互不可见。`cleanup` 只停止命令行带本轮标记的进程。
+
 ## 两组真实缺陷的对照实验
 
-固定同一份 e2e/verify，分别放在两个测试副本的 e2e 下。使用本仓库可信的历史提交，复制验收目录不覆盖业务源码。测试环境准备 JDK 21、Node 24、Maven Wrapper、Chromium 和依赖，源码提交号取自 git rev-parse 或 git get-tar-commit-id。不要在本机打包后上传。
+使用当前仓库的验收程序，分别指向两个已构建的历史副本。使用本仓库可信的历史提交，副本只需要后端 jar 和前端 dist。测试环境准备 JDK 21、Node 24、Maven Wrapper、Chromium 和依赖，源码提交号取自 git rev-parse 或 git get-tar-commit-id。不要在本机打包后上传。
 
 | 编号 | 修复前 | 修复后 | 必须观察到的差异 |
 | --- | --- | --- | --- |
@@ -36,12 +56,16 @@ node scripts/run-cucumber.ts -- --tags '(@clarification-edit or @portal-diagnost
 REV=$(git rev-parse HEAD)
 (cd frontend && npm ci && npm run build)
 (cd backend && ./mvnw -B -ntp package -pl bi-app -am -DskipTests -Dquality.skip=true)
-(cd e2e && npm ci && npm run e2e:install)
-export E2E_PORT=19513
-node e2e/verify/run.mjs choice /tmp/choice-before "$REV"
 ```
 
-构建示例只生成运行产物，不能代替项目门禁。切换到修复版独立目录，重新取 SHA、构建并运行同一命令，将目录名换为 /tmp/choice-after。roles 同理。目录必须新建，父目录需已存在。先核对两个报告及截图再比较。
+回到当前仓库，在 e2e 执行过 `npm ci` 和 `npm run e2e:install` 后运行。BEFORE 为旧版副本的目录，REV 为它的完整提交号。
+
+```sh
+export E2E_PORT=19513
+node e2e/verify/run.mjs choice /tmp/choice-before "$REV" --root "$BEFORE"
+```
+
+构建示例只生成运行产物，不能代替项目门禁。对修复版副本重复同样的步骤，将证据目录换为 /tmp/choice-after。两个版本使用不同端口时可以同时运行。roles 同理。目录必须新建，父目录需已存在。先核对两个报告及截图再比较。
 
 ```sh
 node e2e/verify/run.mjs compare /tmp/choice-before /tmp/choice-after
@@ -50,7 +74,7 @@ node e2e/verify/run.mjs compare /tmp/choice-before /tmp/choice-after
 - 0 PASS 表示该角色与路径达到预期。1 FAIL 表示观察到目标历史缺陷，旧版预期为 1。2 BLOCKED 表示条件或证据不全或出现其他异常，核查后重跑。脚本启动或文件系统报错时没有有效报告，不得仅凭退出码认定缺陷。
 - compare 要求同一专用探针、同一环境类型、不同提交、产物摘要有变化、旧版 FAIL 和新版 PASS。保留双方 PNG 与逐项 JSON，程序会复算截图摘要并与报告交叉核对，单独两份汇总报告不能通过。提交先后关系和业务等价性仍需人工或主控核对。不要把两个绿色版本当作修复证明。
 - 选择题检查页面在确认前没有结果表。是否提前执行 SQL、数值是否正确需独立核对后端记录、回归和预期数据。角色探针在真实隔离服务中模拟网关，不能证明线上 IAM 配置正确。
-- 运行目录包含 report.json、逐项 JSON 和截图。产品主线和历史副本分开存放。仅保留脱敏后的证据并按[模板](../../.agents/skills/bi-verify/references/report.md)报告。
+- 运行目录包含 report.json、逐项 JSON、截图和 server.log。产品主线和历史副本分开存放。仅保留脱敏后的证据并按[模板](../../.agents/skills/bi-verify/references/report.md)报告。
 
 ## 真实 StaffOS 登录
 

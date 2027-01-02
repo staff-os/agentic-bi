@@ -98,4 +98,5 @@
 | [主线能力盘点](roadmap-audit.md) | W0–W8 交付边界、跨入口口径复现、后续缺口与代码依据 |
 | [Agent 工程实践对照与改进建议](agent-engineering-practices.md) | 对照 @poteto 的 Agent 工程做法，核对验证、硬约束、审查与交付的落地情况，跟踪改进进度，给出后续建议 |
 | [《How to be like @poteto》中文导读](agent-engineering-reading.md) | 上述文章及其引用材料的主要观点、阅读顺序和出处 |
+| [每周交付指标](delivery-metrics.md) | 返工率、首次审查通过率等指标的定义和逐周记录，由巡检脚本更新 |
 | [后续开发计划](development-plan.md) | W0–W6 迭代复核、完成状态与边界取舍记录 |

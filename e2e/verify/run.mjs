@@ -1,12 +1,24 @@
-import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { chromium } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import {
+  artifacts as builds,
+  availableAddress,
+  startServer,
+  stopServer,
+  waitForHealth,
+} from '../support/test-server.ts'
 import { compareDirs } from './bundle.mjs'
-import { digest, folder, judge, save } from './evidence.mjs'
+import { digest, folder, judge, probeDigest, save } from './evidence.mjs'
+import { runProbes } from './probe.ts'
 
-const [suite, dest, source] = process.argv.slice(2)
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { root: { type: 'string' } },
+})
+const [suite, dest, source] = positionals
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
 if (suite === 'compare') {
   const ok = compareDirs(dest, source)
@@ -15,7 +27,7 @@ if (suite === 'compare') {
 }
 if (!dest || !['choice', 'roles'].includes(suite)) {
   console.error(
-    'node e2e/verify/run.mjs choice|roles 新目录 40位源码提交号 或 compare 旧目录 新目录',
+    'node e2e/verify/run.mjs choice|roles 新目录 40位源码提交号 [--root 已构建的副本] 或 compare 旧目录 新目录',
   )
   process.exit(2)
 }
@@ -26,7 +38,7 @@ try {
   console.error('证据目录须为可创建的新目录')
   process.exit(2)
 }
-const cwd = fileURLToPath(new URL('..', import.meta.url))
+const root = resolve(values.root ?? fileURLToPath(new URL('../..', import.meta.url)))
 const report = {
   suite,
   version: source,
@@ -37,47 +49,34 @@ const report = {
 }
 try {
   if (!/^[a-f0-9]{40}$/.test(source)) throw Error('请提供构建来源的完整提交号')
-  const env = { ...process.env }
-  if (
-    env.E2E_REUSE_SERVER === '1' ||
-    env.E2E_FORCE_BUILD === '1' ||
-    env.E2E_CUCUMBER_TAGS ||
-    !/^\d+$/.test(env.E2E_PORT || '18080')
-  )
-    throw Error('不能复用外部服务、强制构建或覆盖标签')
-  env.E2E_BASE_URL = 'http://127.0.0.1:' + (env.E2E_PORT || '18080')
-  env.BI_VERIFY_OUT = dir
-  const hash = createHash('sha256')
-  for (const f of ['probe.feature', 'probe.steps.ts', 'evidence.mjs', 'run.mjs', 'bundle.mjs'])
-    hash.update(digest(join(cwd, 'verify', f)))
-  report.probe = hash.digest('hex')
-  const jar = resolve(cwd, '../backend/bi-app/target/bi-app.jar')
-  const index = resolve(cwd, '../frontend/dist/index.html')
-  const artifacts = () => ({ jar: digest(jar), index: digest(index) })
-  report.artifacts = artifacts()
-  env.E2E_FORCE_BUILD = '0'
+  const { env } = process
+  if (env.E2E_REUSE_SERVER === '1' || env.E2E_BASE_URL || !/^\d+$/.test(env.E2E_PORT || '18080'))
+    throw Error('只验收自己启动的回环服务')
   delete env.BI_PORTAL_USER
   delete env.BI_PORTAL_PASSWORD
-  env.E2E_JAVA_OPTS = '-XX:TieredStopAtLevel=1'
-  const result = spawnSync(
-    process.execPath,
-    [
-      'scripts/run-cucumber.ts',
-      '--',
-      '--import',
-      'verify/probe.steps.ts',
-      '--tags',
-      '@verify-' + suite,
-      'verify/probe.feature',
-    ],
-    { cwd, env, stdio: 'inherit' },
-  )
-  if (
-    result.error ||
-    result.signal ||
-    JSON.stringify(report.artifacts) !== JSON.stringify(artifacts())
-  )
-    throw Error('运行中断或产物变化')
+  env.E2E_JAVA_OPTS = '-XX:TieredStopAtLevel=1 ' + (env.E2E_JAVA_OPTS ?? '')
+  report.probe = probeDigest((file) => readFileSync(new URL(file, import.meta.url)))
+  const files = builds(root)
+  const artifacts = () => ({ jar: digest(files.jar), index: digest(files.index) })
+  report.artifacts = artifacts()
+  const port = Number(env.E2E_PORT || '18080')
+  const baseURL = 'http://127.0.0.1:' + port
+  const address = await availableAddress(baseURL, port)
+  const log = join(dir, 'server.log')
+  const { server, marker } = await startServer({ root, address, port, log })
+  let result
+  try {
+    await waitForHealth(baseURL, log, server, marker)
+    const browser = await chromium.launch({ headless: true, args: ['--no-proxy-server'] })
+    try {
+      result = await runProbes(browser, baseURL, suite, dir)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await stopServer(server)
+  }
+  if (JSON.stringify(report.artifacts) !== JSON.stringify(artifacts())) throw Error('产物变化')
   for (const key of suite === 'choice'
     ? ['offered', 'choice', 'comparison']
     : ['admin', 'analyst']) {
@@ -86,25 +85,7 @@ try {
       report.data[key].screenshot = digest(join(dir, key + '.png'))
     }
   }
-  const messages = readFileSync(join(cwd, 'cucumber-report/report.ndjson'), 'utf8')
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => JSON.parse(line))
-  const steps = messages
-    .filter((m) => m.testStepFinished)
-    .map((m) => m.testStepFinished.testStepResult.status)
-  report.run = {
-    exit: result.status,
-    cases: messages.filter((m) => m.testCaseFinished).length,
-    finished: messages.at(-1)?.testRunFinished?.success === (result.status === 0),
-    failed: steps.filter((s) => s === 'FAILED').length,
-    other:
-      messages.some(
-        (m) => m.testRunHookFinished && m.testRunHookFinished.result.status !== 'PASSED',
-      ) ||
-      !steps.length ||
-      steps.some((s) => !['PASSED', 'FAILED'].includes(s)),
-  }
+  report.run = { ...result, exit: result.failed ? 1 : 0, finished: true, other: false }
   report.status = judge(suite, report.data, report.run)
 } catch (e) {
   console.error(e.message)

@@ -364,7 +364,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | 无障碍 | `cd e2e && npm run e2e:accessibility` | axe WCAG 2.1 AA（含 8 项运行时几何布局不变量校验），夜间运行 |
 | 密钥扫描 | gitleaks（`.gitleaks.toml`） | 仅放行本地 profile 中的一次性签名密钥 |
 
-CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按路径触发前端检查和[后端分组验证](docs/design/backend-verification.md#github-actions)。每轮并行构建服务与网页，所有默认浏览器场景分片运行，最终由 `result` 汇总。[nightly.yml](.github/workflows/nightly.yml) 定时运行无障碍扫描与依赖审计。
+CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按路径触发前端检查和[后端分组验证](docs/design/backend-verification.md#github-actions)。每轮并行构建服务与网页，所有默认浏览器场景分片运行，最终由 `result` 汇总。[nightly.yml](.github/workflows/nightly.yml) 定时运行无障碍扫描与依赖审计。[patrol.yml](.github/workflows/patrol.yml) 每周一巡检主线，汇总重复出现的问题和[交付指标](docs/design/delivery-metrics.md)。
 
 ---
 

@@ -54,7 +54,7 @@ jobs:
       - name: 核对技能副本与镜像发布门禁
         run: |
           node scripts/sync-skills.mjs --check
-          node --test scripts/sync-skills.test.mjs scripts/publish-gate.test.mjs scripts/pr-size.test.mjs scripts/java-check.test.mjs scripts/deliver.test.mjs scripts/deploy-test.test.mjs scripts/ci-evidence.test.mjs
+          node --test scripts/sync-skills.test.mjs scripts/publish-gate.test.mjs scripts/pr-size.test.mjs scripts/java-check.test.mjs scripts/deliver.test.mjs scripts/deploy-test.test.mjs scripts/ci-evidence.test.mjs scripts/patrol.test.mjs
       - name: 核对审查门禁的版本和来源校验
         run: node --test scripts/codex-review.test.mjs
       - name: 验证 PR 预检与 Maven 下载失败处理

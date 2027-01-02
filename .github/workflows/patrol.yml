@@ -1,0 +1,45 @@
+# 每周巡检主线。只读历史和 GitHub 记录，报告写入运行摘要，不改代码、不发评论。
+name: patrol
+
+on:
+  schedule:
+    - cron: '0 1 * * 1' # 周一 09:00 Asia/Shanghai
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 巡检最近多少天
+        default: '7'
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+  statuses: read
+
+jobs:
+  patrol:
+    name: weekly patrol
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 生成报告
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAYS: ${{ inputs.days || '7' }}
+        run: node scripts/patrol.mjs --days "$DAYS" --out patrol.md
+      - name: 写入运行摘要
+        if: ${{ !cancelled() && hashFiles('patrol.md') != '' }}
+        run: cat patrol.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('patrol.md') != '' }}
+        with:
+          name: patrol
+          path: patrol.md
+          retention-days: 90
