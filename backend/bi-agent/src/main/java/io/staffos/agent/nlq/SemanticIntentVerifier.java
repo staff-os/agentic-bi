@@ -55,7 +55,11 @@ final class SemanticIntentVerifier {
         if (spec.detail()) {
             throw new VerificationException("当前结构化语义查询不支持 detail=true 逐条明细模式");
         }
-        List<Metric> boundMetrics = resolveMetrics(spec.metrics(), model, scope);
+        List<Metric> boundMetrics =
+                spec.metrics().stream()
+                        .map(raw -> resolveMetric(raw, model, scope))
+                        .distinct()
+                        .toList();
         List<String> metricKeys = boundMetrics.stream().map(Metric::key).toList();
         TargetDatasets target = resolveDatasets(spec.dataset(), boundMetrics, model, scope);
         List<String> dimKeys =
@@ -72,10 +76,8 @@ final class SemanticIntentVerifier {
                     IntentFilterBinder.inheritFollowUp(
                             question, boundFilters, turn, intent.followUp(), target, model, scope);
             if (target.crossFact()) {
-                verifySharedDimensions(
-                        List.copyOf(boundFilters.filters().keySet()), target.datasets());
-                verifySharedDimensions(
-                        List.copyOf(boundFilters.excluded().keySet()), target.datasets());
+                verifySharedDimensions(boundFilters.filters().keySet(), target.datasets());
+                verifySharedDimensions(boundFilters.excluded().keySet(), target.datasets());
             }
             if (prev != null) {
                 IntentFilterBinder.verifyInherited(boundFilters, target, model, scope, queries);
@@ -97,14 +99,20 @@ final class SemanticIntentVerifier {
         var plan =
                 inheritDerived(question, current, spec.derived(), prev, metricKeys, dimKeys, time);
         var calc = plan.calc();
-        var submitted = verifyHaving(spec.having(), boundMetrics, dimKeys, time, calc);
+        if (!spec.having().isEmpty() && dimKeys.isEmpty() && time.grain() == null) {
+            throw new VerificationException("汇总门槛 having 需要先指定分组维度 dimensions 或时间粒度 grain");
+        }
+        var submitted =
+                spec.having().stream()
+                        .map(h -> bindSingleHaving(h, boundMetrics, time.compare(), calc))
+                        .toList();
         var thresholds = inheritHaving(question, submitted, prev, metricKeys, dimKeys, time, calc);
         var ctx =
                 new IntentOrder.OrderContext(
                         metricKeys, dimKeys, time.grain(), time.compare(), calc, thresholds);
         var order = IntentOrder.resolve(question, spec, prev, ctx);
         var frame = assembleFrame(ctx, boundFilters, time, plan.streak(), order);
-        frame = evidence.check(frame, model, scope, Day.of(queries, scope));
+        frame = evidence.check(frame, submitted, model, scope, Day.of(queries, scope));
         if (question.matches("(?s).*\\p{IsHan}.*")
                 && new RuleBasedQuestionParser(queries)
                         .unresolved(question, model, scope, turn, frame, boundMetrics)) {
@@ -255,11 +263,6 @@ final class SemanticIntentVerifier {
         };
     }
 
-    private static List<Metric> resolveMetrics(
-            List<String> rawMetrics, SemanticModel model, Scope scope) {
-        return rawMetrics.stream().map(raw -> resolveMetric(raw, model, scope)).distinct().toList();
-    }
-
     private static Metric resolveMetric(String raw, SemanticModel model, Scope scope) {
         var direct = model.metric(raw).filter(m -> SemanticSearch.queryable(model, m, scope));
         if (direct.isPresent()) {
@@ -267,8 +270,7 @@ final class SemanticIntentVerifier {
         }
         List<Metric> byName =
                 model.metrics().stream()
-                        .filter(m -> SemanticSearch.queryable(model, m, scope))
-                        .filter(m -> named(m, raw))
+                        .filter(m -> named(m, raw) && SemanticSearch.queryable(model, m, scope))
                         .toList();
         if (byName.size() == 1) {
             return byName.getFirst();
@@ -333,7 +335,7 @@ final class SemanticIntentVerifier {
         verifySharedDimensions(dimKeys, datasets);
     }
 
-    private static void verifySharedDimensions(List<String> dimKeys, List<Dataset> datasets) {
+    private static void verifySharedDimensions(Iterable<String> dimKeys, List<Dataset> datasets) {
         for (String dimKey : dimKeys) {
             String expectedType = null;
             for (Dataset ds : datasets) {
@@ -344,11 +346,10 @@ final class SemanticIntentVerifier {
                     throw new VerificationException("维度 " + dimKey + " 不是所有目标数据集共享的非敏感维度，无法跨表对齐");
                 }
                 String actualType = Objects.toString(field.dataType(), "");
-                if (expectedType == null) {
-                    expectedType = actualType;
-                } else if (!expectedType.equals(actualType)) {
+                if (expectedType != null && !expectedType.equals(actualType)) {
                     throw new VerificationException("共享维度 " + dimKey + " 在不同数据集中的数据类型不一致");
                 }
+                expectedType = actualType;
             }
         }
     }
@@ -365,14 +366,13 @@ final class SemanticIntentVerifier {
         Extra.Streak streak = null;
         for (var d : spec.derived()) {
             String expr = d.expr().replaceAll("\\s+", "");
-            if (expr.startsWith("ratio(") && expr.endsWith(")")) {
-                verifyRatioOperands(expr, metricKeys);
-                calc = assignSingleCalc(calc, QuestionFrame.RATIO, expr);
-            } else if (expr.matches("(?:share|daily)\\(.+\\)")) {
+            if (expr.matches("(?:ratio|share|daily)\\(.+\\)")) {
                 String fn = expr.substring(0, expr.indexOf('('));
-                if (metricKeys.size() != 1
-                        || !expr.equals(fn + "(" + metricKeys.getFirst() + ")")) {
-                    throw new VerificationException("计算操作数与指标不一致");
+                int arity = QuestionFrame.RATIO.equals(fn) ? 2 : 1;
+                if (metricKeys.size() != arity
+                        || !expr.equals(fn + "(" + String.join(",", metricKeys) + ")")) {
+                    throw new VerificationException(
+                            arity == 2 ? "ratio 分子分母顺序必须与声明的两个指标一致" : "计算操作数与指标不一致");
                 }
                 calc = assignSingleCalc(calc, fn, expr);
             } else if ((expr.startsWith("falls(") || expr.startsWith("rises("))
@@ -382,7 +382,7 @@ final class SemanticIntentVerifier {
                 }
                 streak = evidence.requireStreak(expr, metricKeys, dimKeys);
             } else if (expr.startsWith("delta(") && expr.endsWith(")")) {
-                verifyDeltaDerived(d, expr, metricKeys, time, spec.orderBy(), spec.limit());
+                verifyDeltaDerived(d, expr, metricKeys.getFirst(), time.compare(), spec);
             } else {
                 throw new VerificationException("当前不支持的派生计算表达式: " + d.expr());
             }
@@ -448,39 +448,17 @@ final class SemanticIntentVerifier {
     private static void verifyDeltaDerived(
             SemanticIntent.DerivedIntent d,
             String expr,
-            List<String> metricKeys,
-            ResolvedTimeIntent time,
-            List<SemanticIntent.OrderIntent> orderBy,
-            @Nullable Integer limit) {
-        String first = metricKeys.getFirst();
-        if (time.compare() == null
-                || limit == null
+            String first,
+            @Nullable String compare,
+            SemanticIntent.QuerySpec spec) {
+        if (compare == null
+                || spec.limit() == null
                 || !expr.equals("delta(" + first + ")")
                 || !(first + "_delta").equals(d.name())
-                || orderBy.size() != 1
-                || !d.name().equals(orderBy.getFirst().field())) {
+                || spec.orderBy().size() != 1
+                || !d.name().equals(spec.orderBy().getFirst().field())) {
             throw new VerificationException("delta 派生计算仅支持在带 compare 与 limit 排名时按增量列排序: " + expr);
         }
-    }
-
-    private static void verifyRatioOperands(String expr, List<String> metricKeys) {
-        if (metricKeys.size() != 2 || !expr.equals("ratio(" + String.join(",", metricKeys) + ")")) {
-            throw new VerificationException("ratio 分子分母顺序必须与声明的两个指标一致");
-        }
-    }
-
-    private static List<Threshold> verifyHaving(
-            List<SemanticIntent.HavingCondition> having,
-            List<Metric> metrics,
-            List<String> dimKeys,
-            ResolvedTimeIntent time,
-            @Nullable String calc) {
-        if (!having.isEmpty() && dimKeys.isEmpty() && time.grain() == null) {
-            throw new VerificationException("汇总门槛 having 需要先指定分组维度 dimensions 或时间粒度 grain");
-        }
-        return having.stream()
-                .map(h -> bindSingleHaving(h, metrics, time.compare(), calc))
-                .toList();
     }
 
     private static List<Threshold> inheritHaving(
@@ -497,24 +475,34 @@ final class SemanticIntentVerifier {
                 || (dimKeys.isEmpty() && time.grain() == null)) {
             return thresholds;
         }
-        List<Threshold> merged = new ArrayList<>(thresholds);
+        var merged = new LinkedHashSet<>(thresholds);
         for (Threshold prior : prev.thresholds()) {
-            boolean applicable =
-                    prior.on(metricKeys)
-                            && prior.fits(calc)
-                            && (!prior.ofChange() || time.compare() != null);
-            boolean overridden =
-                    thresholds.stream()
-                            .anyMatch(t ->
-                                    t.metric().equals(prior.metric())
-                                            && Objects.equals(t.kind(), prior.kind())
-                                            && IntentFilterBinder.replaces(
-                                                    question, prior.op(), t.op()));
-            if (applicable && !overridden && !merged.contains(prior)) {
+            if (!prior.on(metricKeys)
+                    || !prior.fits(calc)
+                    || prior.ofChange() && time.compare() == null) {
+                continue;
+            }
+            if (thresholds.stream()
+                    .noneMatch(t ->
+                            t.metric().equals(prior.metric())
+                                    && Objects.equals(t.kind(), prior.kind())
+                                    && IntentFilterBinder.replaces(question, prior.op(), t.op()))) {
                 merged.add(prior);
             }
         }
         return List.copyOf(merged);
+    }
+
+    /** 数值语法未分配的门槛只能是对比列，原文证据由 IntentDerivation 核对。 */
+    static void verifyCompareHaving(
+            List<SemanticIntent.HavingCondition> totals,
+            List<Metric> metrics,
+            SemanticIntent.@Nullable TimeIntent time) {
+        String compare = time == null ? null : time.compare();
+        if (totals.stream()
+                .anyMatch(h -> !bindSingleHaving(h, metrics, compare, null).ofChange())) {
+            throw new VerificationException("汇总门槛不能复用单条记录条件");
+        }
     }
 
     private static Threshold bindSingleHaving(
@@ -526,8 +514,8 @@ final class SemanticIntentVerifier {
             throw new VerificationException("不支持的 having 操作符: " + h.op());
         }
         if (QuestionFrame.RATIO_COLUMN.equals(h.field()) && QuestionFrame.RATIO.equals(calc)) {
-            BigDecimal scaled = normalizeDerivedUnit(h.value(), h.unit(), false);
-            return new Threshold(h.field(), h.op(), scaled);
+            return new Threshold(
+                    h.field(), h.op(), normalizeDerivedUnit(h.value(), h.unit(), false));
         }
         for (Metric targetMetric : metrics) {
             if (!targetMetric.key().equals(h.field()) && !named(targetMetric, h.field())) {
@@ -557,11 +545,9 @@ final class SemanticIntentVerifier {
             String change = key + "_" + compare;
             boolean points = h.field().equals(change + "_diff");
             if (points || h.field().equals(change)) {
-                return new Threshold(
-                        key,
-                        h.op(),
-                        normalizeDerivedUnit(h.value(), h.unit(), points),
-                        points ? Threshold.POINTS : Threshold.CHANGE);
+                var kind = points ? Threshold.POINTS : Threshold.CHANGE;
+                var value = normalizeDerivedUnit(h.value(), h.unit(), points);
+                return new Threshold(key, h.op(), value, kind);
             }
         }
         throw new VerificationException("having 门槛字段不是已声明的指标或对比列");

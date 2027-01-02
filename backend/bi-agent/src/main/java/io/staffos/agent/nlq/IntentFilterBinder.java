@@ -88,7 +88,7 @@ final class IntentFilterBinder {
             throw new VerificationException("OR 筛选仅支持连接两个不同维度的正向成员条件，不能混用排除或单行数值条件");
         }
         verifyMentions(question, previous, ctx, submitted, excluded);
-        verifyRows(ctx, previous, rowLimits, new ArrayList<>(spec.having()));
+        verifyRows(ctx, previous, rowLimits, spec);
         return new BoundFilters(filters, excluded, rowLimits, isOr);
     }
 
@@ -462,7 +462,8 @@ final class IntentFilterBinder {
             TargetCtx ctx,
             @Nullable QuestionFrame previous,
             List<Extra.RowLimit> limits,
-            List<SemanticIntent.HavingCondition> totals) {
+            SemanticIntent.QuerySpec spec) {
+        var totals = new ArrayList<>(spec.having());
         String question = ctx.question();
         var expression = COMPARISON.matcher(question);
         if ((!limits.isEmpty() || !totals.isEmpty()) && OR.matcher(question).find()) {
@@ -516,9 +517,7 @@ final class IntentFilterBinder {
                             .orElseThrow(() -> new VerificationException("单条记录的字段、数值或比较方向与原文不一致"));
             remaining.remove(match);
         }
-        if (!totals.isEmpty()) {
-            throw new VerificationException("汇总门槛不能复用单条记录条件");
-        }
+        SemanticIntentVerifier.verifyCompareHaving(totals, ctx.metrics(), spec.time());
         verifyPresence(question, previous, names, remaining);
     }
 

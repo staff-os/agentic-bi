@@ -58,7 +58,12 @@ record IntentDerivation(
         return streak;
     }
 
-    QuestionFrame check(QuestionFrame frame, SemanticModel model, Scope scope, Day day) {
+    QuestionFrame check(
+            QuestionFrame frame,
+            List<Threshold> submitted,
+            SemanticModel model,
+            Scope scope,
+            Day day) {
         checkGroupsAndRank(frame, model, scope);
         checkMetrics(frame, model);
         checkFormula(frame, model, scope, day);
@@ -66,6 +71,10 @@ record IntentDerivation(
         var conditions =
                 Conditions.read(
                         text, noTime, hits, frame.metrics(), frame.calc(), null, model, scope);
+        var explicit = new java.util.ArrayList<>(conditions.thresholds());
+        if (!submitted.stream().filter(Threshold::ofChange).allMatch(explicit::remove)) {
+            throw new VerificationException("对比门槛缺少原问证据");
+        }
         // 混合查询中的普通数值已由筛选绑定器逐条分配给行或汇总，派生门槛始终作用于汇总。
         if (conditions.thresholds().stream()
                 .filter(t -> t.kind() != null || frame.extra().rows().isEmpty())

@@ -262,6 +262,25 @@ class IntentDerivationTest {
                     .isInstanceOf(IntentBindings.VerificationException.class);
         }
         assertThat(verify(query, "\"gmv\"", "", time, Turn.NEW).frame().thresholds()).isEmpty();
+        String bound = ",\"having\":[{\"field\":\"gmv_mom\",\"op\":\"lt\",\"value\":0}]";
+        String negative = query + "为负";
+        var result = verify(negative, "\"gmv\"", "", time + bound, Turn.NEW);
+        assertThat(result.query().having()).isNotNull();
+        assertThat(result.frame().thresholds())
+                .containsExactly(
+                        new Threshold("gmv", "lt", java.math.BigDecimal.ZERO, Threshold.CHANGE));
+        QUERIES.execute(result.query(), USER);
+        for (var wrong :
+                java.util.List.of(
+                        bound.replace("lt", "gt"),
+                        bound.replace("0", "1"),
+                        bound.replace("mom", "yoy"),
+                        bound.replace("gmv_mom", "gmv"))) {
+            assertThatThrownBy(() -> verify(negative, "\"gmv\"", "", time + wrong, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThatThrownBy(() -> verify(query, "\"gmv\"", "", time + bound, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
     }
 
     @Test
