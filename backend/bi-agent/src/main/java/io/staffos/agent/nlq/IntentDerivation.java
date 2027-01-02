@@ -3,6 +3,7 @@ package io.staffos.agent.nlq;
 import io.staffos.agent.nlq.IntentBindings.VerificationException;
 import io.staffos.common.Scope;
 import io.staffos.language.Vocabulary;
+import io.staffos.query.QueryService;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
@@ -87,6 +88,40 @@ record IntentDerivation(
         return checkStreak(frame, day);
     }
 
+    /** 本地多语言语法须解释整句，命中一个指标不足以解释业务主体。 */
+    boolean unresolvedForeign(
+            String question,
+            QuestionFrame frame,
+            SemanticModel model,
+            Scope scope,
+            QueryService queries) {
+        var catalog = new LanguageCatalog(model, scope, false);
+        var dataset = catalog.common(frame.metrics());
+        if (previous == null && catalog.measures(text).isEmpty()) {
+            return true;
+        }
+        var window = LanguageWindow.read(text, queries.today(), catalog);
+        if (dataset == null || window == null) {
+            return true;
+        }
+        var request =
+                LanguageRequest.read(
+                        window.remaining(), catalog, frame.metrics(), catalog.dimensions(dataset));
+        if (request == null) {
+            return true;
+        }
+        var members =
+                new LanguageMembers(catalog, dataset, queries, true, LanguageInput.read(question));
+        return request.predicates().stream()
+                .anyMatch(p -> {
+                    var member = members.resolve(p.key(), List.of(p.value()));
+                    var values = p.negative() ? frame.excluded() : frame.filters();
+                    return member == null
+                            || !values.getOrDefault(member.key(), List.of())
+                                    .containsAll(member.values());
+                });
+    }
+
     private void checkGroupsAndRank(QuestionFrame frame, SemanticModel model, Scope scope) {
         var groups = new LinkedHashSet<String>();
         var catalog = new LanguageCatalog(model, scope, false);
@@ -102,7 +137,12 @@ record IntentDerivation(
             }
         }
         if (groups.isEmpty() && previous != null && !IntentFilterBinder.hasGroupDropCue(text)) {
-            groups.addAll(previous.dimensions());
+            previous.dimensions().stream()
+                    .filter(key ->
+                            model.dimension(key)
+                                    .filter(d -> !GroupingTerms.removed(text, d))
+                                    .isPresent())
+                    .forEach(groups::add);
         }
         if (!groups.equals(new LinkedHashSet<>(frame.dimensions()))) {
             throw new VerificationException("分组维度与原问不一致");

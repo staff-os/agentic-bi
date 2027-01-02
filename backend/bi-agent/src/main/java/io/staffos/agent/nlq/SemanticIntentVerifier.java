@@ -1,6 +1,5 @@
 package io.staffos.agent.nlq;
 
-import static io.staffos.agent.nlq.IntentBindings.boundOnAll;
 import static io.staffos.agent.nlq.IntentBindings.resolveDimension;
 import static io.staffos.agent.nlq.RuleBasedQuestionParser.named;
 
@@ -48,7 +47,7 @@ final class SemanticIntentVerifier {
             QueryService queries) {
         SemanticModel model = all.forTenant(scope.tenant());
         if (intent.status() != SemanticIntent.Status.EXECUTABLE) {
-            return buildClarification(question, intent, model, scope);
+            return new ParseOutcome.Clarify("请明确要查询的条件。", "revise", question, List.of());
         }
         var spec = requireSpec(intent);
         var prev = intent.followUp() ? turn.previous() : null;
@@ -113,9 +112,12 @@ final class SemanticIntentVerifier {
         var order = IntentOrder.resolve(question, spec, prev, ctx);
         var frame = assembleFrame(ctx, boundFilters, time, plan.streak(), order);
         frame = evidence.check(frame, submitted, model, scope, Day.of(queries, scope));
-        if (question.matches("(?s).*\\p{IsHan}.*")
-                && new RuleBasedQuestionParser(queries)
-                        .unresolved(question, model, scope, turn, frame, boundMetrics)) {
+        boolean unresolved =
+                question.matches("(?s).*\\p{IsHan}.*")
+                        ? new RuleBasedQuestionParser(queries)
+                                .unresolved(question, model, scope, turn, frame, boundMetrics)
+                        : evidence.unresolvedForeign(question, frame, model, scope, queries);
+        if (unresolved) {
             throw new VerificationException("请确认尚未识别的业务范围或计量要求");
         }
         return compileAndWrap(question, frame, target.crossFact(), model, scope, prev, queries);
@@ -209,58 +211,6 @@ final class SemanticIntentVerifier {
         understood.add(0, followUp != null ? "由模型解析追问" : "由模型解析为语义查询");
         return new ParseOutcome.Understood(
                 query, frame.withUnderstood(understood), "model", followUp);
-    }
-
-    private static ParseOutcome.Clarify buildClarification(
-            String question, SemanticIntent intent, SemanticModel model, Scope scope) {
-        String text = clarification(intent.reason());
-        List<String> authorizedNames = authorizedCandidateNames(intent.candidates(), model, scope);
-        if (!authorizedNames.isEmpty() && !authorizedNames.stream().allMatch(text::contains)) {
-            text = text + " 可选参考：" + String.join("、", authorizedNames) + "。";
-        }
-        Unclear unclear =
-                switch (intent.reason()) {
-                    case AMBIGUOUS_METRIC, AMBIGUOUS_DIMENSION, AMBIGUOUS_VALUE -> Unclear.SEVERAL;
-                    case MISSING_FIELD, UNSUPPORTED_JOIN, UNSUPPORTED_CALC -> Unclear.UNPUBLISHED;
-                    default -> Unclear.MODEL;
-                };
-        return new ParseOutcome.Clarify(text, "revise", question, List.of()).because(unclear);
-    }
-
-    private static List<String> authorizedCandidateNames(
-            List<String> candidates, SemanticModel model, Scope scope) {
-        List<String> names = new ArrayList<>();
-        for (String cand : candidates) {
-            model.metrics().stream()
-                    .filter(m -> SemanticSearch.queryable(model, m, scope))
-                    .filter(m -> m.key().equals(cand) || m.name().equalsIgnoreCase(cand))
-                    .map(Metric::name)
-                    .forEach(name -> IntentFilterBinder.addUnique(names, name));
-            model.dimension(cand)
-                    .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
-                    .filter(d ->
-                            model.datasets().stream()
-                                    .anyMatch(ds ->
-                                            SemanticSearch.visible(model, ds.domain(), scope)
-                                                    && boundOnAll(d.key(), List.of(ds), scope)))
-                    .map(Dimension::name)
-                    .ifPresent(name -> IntentFilterBinder.addUnique(names, name));
-        }
-        return names;
-    }
-
-    /** 模型自由文本可能包含未授权对象和业务记录，只使用本地文案与重新验权后的候选名称。 */
-    private static String clarification(SemanticIntent.Reason reason) {
-        return switch (reason) {
-            case MISSING_FIELD -> "请确认字段名称或切换数据集。";
-            case AMBIGUOUS_METRIC -> "问题对应多个可选业务指标，请明确要统计的具体指标。";
-            case AMBIGUOUS_DIMENSION -> "问题对应多个可选分组维度，请明确要按哪个维度统计。";
-            case AMBIGUOUS_VALUE -> "筛选值对应多个候选取值，请提供更完整的名称。";
-            case UNSUPPORTED_JOIN -> "请确认共同关联维度，或分开提问。";
-            case MISSING_TIME -> "请明确要统计的时间范围。";
-            case AMBIGUOUS_PERIOD -> "请明确对比周期（例如周环比、月环比或同比）。";
-            default -> "请补充或明确要统计的指标、筛选条件或时间范围。";
-        };
     }
 
     private static Metric resolveMetric(String raw, SemanticModel model, Scope scope) {
@@ -406,7 +356,7 @@ final class SemanticIntentVerifier {
         List<String> kept = new ArrayList<>();
         for (String prevDim : prev.dimensions()) {
             Dimension dim = resolveDimension(prevDim, target.datasets(), model, scope);
-            if (!question.contains("不按" + dim.name()) && !question.contains("去掉" + dim.name())) {
+            if (!GroupingTerms.removed(question, dim)) {
                 kept.add(prevDim);
             }
         }

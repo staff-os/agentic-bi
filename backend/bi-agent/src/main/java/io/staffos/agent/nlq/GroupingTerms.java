@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.language.Vocabulary;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -72,6 +73,13 @@ public final class GroupingTerms {
                         Pattern.CASE_INSENSITIVE)
                 .matcher(text)
                 .find();
+    }
+
+    static boolean removed(String question, Dimension dimension) {
+        return Stream.concat(Stream.of(dimension.name()), dimension.synonyms().stream())
+                .filter(label -> !label.isBlank())
+                .anyMatch(label ->
+                        excluded(question, label) || question.contains("去掉" + label + "分组"));
     }
 
     public static boolean conflicts(String question, SemanticQuery query, SemanticModel model) {

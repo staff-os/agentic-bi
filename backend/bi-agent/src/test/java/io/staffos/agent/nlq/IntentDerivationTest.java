@@ -284,6 +284,49 @@ class IntentDerivationTest {
     }
 
     @Test
+    void foreignScopeMustBeUnderstoodBeforeExecution() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        for (String restriction :
+                java.util.List.of(
+                        "for new customers",
+                        "for wholesale partners",
+                        "with membership tier gold")) {
+            assertThatThrownBy(() ->
+                            verify(
+                                    "GMV " + restriction + " this month by channel",
+                                    "\"gmv\"",
+                                    "",
+                                    month,
+                                    Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+        assertThat(
+                        verify(
+                                        "What was the total GMV by channel this month?",
+                                        "\"gmv\"",
+                                        "",
+                                        month,
+                                        Turn.NEW)
+                                .frame()
+                                .dimensions())
+                .containsExactly("channel");
+    }
+
+    @Test
+    void excludingOneNamedGroupKeepsTheOtherGroups() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        var original =
+                grouped("本月按大区和渠道汇总GMV", "\"gmv\"", "", month, Turn.NEW, "\"area\",\"channel\"");
+        var turn = new Turn(original.frame(), null);
+        var result = grouped("不按渠道", "\"gmv\"", "", "", turn, "\"area\"");
+        assertThat(result.frame().dimensions()).containsExactly("area");
+        assertThat(grouped("不按渠道", "\"gmv\"", "", "", turn, "").frame().dimensions())
+                .containsExactly("area");
+        assertThatThrownBy(() -> grouped("不按渠道", "\"gmv\"", "", "", turn, "\"area\",\"channel\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";
