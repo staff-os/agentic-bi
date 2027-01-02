@@ -75,13 +75,28 @@ export const title = body => body.split('\n')[0].replace(/!\[([^\]]*)\]\([^)]*\)
 /** -U0 差异中被修改或删除的旧行。空行、括号、注释和导入不代表行为变化。 */
 export function changedLines(diff) {
   const files = []
-  let old = 0
+  let old = 0, remaining = 0
   for (const line of diff.split('\n')) {
+    if (remaining > 0) {
+      if (line.startsWith('-')) {
+        if (/[\p{L}\p{N}]/u.test(line) && !/^-\s*(?:import |package |\/\/|\/?\*)/.test(line)) files.at(-1).lines.push(old)
+        old += 1
+        remaining -= 1
+        continue
+      }
+      if (line.startsWith(' ')) {
+        old += 1
+        remaining -= 1
+        continue
+      }
+      if (line.startsWith('+') || line.startsWith('\\')) continue
+      remaining = 0
+    }
     if (line.startsWith('--- ')) files.push({ path: line === '--- /dev/null' ? null : line.slice(6), lines: [] })
-    else if (line.startsWith('@@')) old = Number(line.match(/^@@ -(\d+)/)[1])
-    else if (line.startsWith('-')) {
-      if (/[\p{L}\p{N}]/u.test(line) && !/^-\s*(?:import |package |\/\/|\/?\*)/.test(line)) files.at(-1).lines.push(old)
-      old += 1
+    else if (line.startsWith('@@')) {
+      const match = line.match(/^@@ -(\d+)(?:,(\d+))?/)
+      old = Number(match[1])
+      remaining = match[2] === undefined ? 1 : Number(match[2])
     }
   }
   return files.filter(file => file.path && isProduct(file.path) && file.lines.length)
@@ -152,6 +167,7 @@ function merges(ref, since, until) {
 async function trace({ owner }) {
   const fixes = []
   const shas = [...owner.keys()]
+  if (!shas.length) return fixes
   const subjects = new Map(git('log', '--no-walk=unsorted', '--no-merges', '--format=%H%x00%s', ...shas).split('\n').filter(Boolean).map(l => l.split('\0')))
   // 整库格式化不是这些代码的来源，追溯时跳过。
   const style = [...subjects].filter(([, subject]) => /^style\b/.test(subject)).flatMap(([sha]) => ['--ignore-rev', sha])

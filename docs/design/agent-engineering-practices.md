@@ -82,7 +82,7 @@
 | --- | --- | --- | --- |
 | 项目专用的验证技能 | 已落地 | [bi-verify](../../.agents/skills/bi-verify/SKILL.md) 与[执行手册](bi-verify.md)，区分隔离服务、模拟网关和真实门户 | 无 |
 | 功能地图 | 已落地，强制 | [map.md](../../.agents/skills/bi-verify/references/map.md) 有 25 组，覆盖全部 63 个场景文件。[map.mjs](../../e2e/verify/map.mjs) 拒绝漏登记、重复和空场景。抽查各组写明的演示身份，在对应场景中都存在 | 没有单列「容易误判的地方」 |
-| 启动与体检 | 部分落地 | [test-server.ts](../../e2e/support/test-server.ts) 只认本轮进程的健康响应，端口被占用即停止。[run.mjs](../../e2e/verify/run.mjs) 核对产物摘要 | 没有可单独执行的体检命令 |
+| 启动与体检 | 已落地 | [test-server.ts](../../e2e/support/test-server.ts) 只认本轮进程的健康响应，端口被占用即停止。[drive.ts](../../e2e/verify/drive.ts) `doctor` 可单独体检端口、产物和活动进程 | 无 |
 | 驱动工具 | 已落地 | [drive.ts](../../e2e/verify/drive.ts) 提供登录、提问、点选、快照、截图和清理命令，可指定历史版本。[exercise.mjs](../../e2e/triage/exercise.mjs) 可按组运行场景 | 上传、建模等页面操作还没有专门命令，见 [P1-3](#p1-3-提供通用的验收驱动命令) |
 | 证据与判定 | 已落地 | [evidence.mjs](../../e2e/verify/evidence.mjs) 输出 PASS、FAIL、BLOCKED，缺证据一律 BLOCKED。对照要求同一探针、不同版本、旧版失败且新版通过 | 无 |
 | 确认测试真的执行过 | 已落地，强制 | [ci-evidence.mjs](../../scripts/ci-evidence.mjs) 核对 9 个必验测试和 8 个浏览器分片的场景并集 | 无。公开资料没有提到这一层 |

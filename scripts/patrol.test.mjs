@@ -32,11 +32,17 @@ test('意见标题去掉徽标和标记', () => {
   assert.equal(title('**<sub><sub>![P1 Badge](https://x/y)</sub></sub>  Keep it**\n正文'), 'Keep it')
 })
 
-test('只统计改掉的产品代码行', () => {
+test('只统计改掉的产品代码行，且删去 -- 开头行不误判为新文件头', () => {
   const diff = ['--- a/backend/bi-agent/src/main/java/A.java', '+++ b/backend/bi-agent/src/main/java/A.java', '@@ -5,4 +5 @@', '-  int a = 1;', '-', '-  // 说明', '-  b();', '+  c();',
+    '--- a/backend/bi-app/src/main/resources/db/migration/V1__init.sql', '+++ b/backend/bi-app/src/main/resources/db/migration/V1__init.sql', '@@ -2,2 +2,0 @@', '--- sql comment', '-select 1;',
+    '--- a/scripts/sample.mjs', '+++ b/scripts/sample.mjs', '@@ -9 +9 @@', '--- flag line', '+const x = 1',
     '--- /dev/null', '+++ b/backend/bi-agent/src/main/java/B.java', '@@ -0,0 +1 @@', '+x',
-    '--- a/docs/a.md', '+++ b/docs/a.md', '@@ -1 +1 @@', '-旧', '+新'].join('\n')
-  assert.deepEqual(changedLines(diff), [{ path: java[0], lines: [5, 8] }])
+    '--- a/docs/a.md', '+++ b/docs/a.md', '@@ -1 +1 @@', '--- 旧', '+新'].join('\n')
+  assert.deepEqual(changedLines(diff), [
+    { path: java[0], lines: [5, 8] },
+    { path: 'backend/bi-app/src/main/resources/db/migration/V1__init.sql', lines: [2, 3] },
+    { path: 'scripts/sample.mjs', lines: [9] },
+  ])
 })
 
 test('私有方法的名称和内容都相同才算重复', () => {
@@ -107,4 +113,8 @@ test('在真实仓库中找出返工，格式化和久远的代码不算，取�
   const section = result.stdout.match(/## 合并后 7 天内被修复\n([\s\S]*?)\n## /)[1].trim()
   assert.equal(section, '- #2 feat: 新功能，由 #4（3 行） 修复')
   assert.match(result.stdout, /\| 2026-12-21 至 2026-12-27 \| 3 \| 0%（0） 未满 7 天 \| 未取得/)
+  // 统计窗口内无任何合并时，不应误读 HEAD 导致崩溃。
+  const empty = spawnSync(process.execPath, [script, '--ref', 'main', '--days', '1', '--weeks', '1', '--until', '2027-01-15T00:00:00+08:00'], { cwd, env, encoding: 'utf8' })
+  assert.equal(empty.status, 2, empty.stderr)
+  assert.match(empty.stdout, /合并 0 次/)
 })

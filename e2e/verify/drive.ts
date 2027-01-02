@@ -56,6 +56,7 @@ interface Actor {
   pid: number
   port: number
   profile: string
+  signedIn?: boolean
 }
 
 export interface Version {
@@ -178,10 +179,20 @@ function commandLine(pid: number): string {
   }
 }
 
+function killIfAlive(pid: number, signal?: NodeJS.Signals): boolean {
+  try {
+    process.kill(pid, signal)
+    return true
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ESRCH') return false
+    throw e
+  }
+}
+
 /** 进程号可能已被系统分给别的程序，命令行里有本轮标记才停止。 */
 export async function stopOwned(pid: number, mark: string): Promise<'stopped' | 'not-ours'> {
   if (!commandLine(pid).includes(mark)) return 'not-ours'
-  process.kill(pid)
+  if (!killIfAlive(pid)) return 'stopped'
   for (let i = 0; i < 50; i++) {
     await new Promise((r) => setTimeout(r, 200))
     try {
@@ -190,7 +201,7 @@ export async function stopOwned(pid: number, mark: string): Promise<'stopped' | 
       return 'stopped'
     }
   }
-  process.kill(pid, 'SIGKILL')
+  killIfAlive(pid, 'SIGKILL')
   return 'stopped'
 }
 
@@ -443,10 +454,12 @@ async function open(id: string, o: Options) {
   run.current = user
   store(dir, run)
   const entryVisible = await withPage(actor, async (p) => {
-    if (!known) {
+    if (!actor.signedIn) {
       await p.goto(run.baseURL)
       await pages.signIn(p, user)
       await pages.mainNav(p).waitFor()
+      actor.signedIn = true
+      store(dir, run)
     }
     return visit(p, tab)
   })
@@ -535,10 +548,20 @@ async function cleanup(o: Options) {
   if (run.server) targets.push({ name: 'server', pid: run.server.pid, mark: run.server.marker })
   if (o.dryRun) return { dryRun: true, stop: targets.map((t) => `${t.name} ${t.pid}`), keep: dir }
   const processes: Record<string, string> = {}
-  for (const t of targets) processes[t.name] = await stopOwned(t.pid, t.mark)
+  const errors: string[] = []
+  for (const t of targets) {
+    try {
+      processes[t.name] = await stopOwned(t.pid, t.mark)
+    } catch (e) {
+      processes[t.name] = 'error'
+      errors.push(`${t.name}: ${(e as Error).message}`)
+    }
+  }
   // 演示数据在服务内存中，随进程消失。浏览器资料含登录令牌，不留作证据。
   for (const a of Object.values(run.actors))
     rmSync(a.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  if (errors.length)
+    throw new Blocked('部分进程未能停止：' + errors.join('；'), '检查进程权限后重试 cleanup')
   store(dir, { ...run, cleaned: new Date().toISOString() })
   return { processes, evidence: dir, files: readdirSync(dir) }
 }
