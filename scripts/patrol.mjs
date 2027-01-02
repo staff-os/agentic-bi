@@ -181,25 +181,47 @@ async function trace({ owner }) {
   return fixes.sort((a, b) => b.unit.time - a.unit.time)
 }
 
+/** 核对已合并 PR 的完整审查历史，不受统计窗口起始时间截断。 */
+export function collectReviewed(nodes, fetchPrComments = () => []) {
+  const reviewed = new Set()
+  const noted = new Set()
+  for (const pr of nodes) {
+    const passed = pr.commits?.nodes?.[0]?.commit?.status?.contexts?.some(
+      c => c.context === 'bi-codex-review' && c.state === 'SUCCESS',
+    )
+    if (!passed) continue
+    reviewed.add(pr.number)
+    const threads = pr.reviewThreads?.nodes ?? []
+    let found = threads.some(t => REVIEWER.test(t.comments?.nodes?.[0]?.author?.login ?? ''))
+    if (!found && pr.reviewThreads?.pageInfo?.hasNextPage) {
+      found = fetchPrComments(pr.number).some(login => REVIEWER.test(login))
+    }
+    if (found) noted.add(pr.number)
+  }
+  return { reviewed, noted }
+}
+
 function remote(slug, since) {
   const comments = gh(`repos/${slug}/pulls/comments?since=${new Date(since).toISOString()}&sort=created&direction=asc&per_page=100`, '--paginate',
     '--jq', '.[] | select(.in_reply_to_id == null) | {user: .user.login, at: .created_at, pr: (.pull_request_url | split("/") | last | tonumber), path, body: (.body | split("\\n")[0])} | tojson')
     .split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(c => REVIEWER.test(c.user))
     .map(c => ({ pr: c.pr, time: Date.parse(c.at), title: title(c.body), paths: [c.path] }))
   const [owner, name] = slug.split('/')
-  const reviewed = new Set()
+  const nodes = []
   let cursor = ''
   for (;;) {
     const page = JSON.parse(gh('graphql', '-f', 'owner=' + owner, '-f', 'name=' + name, ...(cursor ? ['-f', 'cursor=' + cursor] : []), '-f',
-      'query=query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(states:MERGED,first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor}nodes{number createdAt commits(last:1){nodes{commit{status{contexts{context state}}}}}}}}}'))
+      'query=query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(states:MERGED,first:100,after:$cursor,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor}nodes{number updatedAt commits(last:1){nodes{commit{status{contexts{context state}}}}}reviewThreads(first:100){pageInfo{hasNextPage}nodes{comments(first:1){nodes{author{login}}}}}}}}}'))
       .data.repository.pullRequests
-    for (const pr of page.nodes)
-      if (pr.commits.nodes[0]?.commit.status?.contexts.some(c => c.context === 'bi-codex-review' && c.state === 'SUCCESS')) reviewed.add(pr.number)
-    // 存在较早创建、最近才合并的 PR，多看两周。
-    if (!page.pageInfo.hasNextPage || Date.parse(page.nodes.at(-1).createdAt) < since - 14 * DAY) break
+    nodes.push(...page.nodes)
+    // 合并会刷新 updatedAt；按更新时间倒序扫到窗口起点即可覆盖期内全部合并 PR。
+    if (!page.pageInfo.hasNextPage || !page.nodes.length || Date.parse(page.nodes.at(-1).updatedAt) < since) break
     cursor = page.pageInfo.endCursor
   }
-  return { comments, reviewed }
+  const fetchPrComments = number => gh(`repos/${slug}/pulls/${number}/comments?per_page=100`, '--paginate',
+    '--jq', '.[] | select(.in_reply_to_id == null) | .user.login').split('\n').filter(Boolean)
+  const { reviewed, noted } = collectReviewed(nodes, fetchPrComments)
+  return { comments, reviewed, noted }
 }
 
 function nightly(slug, since, until) {
@@ -281,7 +303,7 @@ async function main() {
     const again = units.filter(unit => unit.fixedBy.length)
     const comments = (online?.comments ?? []).filter(within(from, to))
     const lost = comments.filter(c => classify(c.title, c.paths) === '转换时丢失语义')
-    const noted = new Set((online?.comments ?? []).map(c => c.pr))
+    const noted = online?.noted ?? new Set()
     const reviewed = units.filter(unit => online?.reviewed.has(unit.pr))
     const end = at(o.ref, Math.min(to, until))
     const size = end ? [...scan(grep(end)).lengths.values()].filter(lines => lines >= NEAR).length : '无数据'

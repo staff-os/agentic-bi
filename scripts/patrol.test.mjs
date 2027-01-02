@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { changedLines, classify, group, record, scan, title, weeks } from './patrol.mjs'
+import { changedLines, classify, collectReviewed, group, record, scan, title, weeks } from './patrol.mjs'
 
 const java = ['backend/bi-agent/src/main/java/A.java']
 
@@ -57,6 +57,25 @@ test('以东八区周一零点分周', () => {
 test('重跑更新已有周，不重复追加', () => {
   const text = '说明\n\n| 周 | 数 |\n| --- | --- |\n| 一 | 1 |\n\n结尾\n'
   assert.equal(record(text, ['| 一 | 2 |', '| 二 | 3 |']), '说明\n\n| 周 | 数 |\n| --- | --- |\n| 一 | 2 |\n| 二 | 3 |\n\n结尾\n')
+})
+
+test('首次审查通过率按 PR 完整审查历史判定，不受窗口起止截断', () => {
+  const pass = { nodes: [{ commit: { status: { contexts: [{ context: 'bi-codex-review', state: 'SUCCESS' }] } } }] }
+  const { reviewed, noted } = collectReviewed(
+    [
+      // 窗口之前收到过审查意见、本周期合并的 PR，仍应计为有意见（非首次通过）。
+      { number: 10, commits: pass, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [{ comments: { nodes: [{ author: { login: 'chatgpt-codex-connector' } }] } }] } },
+      // 全程无审查意见的 PR 才计为首次通过。
+      { number: 11, commits: pass, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [{ comments: { nodes: [{ author: { login: 'staff-os' } }] } }] } },
+      // 超过 100 条讨论且意见在后续页时，回退读取该 PR 全量审查评论。
+      { number: 12, commits: pass, reviewThreads: { pageInfo: { hasNextPage: true }, nodes: [] } },
+      // 未通过 bi-codex-review 的不计入分母。
+      { number: 13, commits: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } },
+    ],
+    number => (number === 12 ? ['staff-os', 'chatgpt-codex-connector[bot]'] : []),
+  )
+  assert.deepEqual([...reviewed], [10, 11, 12])
+  assert.deepEqual([...noted], [10, 12])
 })
 
 test('在真实仓库中找出返工，格式化和久远的代码不算，取不到 GitHub 时明确标出', t => {
