@@ -33,7 +33,7 @@ record LanguageWindow(
                             MONTH,
                             "(?<span>" + rolling(TIME) + ")",
                             TIME.rxGroup("period")));
-    private static final Pattern COMPARE =
+    static final Pattern COMPARE =
             words(
                     "%s +(?:%s +)?(?<relative>%s)|%s"
                             .formatted(
@@ -160,6 +160,41 @@ record LanguageWindow(
                 range,
                 shift,
                 grain);
+    }
+
+    // 保留窗口线索，即使数量或单位尚不能由 PERIOD 解析，也不能丢掉时间要求。
+    private static final Pattern ROLLING_CUE =
+            words(
+                    FOREIGN.rx("rolling.start")
+                            + "|"
+                            + FOREIGN.rx("rolling.qualifier")
+                            + "|(?:近|过去)(?=\\s*[0-9])");
+
+    static boolean mentionsPeriod(String text) {
+        return PERIOD.matcher(text).find() || ROLLING_CUE.matcher(text).find();
+    }
+
+    /** 仅统一完整日期区间的连接词，其余条件交给原有的多期间和不完整日期校验。 */
+    static String joinDateIntervals(String text) {
+        return PERIOD.matcher(text)
+                .replaceAll(m ->
+                        m.group("end") == null
+                                ? Matcher.quoteReplacement(m.group())
+                                : m.group("start") + "至" + m.group("end"));
+    }
+
+    /** 验证模型候选时也按完整时间短语绑定，不能仅消费滚动窗口的起始词。 */
+    static @Nullable TimeRange singlePeriod(String text, LocalDate now) {
+        var term = PERIOD.matcher(text);
+        try {
+            if (!term.find()) {
+                return null;
+            }
+            var result = range(term, now);
+            return mentionsPeriod(term.replaceFirst(" ")) ? null : result;
+        } catch (DateTimeException | NumberFormatException invalid) {
+            return null;
+        }
     }
 
     private static @Nullable TimeRange range(Matcher term, LocalDate now) {

@@ -140,6 +140,10 @@ public record QuestionFrame(
         return new Editor(this);
     }
 
+    static Editor create(List<String> metrics) {
+        return new Editor(metrics);
+    }
+
     static final class Editor {
         private List<String> metrics;
         private List<String> dimensions;
@@ -157,6 +161,16 @@ public record QuestionFrame(
         private @Nullable String by;
         private List<String> understood;
         private Extra extra;
+
+        private Editor(List<String> metrics) {
+            this.metrics = metrics;
+            dimensions = List.of();
+            filters = Map.of();
+            excluded = Map.of();
+            thresholds = List.of();
+            understood = List.of();
+            extra = Extra.NONE;
+        }
 
         private Editor(QuestionFrame source) {
             metrics = source.metrics();
