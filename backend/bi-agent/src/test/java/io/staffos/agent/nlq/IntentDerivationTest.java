@@ -838,4 +838,141 @@ class IntentDerivationTest {
         assertThat(both.frame().extra().rows()).hasSize(1);
         assertThat(both.frame().thresholds()).hasSize(2);
     }
+
+    @Test
+    void singleDatasetStillExecutesCompileVerification() {
+        var demo = MODEL.current(USER);
+        var c = demo.caliber(demo.metric("gmv").orElseThrow().defaultCaliber()).orElseThrow();
+        var badCaliber =
+                new MetricCaliber(
+                        c.id(),
+                        c.metric(),
+                        c.version(),
+                        c.dataset(),
+                        c.aggregation(),
+                        null,
+                        null,
+                        java.util.List.of(),
+                        "missing_time_col",
+                        c.additivity(),
+                        c.scenario(),
+                        null,
+                        null,
+                        c.status(),
+                        c.approver(),
+                        null,
+                        null);
+        var model = demo.toBuilder().putCaliber(badCaliber).build();
+        // 单事实表查询必须经 compile 校验，不能因 !crossFact 短路跳过编译与权限/字段检查。
+        String json =
+                """
+                {"status":"EXECUTABLE","follow_up":false,"intent":{"dataset":"ds_trade",
+                 "metrics":["gmv"],"dimensions":["channel"],"time":{"range":"this_month"}}}
+                """;
+        assertThatThrownBy(() ->
+                        SemanticIntentVerifier.verify(
+                                "本月各渠道GMV",
+                                SemanticIntent.parse(JSON.readTree(json)).orElseThrow(),
+                                model,
+                                USER,
+                                Turn.NEW,
+                                QUERIES))
+                .isInstanceOf(IntentBindings.VerificationException.class)
+                .hasMessageContaining("编译失败");
+    }
+
+    @Test
+    void decreaseChangeThresholdsAndInclusiveSuffixesAreAccepted() {
+        var mom = ",\"time\":{\"range\":\"this_month\",\"compare\":\"mom\"}";
+        var drop =
+                verify(
+                        "本月各渠道GMV环比下降超过10%",
+                        "\"gmv\"",
+                        "",
+                        mom + ",\"having\":[{\"field\":\"gmv_mom\",\"op\":\"lt\",\"value\":-0.1}]",
+                        Turn.NEW);
+        assertThat(drop.frame().thresholds())
+                .containsExactly(
+                        new Threshold(
+                                "gmv", "lt", new java.math.BigDecimal("-0.1"), Threshold.CHANGE));
+        assertThatThrownBy(() ->
+                        verify(
+                                "本月各渠道GMV环比下降超过10%",
+                                "\"gmv\"",
+                                "",
+                                mom
+                                        + ",\"having\":[{\"field\":\"gmv_mom\",\"op\":\"gt\",\"value\":0.1}]",
+                                Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+
+        var below =
+                verify(
+                        "本月各渠道GMV环比增长10%以下",
+                        "\"gmv\"",
+                        "",
+                        mom
+                                + ",\"having\":[{\"field\":\"gmv_mom\",\"op\":\"gt\",\"value\":0},"
+                                + "{\"field\":\"gmv_mom\",\"op\":\"lt\",\"value\":0.1}]",
+                        Turn.NEW);
+        assertThat(below.frame().thresholds()).hasSize(2);
+
+        var ratioDrop =
+                verify(
+                        "本月各渠道退款金额占GMV的比例环比下降超过2个百分点",
+                        "\"refund_amount\",\"gmv\"",
+                        "ratio(refund_amount,gmv)",
+                        mom
+                                + ",\"having\":[{\"field\":\"metric_ratio_mom_diff\",\"op\":\"lt\",\"value\":-0.02}]",
+                        Turn.NEW);
+        assertThat(ratioDrop.frame().thresholds())
+                .containsExactly(
+                        new Threshold(
+                                QuestionFrame.RATIO_COLUMN,
+                                "lt",
+                                new java.math.BigDecimal("-0.02"),
+                                Threshold.POINTS));
+    }
+
+    @Test
+    void foreignExclusionDoesNotInvertChineseOrPositiveForeignFilters() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        var ranked =
+                verify(
+                        "本月各渠道GMV前2名",
+                        "\"gmv\"",
+                        "",
+                        month + ",\"order_by\":[{\"field\":\"gmv\",\"desc\":true}],\"limit\":2",
+                        Turn.NEW);
+        var eastEq = ",\"row_filters\":[{\"field\":\"area\",\"op\":\"eq\",\"value\":\"华东\"}]";
+        var eastNe = ",\"row_filters\":[{\"field\":\"area\",\"op\":\"ne\",\"value\":\"华东\"}]";
+        var cleared = verify("去掉排名限制看华东GMV", "\"gmv\"", "", eastEq, new Turn(ranked.frame(), null));
+        assertThat(cleared.frame().filters()).containsEntry("area", java.util.List.of("华东"));
+        assertThatThrownBy(() ->
+                        verify(
+                                "去掉排名限制看华东GMV",
+                                "\"gmv\"",
+                                "",
+                                eastNe,
+                                new Turn(ranked.frame(), null)))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+
+        var mixedCn =
+                month
+                        + ",\"row_filters\":[{\"field\":\"area\",\"op\":\"ne\",\"value\":\"华东\"},"
+                        + "{\"field\":\"channel\",\"op\":\"eq\",\"value\":\"直播\"}]";
+        var cn = grouped("本月排除华东看直播GMV", "\"gmv\"", "", mixedCn, Turn.NEW, "");
+        assertThat(cn.frame().excluded()).containsEntry("area", java.util.List.of("华东"));
+        assertThat(cn.frame().filters()).containsEntry("channel", java.util.List.of("直播"));
+        var invertedCn = mixedCn.replace("\"channel\",\"op\":\"eq\"", "\"channel\",\"op\":\"ne\"");
+        assertThatThrownBy(() -> grouped("本月排除华东看直播GMV", "\"gmv\"", "", invertedCn, Turn.NEW, ""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+
+        String enMixed = "Show GMV by channel yesterday except east for APP";
+        assertThat(IntentDerivation.foreignExcluded(enMixed, "east")).isTrue();
+        assertThat(IntentDerivation.foreignExcluded(enMixed, "APP")).isFalse();
+        String enBusiness = "Show business GMV by channel for east yesterday";
+        assertThat(IntentDerivation.foreignExcluded(enBusiness, "east")).isFalse();
+        String enUsing = "GMV using APP yesterday";
+        assertThat(IntentDerivation.foreignExcluded(enUsing, "APP")).isFalse();
+    }
 }

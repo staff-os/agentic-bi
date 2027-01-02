@@ -4,7 +4,6 @@ import static io.staffos.agent.nlq.SemanticIntentVerifier.require;
 
 import io.staffos.agent.nlq.Extra.Streak;
 import io.staffos.agent.nlq.IntentBindings.VerificationException;
-import io.staffos.agent.nlq.SemanticIntent.HavingCondition;
 import io.staffos.common.Scope;
 import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
@@ -20,7 +19,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /** 从原文独立提取计算要求。指标名和引号内的值不能授权新增公式或过滤条件。 */
@@ -35,12 +33,24 @@ record IntentDerivation(
         @Nullable Streak streak) {
     record LimitScope(@Nullable String compare, @Nullable String calc, IntentDerivation evidence) {}
 
+    record Bound(String prefix, String op, BigDecimal val, String unit, String tail) {}
+
     private static final Vocabulary QUERY = Vocabulary.of("query");
+    private static final Vocabulary FOREIGN = QUERY.except("zh");
     private static final Pattern SORT =
             LanguageWindow.words(QUERY.rx("sort.ascending") + "|" + QUERY.rx("sort.descending"));
     private static final Pattern RANK =
             LanguageWindow.words(
-                    QUERY.except("zh").expand("({{rank.top}}|{{rank.bottom}}) *([1-9][0-9]{0,2})"));
+                    FOREIGN.expand("({{rank.top}}|{{rank.bottom}}) *([1-9][0-9]{0,2})"));
+    private static final Pattern FOREIGN_EX =
+            Pattern.compile(
+                    "(?iu)(?:%s|%s|%s)(?:\\s+(?:(?!%s|%s)[^\\s,;，；]+)){0,2}\\s*$"
+                            .formatted(
+                                    FOREIGN.words("filter.exclude"),
+                                    FOREIGN.words("predicate.negative"),
+                                    FOREIGN.rx("operator.negative"),
+                                    FOREIGN.words("filter.include"),
+                                    FOREIGN.words("predicate.where")));
     private static final Pattern GROUP_CUE =
             Pattern.compile(
                     "(?iu)(?:按照?|各个?|每个?|不同|拆分|细分|分组)\\s*$|" + QUERY.rx("group.by") + "\\s*$");
@@ -79,8 +89,11 @@ record IntentDerivation(
     }
 
     static boolean foreignExcluded(String q, String word) {
-        String p = "(?iu)(?:" + QUERY.rx("filter.exclude") + ")[^,.，。]*?" + Pattern.quote(word);
-        return Pattern.compile(p).matcher(q).find();
+        return !q.matches("(?s).*\\p{IsHan}.*")
+                && Pattern.compile("(?iu)" + Vocabulary.boundary(Pattern.quote(word)))
+                        .matcher(q)
+                        .results()
+                        .anyMatch(r -> FOREIGN_EX.matcher(q.substring(0, r.start())).find());
     }
 
     static List<Threshold> havingLimits(@Nullable LimitScope ls, List<Metric> ms, Day day) {
@@ -97,26 +110,19 @@ record IntentDerivation(
     static void verifyGroupBound(
             @Nullable LimitScope ls,
             List<Metric> all,
-            List<HavingCondition> totals,
+            List<SemanticIntent.HavingCondition> totals,
             List<Threshold> changes,
-            String prefix,
-            String op,
-            BigDecimal val,
-            String unit,
-            String tail) {
-        if (consumeChange(changes, op, val, unit, tail)) {
+            Bound b) {
+        String lb = b.prefix().stripTrailing().toLowerCase(Locale.ROOT);
+        var ms = all.stream().filter(m -> endsWithMetric(lb, m)).toList();
+        if (consumeChange(ls, changes, b, ms.isEmpty())) {
             return;
         }
-        String lb = prefix.stripTrailing().toLowerCase(Locale.ROOT);
-        var ms = all.stream().filter(m -> endsWithMetric(lb, m)).toList();
         var fields = new LinkedHashSet<String>();
-        boolean ratio =
-                ls != null
-                                && QuestionFrame.RATIO.equals(ls.calc())
-                                && lb.matches(".*(?:比率|比值|比例|(?:/|÷|除以).+)$")
-                        || ms.isEmpty() && all.size() == 2 && lb.matches(".*(?:比率|比值|比例)$");
         String exp = null;
-        if (ratio) {
+        boolean rc = ls != null && QuestionFrame.RATIO.equals(ls.calc());
+        if (rc && lb.matches(".*(?:比率|比值|比例|(?:/|÷|除以).+)$")
+                || ms.isEmpty() && all.size() == 2 && lb.matches(".*(?:比率|比值|比例)$")) {
             fields.add(QuestionFrame.RATIO_COLUMN);
         } else {
             ms = ms.isEmpty() && all.size() == 1 && lb.endsWith("总额") ? all : ms;
@@ -126,9 +132,9 @@ record IntentDerivation(
             fields.addAll(RecordLanguage.names(m));
             exp = SpokenMetrics.unit(m);
         }
-        var amt = scale(val, unit, exp);
+        var amt = scale(b.val(), b.unit(), exp);
         for (var h : totals) {
-            if (op.equals(h.op())
+            if (b.op().equals(h.op())
                     && fields.contains(h.field())
                     && amt.compareTo(scale(h.value(), h.unit(), exp)) == 0) {
                 totals.remove(h);
@@ -151,18 +157,30 @@ record IntentDerivation(
     }
 
     private static boolean consumeChange(
-            List<Threshold> changes, String op, BigDecimal val, String unit, String tail) {
-        String s = (unit + tail.stripLeading()).toLowerCase(Locale.ROOT);
+            @Nullable LimitScope ls, List<Threshold> changes, Bound b, boolean noMetric) {
+        var dir = Change.of(b.prefix());
+        dir = dir == Change.NONE && noMetric && ls != null ? Change.of(ls.evidence().text) : dir;
+        if (dir == Change.NONE || dir == Change.UNCLEAR || changes.isEmpty()) {
+            return false;
+        }
+        String s = (b.unit() + b.tail().stripLeading()).toLowerCase(Locale.ROOT);
         var scaled =
-                s.matches("^(?:%|％|个?百分点|pp).*")
-                        ? val.movePointLeft(2)
-                        : unit.isBlank() ? val : null;
-        return scaled != null
-                && changes.stream()
-                        .filter(t -> op.equals(t.op()) && scaled.compareTo(t.value()) == 0)
-                        .findFirst()
-                        .map(changes::remove)
-                        .orElse(false);
+                s.matches("^(?:%|％|个?百分点|个点|pp).*")
+                        ? b.val().movePointLeft(2)
+                        : s.startsWith("成")
+                                ? b.val().movePointLeft(1)
+                                : s.startsWith("倍") || b.unit().isBlank() ? b.val() : null;
+        if (scaled == null) {
+            return false;
+        }
+        var exp = dir.limits("", "", b.op(), scaled).getLast();
+        return changes.stream()
+                .filter(t ->
+                        exp.value().compareTo(t.value()) == 0
+                                && (exp.op().equals(t.op()) || exp.op().equals(t.op() + "e")))
+                .findFirst()
+                .map(changes::remove)
+                .orElse(false);
     }
 
     QuestionFrame check(QuestionFrame f, List<Threshold> submitted, Day day) {
@@ -173,12 +191,13 @@ record IntentDerivation(
         require(c.unclear() == null, "请明确数值或变化门槛条件");
         checkMetrics(f, noTime, c);
         var explicit = new ArrayList<>(c.thresholds());
+        var rows = f.extra().rows();
         require(
                 submitted.stream().filter(Threshold::ofChange).allMatch(explicit::remove),
                 "对比门槛缺少原问证据");
         require(
                 c.thresholds().stream()
-                        .filter(t -> t.kind() != null || !coveredByRow(t, f.extra().rows(), model))
+                        .filter(t -> t.kind() != null || !coveredByRow(t, rows, model))
                         .allMatch(f.thresholds()::contains),
                 "不能省略或修改汇总筛选条件");
         require(ordering(noTime, f, previous, c), "排序、排名依据或返回条数与原问不一致");
@@ -245,8 +264,9 @@ record IntentDerivation(
     private void checkMetrics(QuestionFrame f, String noTime, Conditions c) {
         var mentions = new LanguageCatalog(model, scope, false).measures(text);
         var seen = mentions.stream().map(LanguageCatalog.Mention::key).toList();
-        var mHits = hits.stream().filter(h -> h.kind() == Kind.METRIC).map(Hit::key);
-        var req = Stream.concat(mHits, seen.stream()).distinct().toList();
+        var req = new LinkedHashSet<String>();
+        hits.stream().filter(h -> h.kind() == Kind.METRIC).map(Hit::key).forEach(req::add);
+        req.addAll(seen);
         var out = new LinkedHashSet<String>();
         for (var m : mentions) {
             if (!conditionOnlyHit(m.key(), m.end(), f, noTime, c)) {
@@ -267,13 +287,10 @@ record IntentDerivation(
                     "追问中的指标与上轮及本次修改不一致");
         }
         req.forEach(k -> require(f.metrics().contains(k) || matchesRowField(k, f), "候选指标与原问不一致"));
-        var allowed = new LinkedHashSet<>(req);
         if (previous != null) {
-            allowed.addAll(previous.metrics());
+            req.addAll(previous.metrics());
         }
-        require(
-                req.isEmpty() && previous == null || allowed.containsAll(f.metrics()),
-                "候选包含未要求的指标");
+        require(req.isEmpty() && previous == null || req.containsAll(f.metrics()), "候选包含未要求的指标");
     }
 
     private boolean conditionOnlyHit(
@@ -309,11 +326,11 @@ record IntentDerivation(
     }
 
     static boolean coveredByRow(Threshold t, List<Extra.RowLimit> rows, SemanticModel m) {
-        var field = rowField(t.metric(), m);
-        return field != null
+        var f = rowField(t.metric(), m);
+        return f != null
                 && rows.stream()
                         .anyMatch(r ->
-                                r.field().equals(field)
+                                f.equals(r.field())
                                         && r.op().equals(t.op())
                                         && r.value().compareTo(t.value()) == 0);
     }
@@ -356,7 +373,8 @@ record IntentDerivation(
 
     private static boolean orderWithoutNewLimit(
             String text, QuestionFrame f, @Nullable QuestionFrame prev, @Nullable Boolean dir) {
-        boolean keep = prev != null && !IntentFilterBinder.hasOrderDropCue(text);
+        boolean drop = IntentFilterBinder.hasOrderDropCue(text);
+        boolean keep = prev != null && !drop;
         var top = f.top();
         if (top != null) {
             return keep
@@ -371,7 +389,10 @@ record IntentDerivation(
             return false;
         }
         var sorted = f.extra().sorted();
-        var end = dir != null ? (dir ? Extra.LOWEST : Extra.HIGHEST) : Ranking.end(text);
+        var end =
+                dir != null
+                        ? (dir ? Extra.LOWEST : Extra.HIGHEST)
+                        : drop ? null : Ranking.end(text);
         return end != null
                 ? end.equals(sorted)
                 : keep ? Objects.equals(prev.extra().sorted(), sorted) : sorted == null;
@@ -382,19 +403,17 @@ record IntentDerivation(
         if (streak == null) {
             return f;
         }
-        boolean plainFrame =
-                f.calc() == null
+        boolean ok =
+                (f.grain() == null || streak.grain().equals(f.grain()))
+                        && f.calc() == null
                         && f.compare() == null
                         && f.top() == null
                         && f.extra().days() == null
-                        && f.thresholds().isEmpty();
-        boolean same =
-                previous == null
-                        || previous.extra().streak() == null
-                        || previous.metrics().equals(f.metrics());
-        require(
-                plainFrame && same && (f.grain() == null || streak.grain().equals(f.grain())),
-                "连续变化的指标或统计周期不一致");
+                        && f.thresholds().isEmpty()
+                        && (previous == null
+                                || previous.extra().streak() == null
+                                || previous.metrics().equals(f.metrics()));
+        require(ok, "连续变化的指标或统计周期不一致");
         var periods = Compound.periods(streak, day.date());
         require(
                 f.range() == null && (f.dates() == null || periods.equals(f.dates())),
@@ -441,10 +460,10 @@ record IntentDerivation(
         int left = names.getFirst().key().equals(ms.getFirst()) ? 0 : 1;
         String a = Pattern.quote(names.get(left).matchedText());
         String b = Pattern.quote(names.get(1 - left).matchedText());
+        String div = QUERY.except("zh", "und").rx("binary.divide");
         String phrase =
-                "(?iu)%s\\s*%s\\s*%s".formatted(a, QUERY.rx("binary.pair"), b)
-                        + "的?比率|(?iu)%s\\s*%s\\s*%s"
-                                .formatted(a, QUERY.except("zh", "und").rx("binary.divide"), b);
+                "(?iu)%s\\s*%s\\s*%s的?比率|%s\\s*%s\\s*%s"
+                        .formatted(a, QUERY.rx("binary.pair"), b, a, div, b);
         var m = Pattern.compile(phrase).matcher(text);
         if (!m.find() || text.substring(0, m.start()).matches("(?s).*[+×*/÷－-]\\s*")) {
             return false;

@@ -466,9 +466,8 @@ final class IntentFilterBinder {
             SemanticIntent.QuerySpec spec,
             IntentDerivation.@Nullable LimitScope ls) {
         var totals = new ArrayList<>(spec.having());
-        var parsed =
-                IntentDerivation.havingLimits(
-                        ls, ctx.metrics(), Day.of(ctx.queries(), ctx.scope()));
+        var day = Day.of(ctx.queries(), ctx.scope());
+        var parsed = IntentDerivation.havingLimits(ls, ctx.metrics(), day);
         var changes = new ArrayList<>(parsed.stream().filter(Threshold::ofChange).toList());
         String question = ctx.question();
         var expression = COMPARISON.matcher(question);
@@ -506,19 +505,14 @@ final class IntentFilterBinder {
                     Objects.toString(expression.group(3), "")
                             + Objects.toString(expression.group(4), "");
             if (grouped) {
-                if (WORDS.pattern("ask.records").matcher(question.substring(start)).find()) {
+                String tail = question.substring(start);
+                if (WORDS.pattern("ask.records").matcher(tail).find()) {
                     throw new VerificationException("不能把记录数的行条件用作汇总门槛");
                 }
-                IntentDerivation.verifyGroupBound(
-                        ls,
-                        ctx.metrics(),
-                        totals,
-                        changes,
-                        TOTAL.matcher(prefix).replaceAll(""),
-                        op,
-                        value,
-                        unit,
-                        question.substring(start));
+                var b =
+                        new IntentDerivation.Bound(
+                                TOTAL.matcher(prefix).replaceAll(""), op, value, unit, tail);
+                IntentDerivation.verifyGroupBound(ls, ctx.metrics(), totals, changes, b);
                 continue;
             }
             String field = rowField(prefix, names, previous);

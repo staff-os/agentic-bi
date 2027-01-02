@@ -4,7 +4,6 @@ import io.staffos.agent.nlq.Extra.Streak;
 import io.staffos.agent.nlq.IntentBindings.TargetDatasets;
 import io.staffos.agent.nlq.IntentBindings.VerificationException;
 import io.staffos.agent.nlq.IntentDerivation.LimitScope;
-import io.staffos.agent.nlq.IntentOrder.OrderContext;
 import io.staffos.agent.nlq.IntentTimeVerifier.ResolvedTimeIntent;
 import io.staffos.agent.nlq.SemanticIntent.HavingCondition;
 import io.staffos.agent.nlq.SemanticIntent.QuerySpec;
@@ -100,7 +99,7 @@ final class SemanticIntentVerifier {
                 "汇总门槛 having 需要先指定分组维度 dimensions 或时间粒度 grain");
         var sub = spec.having().stream().map(h -> bindHaving(h, ms, tm.compare(), calc)).toList();
         var th = inheritHaving(c, sub, keys, dims, tm, calc);
-        var octx = new OrderContext(keys, dims, tm.grain(), tm.compare(), calc, th);
+        var octx = new IntentOrder.OrderContext(keys, dims, tm.grain(), tm.compare(), calc, th);
         var ord = IntentOrder.resolve(q, spec, c.prev(), octx);
         var extra =
                 new Extra(
@@ -126,23 +125,22 @@ final class SemanticIntentVerifier {
                         .build();
         frame = ev.check(frame, sub, Day.of(qs, s));
         var fuTurn = intent.followUp() ? turn : Turn.NEW;
-        boolean bad =
-                q.matches("(?s).*\\p{IsHan}.*")
+        require(
+                !(q.matches("(?s).*\\p{IsHan}.*")
                         ? new RuleBasedQuestionParser(qs).unresolved(q, m, s, fuTurn, frame, ms)
-                        : ev.unresolvedForeign(frame, qs);
-        require(!bad, "请确认尚未识别的业务范围或计量要求");
+                        : ev.unresolvedForeign(frame, qs)),
+                "请确认尚未识别的业务范围或计量要求");
         return compileAndWrap(c, frame, target.crossFact());
     }
 
     private static ParseOutcome compileAndWrap(Ctx c, QuestionFrame f, boolean crossFact) {
         var d = f.dates();
         var h = d == null ? null : d.holiday();
-        var miss =
-                "yoy".equals(f.compare()) && h != null && h.lastYear() == null
-                        ? HolidayPhrases.check(c.q(), f, c.qs(), c.m(), c.s())
-                        : null;
-        if (miss != null) {
-            return miss;
+        if ("yoy".equals(f.compare()) && h != null && h.lastYear() == null) {
+            var miss = HolidayPhrases.check(c.q(), f, c.qs(), c.m(), c.s());
+            if (miss != null) {
+                return miss;
+            }
         }
         var query = f.toQuery();
         var unmet = QueryRequirements.problem(c.q(), query, c.m(), c.qs().today());
@@ -152,9 +150,8 @@ final class SemanticIntentVerifier {
             return new ParseOutcome.Clarify(FilterConflict.HINT, "revise", c.q(), List.of());
         }
         try {
-            require(
-                    !crossFact || c.qs().compile(query, c.m(), c.s()).masks().isEmpty(),
-                    "跨事实查询不支持按脱敏维度对齐");
+            var compiled = c.qs().compile(query, c.m(), c.s());
+            require(!crossFact || compiled.masks().isEmpty(), "跨事实查询不支持按脱敏维度对齐");
         } catch (BiException ex) {
             if ("TIME_RANGE_REQUIRED".equals(ex.details().get("reason"))) {
                 return new ParseOutcome.Clarify(ex.getMessage(), "revise", c.q(), List.of());
@@ -171,18 +168,18 @@ final class SemanticIntentVerifier {
     }
 
     private static Metric resolveMetric(String raw, SemanticModel m, Scope s) {
-        return m.metric(raw)
-                .filter(x -> SemanticSearch.queryable(m, x, s))
-                .orElseGet(() -> {
-                    var by =
-                            m.metrics().stream()
-                                    .filter(x ->
-                                            RuleBasedQuestionParser.named(x, raw)
-                                                    && SemanticSearch.queryable(m, x, s))
-                                    .toList();
-                    require(by.size() == 1, "未在当前授权目录中找到唯一指标: " + raw);
-                    return by.getFirst();
-                });
+        var hit = m.metric(raw).filter(x -> SemanticSearch.queryable(m, x, s));
+        if (hit.isPresent()) {
+            return hit.get();
+        }
+        var by =
+                m.metrics().stream()
+                        .filter(x ->
+                                RuleBasedQuestionParser.named(x, raw)
+                                        && SemanticSearch.queryable(m, x, s))
+                        .toList();
+        require(by.size() == 1, "未在当前授权目录中找到唯一指标: " + raw);
+        return by.getFirst();
     }
 
     private static TargetDatasets resolveDatasets(
@@ -221,10 +218,8 @@ final class SemanticIntentVerifier {
                 "跨数据集查询仅支持同一数据源与业务域下的事实表");
         for (var x : ms) {
             var cal = IntentCatalogContext.defaultCaliber(m, x);
-            var ds =
-                    cal == null || cal.dataset() == null
-                            ? null
-                            : m.dataset(cal.dataset()).orElse(null);
+            var id = cal == null ? null : cal.dataset();
+            var ds = id == null ? null : m.dataset(id).orElse(null);
             require(
                     ds != null && IntentCatalogContext.isCrossFactEligibleMetric(m, ds, x),
                     "跨数据集查询仅支持无额外内置条件的可加求和指标: " + x.key());
@@ -292,23 +287,21 @@ final class SemanticIntentVerifier {
     }
 
     private static DerivedPlan inheritDerived(
-            Ctx c, DerivedPlan cur, List<String> keys, List<String> dims, ResolvedTimeIntent tm) {
+            Ctx c, DerivedPlan cur, List<String> ks, List<String> dims, ResolvedTimeIntent tm) {
         var p = c.prev();
         if (p == null
                 || !c.spec().derived().isEmpty()
                 || IntentFilterBinder.hasDerivedDropCue(c.q())) {
             return cur;
         }
+        String pc = p.calc();
         String calc =
-                switch (String.valueOf(p.calc())) {
-                    case QuestionFrame.RATIO -> keys.size() == 2 ? QuestionFrame.RATIO : null;
-                    case QuestionFrame.SHARE ->
-                            !dims.isEmpty() || tm.grain() != null ? QuestionFrame.SHARE : null;
-                    case QuestionFrame.DAILY -> QuestionFrame.DAILY;
-                    default -> null;
-                };
-        var sk = keys.size() == 1 && !dims.isEmpty() ? p.extra().streak() : null;
-        return new DerivedPlan(calc, sk);
+                QuestionFrame.RATIO.equals(pc)
+                        ? (ks.size() == 2 ? pc : null)
+                        : QuestionFrame.SHARE.equals(pc)
+                                ? (!dims.isEmpty() || tm.grain() != null ? pc : null)
+                                : QuestionFrame.DAILY.equals(pc) ? pc : null;
+        return new DerivedPlan(calc, ks.size() == 1 && !dims.isEmpty() ? p.extra().streak() : null);
     }
 
     private static List<Threshold> inheritHaving(
@@ -362,7 +355,8 @@ final class SemanticIntentVerifier {
     private static Threshold bindHaving(
             HavingCondition h, List<Metric> ms, @Nullable String cmp, @Nullable String calc) {
         require(HAVING_OPS.contains(h.op()), "不支持的 having 操作符: " + h.op());
-        if (QuestionFrame.RATIO_COLUMN.equals(h.field()) && QuestionFrame.RATIO.equals(calc)) {
+        boolean isRatio = QuestionFrame.RATIO.equals(calc);
+        if (isRatio && QuestionFrame.RATIO_COLUMN.equals(h.field())) {
             var v = normalizeDerivedUnit(h.value(), h.unit(), false);
             return new Threshold(h.field(), h.op(), v);
         }
@@ -375,13 +369,13 @@ final class SemanticIntentVerifier {
         }
         require(cmp != null, "having 门槛字段未在 metrics 中声明: " + h.field());
         var keys =
-                QuestionFrame.RATIO.equals(calc)
+                isRatio
                         ? List.of(QuestionFrame.RATIO_COLUMN)
                         : ms.stream().map(Metric::key).toList();
         for (String key : keys) {
-            String change = key + "_" + cmp;
-            boolean pts = h.field().equals(change + "_diff");
-            if (pts || h.field().equals(change)) {
+            String ch = key + "_" + cmp;
+            boolean pts = h.field().equals(ch + "_diff");
+            if (pts || h.field().equals(ch)) {
                 var v = normalizeDerivedUnit(h.value(), h.unit(), pts);
                 return new Threshold(key, h.op(), v, pts ? Threshold.POINTS : Threshold.CHANGE);
             }
