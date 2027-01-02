@@ -31,7 +31,15 @@
 
 [PaymentAuditTest](../../backend/bi-app/src/test/java/io/staffos/app/eval/unfamiliar/PaymentAuditTest.java) 将真实编译器和 H2 结果与独立账本核对。支付按组织和店号关联，展示键另行唯一化。正确结果为甲店 240 元。少一个键变成两店各 400，漏逐行条件成为甲店 320 和丙店 270，拼接退款明细变成 360，按金额去重则误删同额交易。四种错误只用于检查判据是否有辨识力。
 
-### 2.2 扩展一项业务验收
+### 2.2 经验复用的回放基线
+
+[ExperienceBaseline](../../backend/bi-app/src/test/java/io/staffos/app/eval/unfamiliar/ExperienceBaseline.java) 按任务族、根任务和来源批次检查开发、校准和验收材料的隔离。用例清单连同提交、模型、业务时钟、快照、权限与语义版本生成摘要。对照版本和候选版本都用同一份参考，缺少答案和缺少独立依据的轮次仍在分母里。另按根任务计数，全部轮次通过才计一次成功。
+
+参考行由独立账本给出。参考请求预先标注，另核对查询指纹和 SQL 摘要，拦截数字相同却删筛选或改填充值的情况。实际权限、快照或语义版本发生变化时标记为不可比。指定排序时，同值组只在全部指定排序键相同的范围内允许换序。
+
+在 backend 目录运行 `./mvnw -B -ntp -pl bi-app -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=ExperienceBaselineTest,PaymentAuditTest,NumberAuditTest,BindingAuditTest test`。从 `bi-app/target/question-eval/experience-ledger.json` 查看合成样本的摘要和分类计数。该产物不包含业务原始行，验收题和逐题成绩仍留在仓库外。
+
+### 2.3 扩展一项业务验收
 
 1. 在独立环境冻结业务时钟、角色、数据、题目、预期绑定及参考计算。建立基准与只改一项数据的变体。新行业盲测和逐题成绩放仓库外。
 2. 先记录主线输出，再跑候选。至少区分自然语言全链路、直接 SemQ 和错误结果注入。用真实查询的完整结果核对，保留缺参考和未完成的原因。
