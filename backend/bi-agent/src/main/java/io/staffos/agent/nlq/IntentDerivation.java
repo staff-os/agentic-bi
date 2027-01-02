@@ -4,6 +4,7 @@ import io.staffos.agent.nlq.IntentBindings.VerificationException;
 import io.staffos.common.Scope;
 import io.staffos.language.Vocabulary;
 import io.staffos.query.QueryService;
+import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
@@ -58,6 +59,25 @@ record IntentDerivation(
         return streak;
     }
 
+    /** 复用变化门槛语法，仅将已识别的派生比较分配给汇总校验。 */
+    static boolean comparisonLimit(
+            String clause, List<Metric> metrics, SemanticModel model, Scope scope) {
+        var source = read(clause, model, scope, null);
+        var keys = metrics.stream().map(Metric::key).toList();
+        return Conditions.read(
+                        source.text(),
+                        source.plain(),
+                        source.hits(),
+                        keys,
+                        null,
+                        null,
+                        model,
+                        scope)
+                .thresholds()
+                .stream()
+                .anyMatch(Threshold::ofChange);
+    }
+
     QuestionFrame check(
             QuestionFrame frame,
             List<Threshold> submitted,
@@ -89,11 +109,7 @@ record IntentDerivation(
 
     /** 本地多语言语法须解释整句，命中一个指标不足以解释业务主体。 */
     boolean unresolvedForeign(
-            String question,
-            QuestionFrame frame,
-            SemanticModel model,
-            Scope scope,
-            QueryService queries) {
+            QuestionFrame frame, SemanticModel model, Scope scope, QueryService queries) {
         var catalog = new LanguageCatalog(model, scope, false);
         var dataset = catalog.common(frame.metrics());
         var window = LanguageWindow.read(text, queries.today(), catalog);
@@ -105,19 +121,7 @@ record IntentDerivation(
         var request =
                 LanguageRequest.read(
                         window.remaining(), catalog, frame.metrics(), catalog.dimensions(dataset));
-        if (request == null) {
-            return true;
-        }
-        var members =
-                new LanguageMembers(catalog, dataset, queries, true, LanguageInput.read(question));
-        return request.predicates().stream()
-                .anyMatch(p -> {
-                    var member = members.resolve(p.key(), List.of(p.value()));
-                    var values = p.negative() ? frame.excluded() : frame.filters();
-                    return member == null
-                            || !values.getOrDefault(member.key(), List.of())
-                                    .containsAll(member.values());
-                });
+        return request == null || !request.predicates().isEmpty();
     }
 
     private void checkGroupsAndRank(QuestionFrame frame, SemanticModel model, Scope scope) {

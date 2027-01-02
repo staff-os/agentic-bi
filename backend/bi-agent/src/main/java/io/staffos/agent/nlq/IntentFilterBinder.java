@@ -503,7 +503,10 @@ final class IntentFilterBinder {
                 if (WORDS.pattern("ask.records").matcher(question.substring(start)).find()) {
                     throw new VerificationException("不能把记录数的行条件用作汇总门槛");
                 }
-                verifyGroupBound(ctx, totals, prefix, op, value, unit);
+                if (!IntentDerivation.comparisonLimit(
+                        prefix + expression.group(), ctx.metrics(), ctx.model(), ctx.scope())) {
+                    verifyGroupBound(ctx, totals, prefix, op, value, unit);
+                }
                 continue;
             }
             String field = rowField(prefix, names, previous);

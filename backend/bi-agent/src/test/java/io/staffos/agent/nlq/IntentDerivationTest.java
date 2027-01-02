@@ -15,6 +15,8 @@ import io.staffos.query.exec.JdbcQueryExecutor;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.TimeResolver;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -36,6 +38,10 @@ class IntentDerivationTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static QueryService service() {
+        return service(MODEL);
+    }
+
+    private static QueryService service(InMemorySemanticRepository repository) {
         var ds = new JdbcDataSource();
         ds.setURL(
                 "jdbc:h2:mem:intent"
@@ -44,7 +50,7 @@ class IntentDerivationTest {
         DemoWarehouse.load(ds, DATE);
         var clock = Clock.fixed(DATE.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
         return new QueryService(
-                MODEL,
+                repository,
                 new SemanticCompiler(
                         new PermissionEngine(), new TimeResolver(clock, ZoneOffset.UTC, 1)),
                 new JdbcQueryExecutor(Map.of("warehouse", ds)),
@@ -342,6 +348,123 @@ class IntentDerivationTest {
         }
         assertThat(grouped("改按大区", "\"gmv\"", "", "", turn, "\"area\"").frame().dimensions())
                 .containsExactly("area");
+    }
+
+    @Test
+    void explicitChangeThresholdIsComparedOnTheDerivedColumn() {
+        var time = ",\"time\":{\"range\":\"this_month\",\"compare\":\"mom\"}";
+        var growth = "本月各渠道GMV环比增长超过10%";
+        var bound = ",\"having\":[{\"field\":\"gmv_mom\",\"op\":\"gt\",\"value\":0.1}]";
+        var answer = verify(growth, "\"gmv\"", "", time + bound, Turn.NEW);
+        assertThat(answer.frame().thresholds())
+                .containsExactly(
+                        new Threshold(
+                                "gmv", "gt", new java.math.BigDecimal("0.1"), Threshold.CHANGE));
+        QUERIES.execute(answer.query(), USER);
+        for (var wrong :
+                java.util.List.of(
+                        "",
+                        bound.replace("0.1", "0.01"),
+                        bound.replace("gt", "lte"),
+                        bound.replace("gmv_mom", "gmv"))) {
+            assertThatThrownBy(() -> verify(growth, "\"gmv\"", "", time + wrong, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+    }
+
+    @Test
+    void crossFactFollowUpRetainsTheConfirmedTimeGrain() {
+        var demo = MODEL.current(USER);
+        var trade = demo.dataset("ds_trade").orElseThrow();
+        var secondary =
+                new Dataset(
+                        "ds_refunds",
+                        "退款汇总",
+                        trade.domain(),
+                        trade.type(),
+                        trade.grain(),
+                        trade.dataSource(),
+                        trade.baseTable(),
+                        trade.baseAlias(),
+                        trade.joins(),
+                        trade.timeField(),
+                        trade.freshnessSla(),
+                        trade.fields(),
+                        null,
+                        null);
+        var builder = demo.toBuilder().putDataset(secondary);
+        for (String key : java.util.List.of("gmv", "refund_amount")) {
+            var metric = demo.metric(key).orElseThrow();
+            var c = demo.caliber(metric.defaultCaliber()).orElseThrow();
+            builder.putCaliber(
+                    new MetricCaliber(
+                            c.id(),
+                            c.metric(),
+                            c.version(),
+                            key.equals("gmv") ? trade.key() : secondary.key(),
+                            c.aggregation(),
+                            null,
+                            null,
+                            java.util.List.of(),
+                            c.timeField(),
+                            c.additivity(),
+                            c.scenario(),
+                            null,
+                            null,
+                            c.status(),
+                            c.approver(),
+                            null,
+                            null));
+        }
+        var repo = new InMemorySemanticRepository(builder.build());
+        var queries = service(repo);
+        var result =
+                SemanticIntentVerifier.verify(
+                        "本月按天汇总GMV和退款金额",
+                        crossFactIntent("this_month", false, ",\"grain\":\"day\""),
+                        repo.current(USER),
+                        USER,
+                        Turn.NEW,
+                        queries);
+        assertThat(result).isInstanceOf(ParseOutcome.Understood.class);
+        var turn = new Turn(((ParseOutcome.Understood) result).frame(), null);
+        var follow =
+                SemanticIntentVerifier.verify(
+                        "上月呢",
+                        crossFactIntent("last_month", true, ""),
+                        repo.current(USER),
+                        USER,
+                        turn,
+                        queries);
+        assertThat(follow)
+                .isInstanceOfSatisfying(
+                        ParseOutcome.Understood.class,
+                        answer -> {
+                            assertThat(answer.frame().grain()).isEqualTo("day");
+                            assertThat(answer.frame().range()).isEqualTo("last_month");
+                            assertThat(queries.execute(answer.query(), USER).rows()).isNotEmpty();
+                        });
+        assertThatThrownBy(() ->
+                        SemanticIntentVerifier.verify(
+                                "本月GMV和退款金额",
+                                crossFactIntent("this_month", false, ""),
+                                repo.current(USER),
+                                USER,
+                                Turn.NEW,
+                                queries))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    private static SemanticIntent crossFactIntent(
+            String range, boolean followUp, String extraTime) {
+        return SemanticIntent.parse(
+                        JSON.readTree(
+                                """
+                                {"status":"EXECUTABLE","follow_up":%s,"intent":{"metrics":["gmv","refund_amount"],
+                                 "cross_fact":true,"time":{"range":"%s"%s}}}
+                                """
+                                        .formatted(followUp, range, extraTime)))
+                .orElseThrow();
     }
 
     @Test

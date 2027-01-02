@@ -63,8 +63,17 @@ final class SemanticIntentVerifier {
         TargetDatasets target = resolveDatasets(spec.dataset(), boundMetrics, model, scope);
         List<String> dimKeys =
                 resolveDimensions(question, spec.dimensions(), prev, target, model, scope);
+        var evidence = IntentDerivation.read(question, model, scope, prev);
+        ResolvedTimeIntent time =
+                IntentTimeVerifier.verify(
+                        evidence.streak() == null ? question : evidence.plain(),
+                        spec.time(),
+                        turn,
+                        intent.followUp(),
+                        new LanguageCatalog(model, scope, false),
+                        queries);
         if (target.crossFact()) {
-            verifyCrossFact(boundMetrics, target.datasets(), dimKeys, spec.time(), model);
+            verifyCrossFact(boundMetrics, target.datasets(), dimKeys, time.grain(), model);
         }
         IntentFilterBinder.BoundFilters boundFilters;
         try {
@@ -85,16 +94,7 @@ final class SemanticIntentVerifier {
             return new ParseOutcome.Clarify(
                     "无法在全部目标数据集核实筛选取值，请确认筛选条件或缩小数据范围。", "revise", question, List.of());
         }
-        var evidence = IntentDerivation.read(question, model, scope, prev);
-        ResolvedTimeIntent time =
-                IntentTimeVerifier.verify(
-                        evidence.streak() == null ? question : evidence.plain(),
-                        spec.time(),
-                        turn,
-                        intent.followUp(),
-                        new LanguageCatalog(model, scope, false),
-                        queries);
-        var current = verifyDerived(spec, metricKeys, dimKeys, time, evidence);
+        var current = verifyDerived(spec, metricKeys, dimKeys, evidence);
         var plan =
                 inheritDerived(question, current, spec.derived(), prev, metricKeys, dimKeys, time);
         var calc = plan.calc();
@@ -116,7 +116,7 @@ final class SemanticIntentVerifier {
                 question.matches("(?s).*\\p{IsHan}.*")
                         ? new RuleBasedQuestionParser(queries)
                                 .unresolved(question, model, scope, turn, frame, boundMetrics)
-                        : evidence.unresolvedForeign(question, frame, model, scope, queries);
+                        : evidence.unresolvedForeign(frame, model, scope, queries);
         if (unresolved) {
             throw new VerificationException("请确认尚未识别的业务范围或计量要求");
         }
@@ -260,9 +260,9 @@ final class SemanticIntentVerifier {
             List<Metric> metrics,
             List<Dataset> datasets,
             List<String> dimKeys,
-            SemanticIntent.@Nullable TimeIntent time,
+            @Nullable String grain,
             SemanticModel model) {
-        if (dimKeys.isEmpty() && (time == null || time.grain() == null)) {
+        if (dimKeys.isEmpty() && grain == null) {
             throw new VerificationException("跨数据集并排查询必须指定共同分组维度或时间粒度");
         }
         Dataset first = datasets.getFirst();
@@ -310,7 +310,6 @@ final class SemanticIntentVerifier {
             SemanticIntent.QuerySpec spec,
             List<String> metricKeys,
             List<String> dimKeys,
-            ResolvedTimeIntent time,
             IntentDerivation evidence) {
         String calc = null;
         Extra.Streak streak = null;
@@ -331,8 +330,6 @@ final class SemanticIntentVerifier {
                     throw new VerificationException("暂不支持同时声明多个连续变化条件: " + expr);
                 }
                 streak = evidence.requireStreak(expr, metricKeys, dimKeys);
-            } else if (expr.startsWith("delta(") && expr.endsWith(")")) {
-                verifyDeltaDerived(d, expr, metricKeys.getFirst(), time.compare(), spec);
             } else {
                 throw new VerificationException("当前不支持的派生计算表达式: " + d.expr());
             }
@@ -393,22 +390,6 @@ final class SemanticIntentVerifier {
             throw new VerificationException("单次查询仅支持一个派生计算方式，不能同时使用: " + expr);
         }
         return next;
-    }
-
-    private static void verifyDeltaDerived(
-            SemanticIntent.DerivedIntent d,
-            String expr,
-            String first,
-            @Nullable String compare,
-            SemanticIntent.QuerySpec spec) {
-        if (compare == null
-                || spec.limit() == null
-                || !expr.equals("delta(" + first + ")")
-                || !(first + "_delta").equals(d.name())
-                || spec.orderBy().size() != 1
-                || !d.name().equals(spec.orderBy().getFirst().field())) {
-            throw new VerificationException("delta 派生计算仅支持在带 compare 与 limit 排名时按增量列排序: " + expr);
-        }
     }
 
     private static List<Threshold> inheritHaving(
