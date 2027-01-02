@@ -15,59 +15,58 @@ final class IntentOrder {
             @Nullable String sorted) {}
 
     record OrderContext(
-            List<String> metricKeys,
-            List<String> dimKeys,
+            List<String> keys,
+            List<String> dims,
             @Nullable String grain,
             @Nullable String compare,
             @Nullable String calc,
             List<Threshold> thresholds) {}
 
     static OrderPlan resolve(
-            String question,
-            SemanticIntent.QuerySpec spec,
-            @Nullable QuestionFrame prev,
-            OrderContext ctx) {
-        var order = verifyOrder(spec, ctx);
+            String q, SemanticIntent.QuerySpec spec, @Nullable QuestionFrame prev, OrderContext c) {
+        var order = verifyOrder(spec, c);
         if (prev == null
                 || !spec.orderBy().isEmpty()
                 || spec.limit() != null
-                || IntentFilterBinder.hasOrderDropCue(question)
-                || ctx.dimKeys().isEmpty() && ctx.grain() == null) {
+                || IntentFilterBinder.hasOrderDropCue(q)
+                || c.dims().isEmpty() && c.grain() == null) {
             return order;
         }
-        if (prev.top() != null && canInheritTop(prev, ctx)) {
+        if (prev.top() != null && canInheritTop(prev, c.keys(), c.compare(), c.calc())) {
             return new OrderPlan(prev.top(), prev.ascending(), prev.by(), null);
         }
-        String prevSorted = prev.extra().sorted();
-        if (prevSorted != null && canInheritUnlimitedSort(ctx)) {
-            return new OrderPlan(null, false, null, prevSorted);
-        }
-        return order;
+        String sorted = prev.extra().sorted();
+        return sorted != null && canInheritUnlimitedSort(c)
+                ? new OrderPlan(null, false, null, sorted)
+                : order;
     }
 
-    private static boolean canInheritTop(QuestionFrame prev, OrderContext ctx) {
-        if (prev.by() != null && ctx.compare() == null) {
+    static boolean canInheritTop(
+            QuestionFrame prev,
+            List<String> keys,
+            @Nullable String compare,
+            @Nullable String calc) {
+        if (prev.by() != null && compare == null) {
             return false;
         }
-        if (QuestionFrame.RATIO.equals(ctx.calc())) {
+        if (QuestionFrame.RATIO.equals(calc)) {
             return QuestionFrame.RATIO.equals(prev.calc())
                     && !QuestionFrame.AMOUNT.equals(prev.by());
         }
-        var keys = ctx.metricKeys();
         return !keys.isEmpty()
                 && (keys.size() == 1
                         || prev.metrics().isEmpty()
                         || prev.metrics().getFirst().equals(keys.getFirst()));
     }
 
-    private static boolean canInheritUnlimitedSort(OrderContext ctx) {
-        return ctx.metricKeys().size() == 1
-                && ctx.calc() == null
-                && ctx.thresholds().stream().noneMatch(t -> t.derived() != null)
-                && (ctx.grain() != null ? ctx.dimKeys().isEmpty() : !ctx.dimKeys().isEmpty());
+    private static boolean canInheritUnlimitedSort(OrderContext c) {
+        return c.keys().size() == 1
+                && c.calc() == null
+                && c.thresholds().stream().noneMatch(t -> t.derived() != null)
+                && (c.grain() != null ? c.dims().isEmpty() : !c.dims().isEmpty());
     }
 
-    private static OrderPlan verifyOrder(SemanticIntent.QuerySpec spec, OrderContext ctx) {
+    private static OrderPlan verifyOrder(SemanticIntent.QuerySpec spec, OrderContext c) {
         var limit = spec.limit();
         var orderBy = spec.orderBy();
         if (limit != null && (limit < 1 || limit > 500)) {
@@ -82,40 +81,31 @@ final class IntentOrder {
         if (orderBy.size() > 1) {
             throw new VerificationException("当前仅支持单个排序字段 order_by，不支持多字段复合排序");
         }
-        SemanticIntent.OrderIntent primary = orderBy.getFirst();
-        if (limit == null
-                && ctx.grain() != null
-                && "period".equals(primary.field())
-                && !primary.desc()) {
+        var p = orderBy.getFirst();
+        if (limit == null && c.grain() != null && "period".equals(p.field()) && !p.desc()) {
             return new OrderPlan(null, false, null, null);
         }
         String by =
-                resolveOrderByChange(
-                        primary.field(),
-                        ctx.compare(),
-                        ctx.metricKeys(),
-                        spec.derived(),
-                        ctx.calc());
+                resolveOrderByChange(p.field(), c.compare(), c.keys(), spec.derived(), c.calc());
         if (limit != null) {
-            var expected =
-                    QuestionFrame.RATIO.equals(ctx.calc())
+            var exp =
+                    QuestionFrame.RATIO.equals(c.calc())
                             ? QuestionFrame.RATIO_COLUMN
-                            : ctx.metricKeys().getFirst();
-            if (by == null && !expected.equals(primary.field())) {
-                throw new VerificationException(
-                        "排序字段 " + primary.field() + " 必须是比率列或 metrics 首位的指标");
+                            : c.keys().getFirst();
+            if (by == null && !exp.equals(p.field())) {
+                throw new VerificationException("排序字段 " + p.field() + " 必须是比率列或 metrics 首位的指标");
             }
-            return new OrderPlan(limit, !primary.desc(), by, null);
+            return new OrderPlan(limit, !p.desc(), by, null);
         }
-        return verifyUnlimitedSort(primary, by, ctx);
+        return verifyUnlimitedSort(p, by, c);
     }
 
     private static OrderPlan verifyUnlimitedSort(
-            SemanticIntent.OrderIntent primary, @Nullable String by, OrderContext ctx) {
+            SemanticIntent.OrderIntent primary, @Nullable String by, OrderContext c) {
         if (by != null) {
             throw new VerificationException("按对比变化列 " + primary.field() + " 排序必须同时指定 limit");
         }
-        if (!canInheritUnlimitedSort(ctx) || !ctx.metricKeys().getFirst().equals(primary.field())) {
+        if (!canInheritUnlimitedSort(c) || !c.keys().getFirst().equals(primary.field())) {
             throw new VerificationException(
                     "无 limit 排序当前仅支持单指标分组或纯时序按该指标排序，无法保留按 " + primary.field() + " 的无上限排序");
         }

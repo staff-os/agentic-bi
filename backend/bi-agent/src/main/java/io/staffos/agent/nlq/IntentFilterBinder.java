@@ -74,7 +74,8 @@ final class IntentFilterBinder {
             List<Metric> metrics,
             SemanticModel model,
             Scope scope,
-            QueryService queries) {
+            QueryService queries,
+            IntentDerivation.@Nullable LimitScope ls) {
         Map<String, List<String>> filters = new LinkedHashMap<>();
         Map<String, List<String>> excluded = new LinkedHashMap<>();
         List<Extra.RowLimit> rowLimits = new ArrayList<>();
@@ -88,7 +89,7 @@ final class IntentFilterBinder {
             throw new VerificationException("OR 筛选仅支持连接两个不同维度的正向成员条件，不能混用排除或单行数值条件");
         }
         verifyMentions(question, previous, ctx, submitted, excluded);
-        verifyRows(ctx, previous, rowLimits, spec);
+        verifyRows(ctx, previous, rowLimits, spec, ls);
         return new BoundFilters(filters, excluded, rowLimits, isOr);
     }
 
@@ -462,8 +463,13 @@ final class IntentFilterBinder {
             TargetCtx ctx,
             @Nullable QuestionFrame previous,
             List<Extra.RowLimit> limits,
-            SemanticIntent.QuerySpec spec) {
+            SemanticIntent.QuerySpec spec,
+            IntentDerivation.@Nullable LimitScope ls) {
         var totals = new ArrayList<>(spec.having());
+        var parsed =
+                IntentDerivation.havingLimits(
+                        ls, ctx.metrics(), Day.of(ctx.queries(), ctx.scope()));
+        var changes = new ArrayList<>(parsed.stream().filter(Threshold::ofChange).toList());
         String question = ctx.question();
         var expression = COMPARISON.matcher(question);
         if ((!limits.isEmpty() || !totals.isEmpty()) && OR.matcher(question).find()) {
@@ -503,10 +509,16 @@ final class IntentFilterBinder {
                 if (WORDS.pattern("ask.records").matcher(question.substring(start)).find()) {
                     throw new VerificationException("不能把记录数的行条件用作汇总门槛");
                 }
-                if (!IntentDerivation.comparisonLimit(
-                        prefix + expression.group(), ctx.metrics(), ctx.model(), ctx.scope())) {
-                    verifyGroupBound(ctx, totals, prefix, op, value, unit);
-                }
+                IntentDerivation.verifyGroupBound(
+                        ls,
+                        ctx.metrics(),
+                        totals,
+                        changes,
+                        TOTAL.matcher(prefix).replaceAll(""),
+                        op,
+                        value,
+                        unit,
+                        question.substring(start));
                 continue;
             }
             String field = rowField(prefix, names, previous);
@@ -520,55 +532,9 @@ final class IntentFilterBinder {
                             .orElseThrow(() -> new VerificationException("单条记录的字段、数值或比较方向与原文不一致"));
             remaining.remove(match);
         }
-        SemanticIntentVerifier.verifyCompareHaving(totals, ctx.metrics(), spec.time());
+        SemanticIntentVerifier.verifyCompareHaving(
+                totals, ctx.metrics(), ls, spec.time(), parsed, limits, ctx.model());
         verifyPresence(question, previous, names, remaining);
-    }
-
-    private static void verifyGroupBound(
-            TargetCtx ctx,
-            List<SemanticIntent.HavingCondition> totals,
-            String prefix,
-            String op,
-            BigDecimal value,
-            String unit) {
-        String label =
-                TOTAL.matcher(prefix).replaceAll("").stripTrailing().toLowerCase(Locale.ROOT);
-        var metrics =
-                ctx.metrics().stream()
-                        .filter(m ->
-                                RecordLanguage.names(m).stream()
-                                                .anyMatch(s ->
-                                                        label.endsWith(s.toLowerCase(Locale.ROOT)))
-                                        || label.endsWith(m.key().toLowerCase(Locale.ROOT)))
-                        .toList();
-        var fields = new LinkedHashSet<String>();
-        String expected;
-        if (metrics.isEmpty() && ctx.metrics().size() == 2 && label.matches(".*(?:比率|比值|比例)$")) {
-            fields.add(QuestionFrame.RATIO_COLUMN);
-            expected = "%";
-        } else {
-            if (metrics.isEmpty() && ctx.metrics().size() == 1 && label.endsWith("总额")) {
-                metrics = ctx.metrics();
-            }
-            if (metrics.size() != 1) {
-                throw new VerificationException("汇总门槛没有唯一指标");
-            }
-            var metric = metrics.getFirst();
-            fields.add(metric.key());
-            fields.addAll(RecordLanguage.names(metric));
-            expected = SpokenMetrics.unit(metric);
-        }
-        var amount = convertUnitIfPresent(value, unit, expected);
-        for (var it = totals.iterator(); it.hasNext(); ) {
-            var h = it.next();
-            if (op.equals(h.op())
-                    && fields.contains(h.field())
-                    && amount.compareTo(convertUnitIfPresent(h.value(), h.unit(), expected)) == 0) {
-                it.remove();
-                return;
-            }
-        }
-        throw new VerificationException("汇总门槛与原文不一致");
     }
 
     private static void verifyPresence(
@@ -736,7 +702,9 @@ final class IntentFilterBinder {
                 }
                 continue;
             }
-            boolean negative = conditions.excluded().getOrDefault(dim, List.of()).contains(value);
+            boolean negative =
+                    conditions.excluded().getOrDefault(dim, List.of()).contains(value)
+                            || IntentDerivation.foreignExcluded(question, hit.matchedText());
             var expected = negative ? excluded : included;
             var opposite = negative ? included : excluded;
             if (!expected.getOrDefault(dim, List.of()).contains(value)

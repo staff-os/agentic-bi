@@ -1,19 +1,18 @@
 package io.staffos.agent.nlq;
 
-import static io.staffos.agent.nlq.IntentBindings.resolveDimension;
-import static io.staffos.agent.nlq.RuleBasedQuestionParser.named;
-
+import io.staffos.agent.nlq.Extra.Streak;
 import io.staffos.agent.nlq.IntentBindings.TargetDatasets;
 import io.staffos.agent.nlq.IntentBindings.VerificationException;
+import io.staffos.agent.nlq.IntentDerivation.LimitScope;
+import io.staffos.agent.nlq.IntentOrder.OrderContext;
 import io.staffos.agent.nlq.IntentTimeVerifier.ResolvedTimeIntent;
+import io.staffos.agent.nlq.SemanticIntent.HavingCondition;
+import io.staffos.agent.nlq.SemanticIntent.QuerySpec;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
-import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dataset;
-import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
-import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import java.math.BigDecimal;
@@ -25,12 +24,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/**
- * 确定性语义意图证据验证与安全编译器。
- *
- * <p>消费大模型输出的 {@link SemanticIntent}，执行租户权限隔离、目录绑定核验、授权实体值核对、 单位量纲换算、时间防幻觉、跨事实共享维度安全检查、冲突检测与 SQL
- * 试编译，确保只有完全可证明安全的查询才能进入执行。
- */
+/** 确定性语义意图证据验证与安全编译器，仅允许可完整核验和回放的查询进入执行。 */
 final class SemanticIntentVerifier {
     private static final int MAX_METRICS = 5;
     private static final int SENSITIVE_LEVEL = 2;
@@ -38,298 +32,241 @@ final class SemanticIntentVerifier {
 
     private SemanticIntentVerifier() {}
 
+    static void require(boolean ok, String msg) {
+        if (!ok) {
+            throw new VerificationException(msg);
+        }
+    }
+
+    private record DerivedPlan(@Nullable String calc, @Nullable Streak streak) {}
+
+    private record Ctx(
+            String q,
+            QuerySpec spec,
+            @Nullable QuestionFrame prev,
+            SemanticModel m,
+            Scope s,
+            QueryService qs) {}
+
     static ParseOutcome verify(
-            String question,
+            String q,
             SemanticIntent intent,
             SemanticModel all,
-            Scope scope,
+            Scope s,
             Turn turn,
-            QueryService queries) {
-        SemanticModel model = all.forTenant(scope.tenant());
+            QueryService qs) {
+        var m = all.forTenant(s.tenant());
         if (intent.status() != SemanticIntent.Status.EXECUTABLE) {
-            return new ParseOutcome.Clarify("请明确要查询的条件。", "revise", question, List.of());
+            return new ParseOutcome.Clarify("请明确要查询的条件。", "revise", q, List.of());
         }
-        var spec = requireSpec(intent);
-        var prev = intent.followUp() ? turn.previous() : null;
-        if (spec.detail()) {
-            throw new VerificationException("当前结构化语义查询不支持 detail=true 逐条明细模式");
+        var spec = intent.query();
+        if (spec == null || spec.metrics().isEmpty()) {
+            throw new VerificationException("status 为 EXECUTABLE 时必须提供合法 metrics");
         }
-        List<Metric> boundMetrics =
-                spec.metrics().stream()
-                        .map(raw -> resolveMetric(raw, model, scope))
-                        .distinct()
-                        .toList();
-        List<String> metricKeys = boundMetrics.stream().map(Metric::key).toList();
-        TargetDatasets target = resolveDatasets(spec.dataset(), boundMetrics, model, scope);
-        List<String> dimKeys =
-                resolveDimensions(question, spec.dimensions(), prev, target, model, scope);
-        var evidence = IntentDerivation.read(question, model, scope, prev);
-        ResolvedTimeIntent time =
-                IntentTimeVerifier.verify(
-                        evidence.streak() == null ? question : evidence.plain(),
-                        spec.time(),
-                        turn,
-                        intent.followUp(),
-                        new LanguageCatalog(model, scope, false),
-                        queries);
+        require(spec.metrics().size() <= MAX_METRICS, "单次查询最多支持 " + MAX_METRICS + " 个指标");
+        require(!spec.detail(), "当前结构化语义查询不支持 detail=true 逐条明细模式");
+        var c = new Ctx(q, spec, intent.followUp() ? turn.previous() : null, m, s, qs);
+        var ms = spec.metrics().stream().map(r -> resolveMetric(r, m, s)).distinct().toList();
+        var keys = ms.stream().map(Metric::key).toList();
+        var target = resolveDatasets(spec.dataset(), ms, m, s);
+        var dims = resolveDimensions(c, target);
+        var ev = IntentDerivation.read(q, m, s, c.prev());
+        var cat = new LanguageCatalog(m, s, false);
+        var tq = ev.streak() == null ? q : ev.plain();
+        var tm = IntentTimeVerifier.verify(tq, spec.time(), turn, intent.followUp(), cat, qs);
         if (target.crossFact()) {
-            verifyCrossFact(boundMetrics, target.datasets(), dimKeys, time.grain(), model);
+            verifyCrossFact(ms, target.datasets(), dims, tm.grain(), m);
         }
-        IntentFilterBinder.BoundFilters boundFilters;
+        var plan = inheritDerived(c, verifyDerived(spec, keys, dims, ev), keys, dims, tm);
+        var calc = plan.calc();
+        IntentFilterBinder.BoundFilters f;
         try {
-            boundFilters =
-                    IntentFilterBinder.bindAll(
-                            question, prev, spec, target, boundMetrics, model, scope, queries);
-            boundFilters =
-                    IntentFilterBinder.inheritFollowUp(
-                            question, boundFilters, turn, intent.followUp(), target, model, scope);
+            var ls = new LimitScope(tm.compare(), calc, ev);
+            f = IntentFilterBinder.bindAll(q, c.prev(), spec, target, ms, m, s, qs, ls);
+            f = IntentFilterBinder.inheritFollowUp(q, f, turn, intent.followUp(), target, m, s);
             if (target.crossFact()) {
-                verifySharedDimensions(boundFilters.filters().keySet(), target.datasets());
-                verifySharedDimensions(boundFilters.excluded().keySet(), target.datasets());
+                verifyShared(f.filters().keySet(), target.datasets());
+                verifyShared(f.excluded().keySet(), target.datasets());
             }
-            if (prev != null) {
-                IntentFilterBinder.verifyInherited(boundFilters, target, model, scope, queries);
+            if (c.prev() != null) {
+                IntentFilterBinder.verifyInherited(f, target, m, s, qs);
             }
         } catch (IntentFilterBinder.NoMemberEvidence missing) {
             return new ParseOutcome.Clarify(
-                    "无法在全部目标数据集核实筛选取值，请确认筛选条件或缩小数据范围。", "revise", question, List.of());
+                    "无法在全部目标数据集核实筛选取值，请确认筛选条件或缩小数据范围。", "revise", q, List.of());
         }
-        var current = verifyDerived(spec, metricKeys, dimKeys, evidence);
-        var plan =
-                inheritDerived(question, current, spec.derived(), prev, metricKeys, dimKeys, time);
-        var calc = plan.calc();
-        if (!spec.having().isEmpty() && dimKeys.isEmpty() && time.grain() == null) {
-            throw new VerificationException("汇总门槛 having 需要先指定分组维度 dimensions 或时间粒度 grain");
-        }
-        var submitted =
-                spec.having().stream()
-                        .map(h -> bindSingleHaving(h, boundMetrics, time.compare(), calc))
-                        .toList();
-        var thresholds = inheritHaving(question, submitted, prev, metricKeys, dimKeys, time, calc);
-        var ctx =
-                new IntentOrder.OrderContext(
-                        metricKeys, dimKeys, time.grain(), time.compare(), calc, thresholds);
-        var order = IntentOrder.resolve(question, spec, prev, ctx);
-        var frame = assembleFrame(ctx, boundFilters, time, plan.streak(), order);
-        frame = evidence.check(frame, submitted, model, scope, Day.of(queries, scope));
-        boolean unresolved =
-                question.matches("(?s).*\\p{IsHan}.*")
-                        ? new RuleBasedQuestionParser(queries)
-                                .unresolved(question, model, scope, turn, frame, boundMetrics)
-                        : evidence.unresolvedForeign(frame, model, scope, queries);
-        if (unresolved) {
-            throw new VerificationException("请确认尚未识别的业务范围或计量要求");
-        }
-        return compileAndWrap(question, frame, target.crossFact(), model, scope, prev, queries);
-    }
-
-    private static SemanticIntent.QuerySpec requireSpec(SemanticIntent intent) {
-        SemanticIntent.QuerySpec spec = intent.query();
-        if (spec == null || spec.metrics().isEmpty()) {
-            throw new VerificationException("status 为 EXECUTABLE 时必须提供至少一个合法的 metrics 指标 key");
-        }
-        if (spec.metrics().size() > MAX_METRICS) {
-            throw new VerificationException("单次查询最多支持 " + MAX_METRICS + " 个指标");
-        }
-        return spec;
-    }
-
-    private static QuestionFrame assembleFrame(
-            IntentOrder.OrderContext ctx,
-            IntentFilterBinder.BoundFilters boundFilters,
-            ResolvedTimeIntent time,
-            Extra.@Nullable Streak streak,
-            IntentOrder.OrderPlan order) {
-        Extra extra =
+        require(
+                spec.having().isEmpty() || !dims.isEmpty() || tm.grain() != null,
+                "汇总门槛 having 需要先指定分组维度 dimensions 或时间粒度 grain");
+        var sub = spec.having().stream().map(h -> bindHaving(h, ms, tm.compare(), calc)).toList();
+        var th = inheritHaving(c, sub, keys, dims, tm, calc);
+        var octx = new OrderContext(keys, dims, tm.grain(), tm.compare(), calc, th);
+        var ord = IntentOrder.resolve(q, spec, c.prev(), octx);
+        var extra =
                 new Extra(
-                        boundFilters.either(),
-                        boundFilters.rowLimits(),
-                        streak,
+                        f.either(),
+                        f.rowLimits(),
+                        plan.streak(),
                         null,
-                        time.days(),
-                        order.sorted(),
-                        time.cutoffPeriod());
-        return QuestionFrame.create(ctx.metricKeys())
-                .dimensions(ctx.dimKeys())
-                .filters(boundFilters.filters())
-                .excluded(boundFilters.excluded())
-                .thresholds(ctx.thresholds())
-                .period(time.dates(), time.relative(), time.n())
-                .grain(time.grain())
-                .compare(time.compare())
-                .calc(ctx.calc())
-                .rank(order.top(), order.ascending(), order.by())
-                .extra(extra)
-                .build();
+                        tm.days(),
+                        ord.sorted(),
+                        tm.cutoffPeriod());
+        var frame =
+                QuestionFrame.create(keys)
+                        .dimensions(dims)
+                        .filters(f.filters())
+                        .excluded(f.excluded())
+                        .thresholds(th)
+                        .period(tm.dates(), tm.relative(), tm.n())
+                        .grain(tm.grain())
+                        .compare(tm.compare())
+                        .calc(calc)
+                        .rank(ord.top(), ord.ascending(), ord.by())
+                        .extra(extra)
+                        .build();
+        frame = ev.check(frame, sub, Day.of(qs, s));
+        var fuTurn = intent.followUp() ? turn : Turn.NEW;
+        boolean bad =
+                q.matches("(?s).*\\p{IsHan}.*")
+                        ? new RuleBasedQuestionParser(qs).unresolved(q, m, s, fuTurn, frame, ms)
+                        : ev.unresolvedForeign(frame, qs);
+        require(!bad, "请确认尚未识别的业务范围或计量要求");
+        return compileAndWrap(c, frame, target.crossFact());
     }
 
-    private static ParseOutcome compileAndWrap(
-            String question,
-            QuestionFrame frame,
-            boolean crossFact,
-            SemanticModel model,
-            Scope scope,
-            @Nullable QuestionFrame prev,
-            QueryService queries) {
-        Dates frameDates = frame.dates();
-        Dates.Holiday frameHoliday = frameDates == null ? null : frameDates.holiday();
-        if ("yoy".equals(frame.compare())
-                && frameHoliday != null
-                && frameHoliday.lastYear() == null) {
-            ParseOutcome.Clarify missingHoliday =
-                    HolidayPhrases.check(question, frame, queries, model, scope);
-            if (missingHoliday != null) {
-                return missingHoliday;
-            }
+    private static ParseOutcome compileAndWrap(Ctx c, QuestionFrame f, boolean crossFact) {
+        var d = f.dates();
+        var h = d == null ? null : d.holiday();
+        var miss =
+                "yoy".equals(f.compare()) && h != null && h.lastYear() == null
+                        ? HolidayPhrases.check(c.q(), f, c.qs(), c.m(), c.s())
+                        : null;
+        if (miss != null) {
+            return miss;
         }
-        SemanticQuery query = frame.toQuery();
-        var unmet = QueryRequirements.problem(question, query, model, queries.today());
-        if (unmet != null) {
-            throw new VerificationException(unmet);
-        }
+        var query = f.toQuery();
+        var unmet = QueryRequirements.problem(c.q(), query, c.m(), c.qs().today());
+        require(unmet == null, Objects.toString(unmet, ""));
         if (FilterConflict.impossible(query.filters())
                 || FilterConflict.impossible(query.having())) {
-            return new ParseOutcome.Clarify(FilterConflict.HINT, "revise", question, List.of());
+            return new ParseOutcome.Clarify(FilterConflict.HINT, "revise", c.q(), List.of());
         }
         try {
-            var compiled = queries.compile(query, model, scope);
-            if (crossFact && !compiled.masks().isEmpty()) {
-                throw new VerificationException("跨事实查询不支持按脱敏维度对齐");
-            }
+            require(
+                    !crossFact || c.qs().compile(query, c.m(), c.s()).masks().isEmpty(),
+                    "跨事实查询不支持按脱敏维度对齐");
         } catch (BiException ex) {
             if ("TIME_RANGE_REQUIRED".equals(ex.details().get("reason"))) {
-                return new ParseOutcome.Clarify(ex.getMessage(), "revise", question, List.of());
+                return new ParseOutcome.Clarify(ex.getMessage(), "revise", c.q(), List.of());
             }
             throw new VerificationException("语义查询编译失败：" + ex.getMessage());
         }
-        QuestionFrame restored = QuestionFrame.fromMap(frame.toMap());
-        if (restored == null || !restored.toQuery().equals(query)) {
-            throw new VerificationException("生成的查询包含追问帧无法完整还原的条件");
-        }
-        var followUp = prev == null ? null : FollowUps.difference(prev, frame, model);
-        List<String> understood = new ArrayList<>(FrameText.understood(frame, model));
-        understood.add(0, followUp != null ? "由模型解析追问" : "由模型解析为语义查询");
-        return new ParseOutcome.Understood(
-                query, frame.withUnderstood(understood), "model", followUp);
+        var restored = QuestionFrame.fromMap(f.toMap());
+        require(restored != null && restored.toQuery().equals(query), "生成的查询包含追问帧无法完整还原的条件");
+        var prev = c.prev();
+        var fu = prev == null ? null : FollowUps.difference(prev, f, c.m());
+        var u = new ArrayList<>(FrameText.understood(f, c.m()));
+        u.add(0, fu != null ? "由模型解析追问" : "由模型解析为语义查询");
+        return new ParseOutcome.Understood(query, f.withUnderstood(u), "model", fu);
     }
 
-    private static Metric resolveMetric(String raw, SemanticModel model, Scope scope) {
-        var direct = model.metric(raw).filter(m -> SemanticSearch.queryable(model, m, scope));
-        if (direct.isPresent()) {
-            return direct.get();
-        }
-        List<Metric> byName =
-                model.metrics().stream()
-                        .filter(m -> named(m, raw) && SemanticSearch.queryable(model, m, scope))
-                        .toList();
-        if (byName.size() == 1) {
-            return byName.getFirst();
-        }
-        throw new VerificationException("未在当前授权目录中找到唯一指标: " + raw);
+    private static Metric resolveMetric(String raw, SemanticModel m, Scope s) {
+        return m.metric(raw)
+                .filter(x -> SemanticSearch.queryable(m, x, s))
+                .orElseGet(() -> {
+                    var by =
+                            m.metrics().stream()
+                                    .filter(x ->
+                                            RuleBasedQuestionParser.named(x, raw)
+                                                    && SemanticSearch.queryable(m, x, s))
+                                    .toList();
+                    require(by.size() == 1, "未在当前授权目录中找到唯一指标: " + raw);
+                    return by.getFirst();
+                });
     }
 
     private static TargetDatasets resolveDatasets(
-            @Nullable String explicitDataset,
-            List<Metric> metrics,
-            SemanticModel model,
-            Scope scope) {
-        Set<String> keys = new LinkedHashSet<>();
-        for (Metric metric : metrics) {
-            List<String> sources = model.datasetsOf(metric.key());
-            if (sources.isEmpty()) {
-                throw new VerificationException("指标缺少可用来源数据集");
-            }
-            keys.addAll(sources);
+            @Nullable String exp, List<Metric> ms, SemanticModel m, Scope s) {
+        var keys = new LinkedHashSet<String>();
+        for (var x : ms) {
+            var src = m.datasetsOf(x.key());
+            require(!src.isEmpty(), "指标缺少可用来源数据集");
+            keys.addAll(src);
         }
-        if (explicitDataset != null && !keys.contains(explicitDataset)) {
-            throw new VerificationException("指定数据集与指标来源不一致");
-        }
-        List<Dataset> involved =
+        require(exp == null || keys.contains(exp), "指定数据集与指标来源不一致");
+        var list =
                 keys.stream()
-                        .map(key ->
-                                model.dataset(key)
-                                        .filter(ds ->
-                                                SemanticSearch.visible(model, ds.domain(), scope))
+                        .map(k ->
+                                m.dataset(k)
+                                        .filter(d -> SemanticSearch.visible(m, d.domain(), s))
                                         .orElseThrow(
                                                 () -> new VerificationException("指标缺少可用来源数据集")))
                         .toList();
-        return new TargetDatasets(involved, involved.size() > 1);
+        return new TargetDatasets(list, list.size() > 1);
     }
 
     private static void verifyCrossFact(
-            List<Metric> metrics,
-            List<Dataset> datasets,
-            List<String> dimKeys,
+            List<Metric> ms,
+            List<Dataset> dss,
+            List<String> dims,
             @Nullable String grain,
-            SemanticModel model) {
-        if (dimKeys.isEmpty() && grain == null) {
-            throw new VerificationException("跨数据集并排查询必须指定共同分组维度或时间粒度");
-        }
-        Dataset first = datasets.getFirst();
-        for (Dataset ds : datasets) {
-            if (!ds.dataSource().equals(first.dataSource())
-                    || !ds.domain().equals(first.domain())) {
-                throw new VerificationException("跨数据集查询仅支持同一数据源与业务域下的事实表");
-            }
-        }
-        for (Metric m : metrics) {
-            MetricCaliber c = IntentCatalogContext.defaultCaliber(model, m);
-            Dataset ds =
-                    c == null || c.dataset() == null
+            SemanticModel m) {
+        require(!dims.isEmpty() || grain != null, "跨数据集并排查询必须指定共同分组维度或时间粒度");
+        var first = dss.getFirst();
+        require(
+                dss.stream()
+                        .allMatch(d ->
+                                d.dataSource().equals(first.dataSource())
+                                        && d.domain().equals(first.domain())),
+                "跨数据集查询仅支持同一数据源与业务域下的事实表");
+        for (var x : ms) {
+            var cal = IntentCatalogContext.defaultCaliber(m, x);
+            var ds =
+                    cal == null || cal.dataset() == null
                             ? null
-                            : model.dataset(c.dataset()).orElse(null);
-            if (ds == null || !IntentCatalogContext.isCrossFactEligibleMetric(model, ds, m)) {
-                throw new VerificationException("跨数据集查询仅支持无额外内置条件的可加求和指标: " + m.key());
-            }
+                            : m.dataset(cal.dataset()).orElse(null);
+            require(
+                    ds != null && IntentCatalogContext.isCrossFactEligibleMetric(m, ds, x),
+                    "跨数据集查询仅支持无额外内置条件的可加求和指标: " + x.key());
         }
-        verifySharedDimensions(dimKeys, datasets);
+        verifyShared(dims, dss);
     }
 
-    private static void verifySharedDimensions(Iterable<String> dimKeys, List<Dataset> datasets) {
-        for (String dimKey : dimKeys) {
-            String expectedType = null;
-            for (Dataset ds : datasets) {
-                long matches =
-                        ds.fields().stream().filter(f -> dimKey.equals(f.dimension())).count();
-                var field = ds.fieldForDimension(dimKey).orElse(null);
-                if (matches != 1 || field == null || field.sensitivity() >= SENSITIVE_LEVEL) {
-                    throw new VerificationException("维度 " + dimKey + " 不是所有目标数据集共享的非敏感维度，无法跨表对齐");
+    private static void verifyShared(Iterable<String> dims, List<Dataset> dss) {
+        for (String dim : dims) {
+            String type = null;
+            for (Dataset ds : dss) {
+                long n = ds.fields().stream().filter(f -> dim.equals(f.dimension())).count();
+                var field = ds.fieldForDimension(dim).orElse(null);
+                if (n != 1 || field == null || field.sensitivity() >= SENSITIVE_LEVEL) {
+                    throw new VerificationException("维度 " + dim + " 不是所有目标数据集共享的非敏感维度，无法跨表对齐");
                 }
-                String actualType = Objects.toString(field.dataType(), "");
-                if (expectedType != null && !expectedType.equals(actualType)) {
-                    throw new VerificationException("共享维度 " + dimKey + " 在不同数据集中的数据类型不一致");
-                }
-                expectedType = actualType;
+                String actual = Objects.toString(field.dataType(), "");
+                require(type == null || type.equals(actual), "共享维度 " + dim + " 在不同数据集中的数据类型不一致");
+                type = actual;
             }
         }
     }
-
-    private record DerivedPlan(@Nullable String calc, Extra.@Nullable Streak streak) {}
 
     private static DerivedPlan verifyDerived(
-            SemanticIntent.QuerySpec spec,
-            List<String> metricKeys,
-            List<String> dimKeys,
-            IntentDerivation evidence) {
+            QuerySpec spec, List<String> keys, List<String> dims, IntentDerivation ev) {
         String calc = null;
-        Extra.Streak streak = null;
+        Streak streak = null;
         for (var d : spec.derived()) {
             String expr = d.expr().replaceAll("\\s+", "");
             if (expr.matches("(?:ratio|share|daily)\\(.+\\)")) {
                 String fn = expr.substring(0, expr.indexOf('('));
                 int arity = QuestionFrame.RATIO.equals(fn) ? 2 : 1;
-                if (metricKeys.size() != arity
-                        || !expr.equals(fn + "(" + String.join(",", metricKeys) + ")")) {
-                    throw new VerificationException(
-                            arity == 2 ? "ratio 分子分母顺序必须与声明的两个指标一致" : "计算操作数与指标不一致");
-                }
-                calc = assignSingleCalc(calc, fn, expr);
+                require(
+                        keys.size() == arity
+                                && expr.equals(fn + "(" + String.join(",", keys) + ")"),
+                        arity == 2 ? "ratio 分子分母顺序必须与声明的两个指标一致" : "计算操作数与指标不一致");
+                require(calc == null, "单次查询仅支持一个派生计算方式，不能同时使用: " + expr);
+                calc = fn;
             } else if ((expr.startsWith("falls(") || expr.startsWith("rises("))
                     && expr.endsWith(")")) {
-                if (streak != null) {
-                    throw new VerificationException("暂不支持同时声明多个连续变化条件: " + expr);
-                }
-                streak = evidence.requireStreak(expr, metricKeys, dimKeys);
+                require(streak == null, "暂不支持同时声明多个连续变化条件: " + expr);
+                streak = ev.requireStreak(expr, keys, dims);
             } else {
                 throw new VerificationException("当前不支持的派生计算表达式: " + d.expr());
             }
@@ -337,163 +274,130 @@ final class SemanticIntentVerifier {
         return new DerivedPlan(calc, streak);
     }
 
-    private static List<String> resolveDimensions(
-            String question,
-            List<String> dimKeys,
-            @Nullable QuestionFrame prev,
-            TargetDatasets target,
-            SemanticModel model,
-            Scope scope) {
-        if (prev == null || !dimKeys.isEmpty() || IntentFilterBinder.hasGroupDropCue(question)) {
-            return dimKeys.stream()
-                    .map(raw -> resolveDimension(raw, target.datasets(), model, scope).key())
+    private static List<String> resolveDimensions(Ctx c, TargetDatasets target) {
+        var dims = c.spec().dimensions();
+        var dss = target.datasets();
+        var prev = c.prev();
+        if (prev == null || !dims.isEmpty() || IntentFilterBinder.hasGroupDropCue(c.q())) {
+            return dims.stream()
+                    .map(r -> IntentBindings.resolveDimension(r, dss, c.m(), c.s()).key())
                     .distinct()
                     .toList();
         }
-        List<String> kept = new ArrayList<>();
-        for (String prevDim : prev.dimensions()) {
-            Dimension dim = resolveDimension(prevDim, target.datasets(), model, scope);
-            if (!GroupingTerms.removed(question, dim)) {
-                kept.add(prevDim);
-            }
-        }
-        return List.copyOf(kept);
+        return prev.dimensions().stream()
+                .filter(d ->
+                        !GroupingTerms.removed(
+                                c.q(), IntentBindings.resolveDimension(d, dss, c.m(), c.s())))
+                .toList();
     }
 
     private static DerivedPlan inheritDerived(
-            String question,
-            DerivedPlan current,
-            List<SemanticIntent.DerivedIntent> rawDerived,
-            @Nullable QuestionFrame prev,
-            List<String> metricKeys,
-            List<String> dimKeys,
-            ResolvedTimeIntent time) {
-        if (prev == null
-                || !rawDerived.isEmpty()
-                || IntentFilterBinder.hasDerivedDropCue(question)) {
-            return current;
+            Ctx c, DerivedPlan cur, List<String> keys, List<String> dims, ResolvedTimeIntent tm) {
+        var p = c.prev();
+        if (p == null
+                || !c.spec().derived().isEmpty()
+                || IntentFilterBinder.hasDerivedDropCue(c.q())) {
+            return cur;
         }
         String calc =
-                switch (String.valueOf(prev.calc())) {
-                    case QuestionFrame.RATIO -> metricKeys.size() == 2 ? QuestionFrame.RATIO : null;
+                switch (String.valueOf(p.calc())) {
+                    case QuestionFrame.RATIO -> keys.size() == 2 ? QuestionFrame.RATIO : null;
                     case QuestionFrame.SHARE ->
-                            !dimKeys.isEmpty() || time.grain() != null ? QuestionFrame.SHARE : null;
+                            !dims.isEmpty() || tm.grain() != null ? QuestionFrame.SHARE : null;
                     case QuestionFrame.DAILY -> QuestionFrame.DAILY;
                     default -> null;
                 };
-        var streak = metricKeys.size() == 1 && !dimKeys.isEmpty() ? prev.extra().streak() : null;
-        return new DerivedPlan(calc, streak);
-    }
-
-    private static String assignSingleCalc(@Nullable String current, String next, String expr) {
-        if (current != null) {
-            throw new VerificationException("单次查询仅支持一个派生计算方式，不能同时使用: " + expr);
-        }
-        return next;
+        var sk = keys.size() == 1 && !dims.isEmpty() ? p.extra().streak() : null;
+        return new DerivedPlan(calc, sk);
     }
 
     private static List<Threshold> inheritHaving(
-            String question,
-            List<Threshold> thresholds,
-            @Nullable QuestionFrame prev,
-            List<String> metricKeys,
-            List<String> dimKeys,
-            ResolvedTimeIntent time,
+            Ctx c,
+            List<Threshold> th,
+            List<String> keys,
+            List<String> dims,
+            ResolvedTimeIntent tm,
             @Nullable String calc) {
+        var prev = c.prev();
         if (prev == null
                 || prev.thresholds().isEmpty()
-                || IntentFilterBinder.hasHavingDropCue(question)
-                || (dimKeys.isEmpty() && time.grain() == null)) {
-            return thresholds;
+                || IntentFilterBinder.hasHavingDropCue(c.q())
+                || dims.isEmpty() && tm.grain() == null) {
+            return th;
         }
-        var merged = new LinkedHashSet<>(thresholds);
-        for (Threshold prior : prev.thresholds()) {
-            if (!prior.on(metricKeys)
-                    || !prior.fits(calc)
-                    || prior.ofChange() && time.compare() == null) {
-                continue;
-            }
-            if (thresholds.stream()
-                    .noneMatch(t ->
-                            t.metric().equals(prior.metric())
-                                    && Objects.equals(t.kind(), prior.kind())
-                                    && IntentFilterBinder.replaces(question, prior.op(), t.op()))) {
-                merged.add(prior);
+        var merged = new LinkedHashSet<>(th);
+        for (var p : prev.thresholds()) {
+            boolean rep =
+                    th.stream()
+                            .anyMatch(t ->
+                                    t.metric().equals(p.metric())
+                                            && Objects.equals(t.kind(), p.kind())
+                                            && IntentFilterBinder.replaces(c.q(), p.op(), t.op()));
+            if (p.on(keys) && p.fits(calc) && (!p.ofChange() || tm.compare() != null) && !rep) {
+                merged.add(p);
             }
         }
         return List.copyOf(merged);
     }
 
-    /** 数值语法未分配的门槛只能是对比列，原文证据由 IntentDerivation 核对。 */
     static void verifyCompareHaving(
-            List<SemanticIntent.HavingCondition> totals,
-            List<Metric> metrics,
-            SemanticIntent.@Nullable TimeIntent time) {
-        String compare = time == null ? null : time.compare();
-        if (totals.stream()
-                .anyMatch(h -> !bindSingleHaving(h, metrics, compare, null).ofChange())) {
-            throw new VerificationException("汇总门槛不能复用单条记录条件");
+            List<HavingCondition> totals,
+            List<Metric> ms,
+            @Nullable LimitScope ls,
+            SemanticIntent.@Nullable TimeIntent tm,
+            List<Threshold> parsed,
+            List<Extra.RowLimit> rows,
+            SemanticModel m) {
+        String cmp = ls != null ? ls.compare() : tm == null ? null : tm.compare();
+        String calc = ls == null ? null : ls.calc();
+        for (var h : totals) {
+            var t = bindHaving(h, ms, cmp, calc);
+            require(
+                    t.ofChange()
+                            || parsed.contains(t) && !IntentDerivation.coveredByRow(t, rows, m),
+                    "汇总门槛不能复用单条记录条件");
         }
     }
 
-    private static Threshold bindSingleHaving(
-            SemanticIntent.HavingCondition h,
-            List<Metric> metrics,
-            @Nullable String compare,
-            @Nullable String calc) {
-        if (!HAVING_OPS.contains(h.op())) {
-            throw new VerificationException("不支持的 having 操作符: " + h.op());
-        }
+    private static Threshold bindHaving(
+            HavingCondition h, List<Metric> ms, @Nullable String cmp, @Nullable String calc) {
+        require(HAVING_OPS.contains(h.op()), "不支持的 having 操作符: " + h.op());
         if (QuestionFrame.RATIO_COLUMN.equals(h.field()) && QuestionFrame.RATIO.equals(calc)) {
-            return new Threshold(
-                    h.field(), h.op(), normalizeDerivedUnit(h.value(), h.unit(), false));
+            var v = normalizeDerivedUnit(h.value(), h.unit(), false);
+            return new Threshold(h.field(), h.op(), v);
         }
-        for (Metric targetMetric : metrics) {
-            if (!targetMetric.key().equals(h.field()) && !named(targetMetric, h.field())) {
-                continue;
+        for (var x : ms) {
+            if (x.key().equals(h.field()) || RuleBasedQuestionParser.named(x, h.field())) {
+                var u = Objects.toString(x.unit(), "");
+                var v = IntentFilterBinder.convertUnitIfPresent(h.value(), h.unit(), u);
+                return new Threshold(x.key(), h.op(), v);
             }
-            BigDecimal scaled =
-                    IntentFilterBinder.convertUnitIfPresent(
-                            h.value(), h.unit(), Objects.toString(targetMetric.unit(), ""));
-            return new Threshold(targetMetric.key(), h.op(), scaled);
         }
-        if (compare == null) {
-            throw new VerificationException("having 门槛字段未在 metrics 中声明: " + h.field());
-        }
-        return bindCompareHaving(h, metrics, compare, calc);
-    }
-
-    private static Threshold bindCompareHaving(
-            SemanticIntent.HavingCondition h,
-            List<Metric> metrics,
-            String compare,
-            @Nullable String calc) {
-        List<String> keys =
+        require(cmp != null, "having 门槛字段未在 metrics 中声明: " + h.field());
+        var keys =
                 QuestionFrame.RATIO.equals(calc)
                         ? List.of(QuestionFrame.RATIO_COLUMN)
-                        : metrics.stream().map(Metric::key).toList();
+                        : ms.stream().map(Metric::key).toList();
         for (String key : keys) {
-            String change = key + "_" + compare;
-            boolean points = h.field().equals(change + "_diff");
-            if (points || h.field().equals(change)) {
-                var kind = points ? Threshold.POINTS : Threshold.CHANGE;
-                var value = normalizeDerivedUnit(h.value(), h.unit(), points);
-                return new Threshold(key, h.op(), value, kind);
+            String change = key + "_" + cmp;
+            boolean pts = h.field().equals(change + "_diff");
+            if (pts || h.field().equals(change)) {
+                var v = normalizeDerivedUnit(h.value(), h.unit(), pts);
+                return new Threshold(key, h.op(), v, pts ? Threshold.POINTS : Threshold.CHANGE);
             }
         }
         throw new VerificationException("having 门槛字段不是已声明的指标或对比列");
     }
 
-    private static BigDecimal normalizeDerivedUnit(
-            BigDecimal value, @Nullable String unit, boolean points) {
+    static BigDecimal normalizeDerivedUnit(BigDecimal val, @Nullable String unit, boolean points) {
         if (unit == null || unit.isBlank()) {
-            return value;
+            return val;
         }
         String norm = unit.strip().toLowerCase(Locale.ROOT);
-        if (Set.of("%", "％", "percent", "pct").contains(norm)
-                || points && Set.of("百分点", "个百分点", "pp").contains(norm)) {
-            return new BigDecimal(value.movePointLeft(2).stripTrailingZeros().toPlainString());
-        }
-        throw new VerificationException("派生或对比门槛不支持单位「" + unit + "」");
+        require(
+                Set.of("%", "％", "percent", "pct").contains(norm)
+                        || points && Set.of("百分点", "个百分点", "pp").contains(norm),
+                "派生或对比门槛不支持单位「" + unit + "」");
+        return new BigDecimal(val.movePointLeft(2).stripTrailingZeros().toPlainString());
     }
 }

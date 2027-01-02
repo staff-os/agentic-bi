@@ -376,23 +376,18 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
     /** 行条件和输出可能重复提及同一个指标，只有已核实的指标和对应操作的语法能解释余词。 */
     boolean unresolved(
-            String question,
-            SemanticModel model,
-            Scope scope,
-            Turn turn,
-            QuestionFrame frame,
-            List<Metric> metrics) {
-        if (!(recognize(question, model, scope, turn) instanceof Mentions m)) {
+            String q, SemanticModel m, Scope s, Turn t, QuestionFrame f, List<Metric> ms) {
+        if (!(recognize(q, m, s, t) instanceof Mentions r) || IntentDerivation.lacksMetric(r, t)) {
             return true;
         }
-        var grammar = Vocabulary.of("discourse");
-        return MetricRequirements.unmet(m.said(), model, frame.metrics()).stream()
+        var g = Vocabulary.of("discourse");
+        return MetricRequirements.unmet(r.said(), m, f.metrics()).stream()
                 .map(Leftover.Word::text)
-                .filter(word -> !grammar.is("command.context", word))
-                .filter(word -> turn.previous() == null || !grammar.is("command.edit", word))
-                .filter(word -> frame.extra().rows().isEmpty() || !grammar.is("command.row", word))
-                .filter(word -> !QuestionFrame.RATIO.equals(frame.calc()) || !word.equals("比率"))
-                .anyMatch(word -> metrics.stream().noneMatch(metric -> named(metric, word)));
+                .filter(w -> !g.is("command.context", w))
+                .filter(w -> t.previous() == null || !g.is("command.edit", w))
+                .filter(w -> f.extra().rows().isEmpty() || !g.is("command.row", w))
+                .filter(w -> !QuestionFrame.RATIO.equals(f.calc()) || !w.equals("比率"))
+                .anyMatch(w -> ms.stream().noneMatch(x -> named(x, w)));
     }
 
     static boolean named(Metric metric, String raw) {

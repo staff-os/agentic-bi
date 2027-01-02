@@ -578,4 +578,264 @@ class IntentDerivationTest {
                                 Turn.NEW))
                 .isInstanceOf(IntentBindings.VerificationException.class);
     }
+
+    @Test
+    void rejectsUnclearLimitsAndStandaloneHallucinatedMetrics() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        assertThatThrownBy(() -> verify("本月各渠道GMV100万左右", "\"gmv\"", "", month, Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        assertThatThrownBy(() ->
+                        verify(
+                                "本月哪些渠道GMV环比没有下降",
+                                "\"gmv\"",
+                                "",
+                                ",\"time\":{\"range\":\"this_month\",\"compare\":\"mom\"}",
+                                Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        for (String noMetric : java.util.List.of("本月各渠道", "本月各渠道怎么样")) {
+            assertThatThrownBy(() -> verify(noMetric, "\"gmv\"", "", month, Turn.NEW))
+                    .isInstanceOf(IntentBindings.VerificationException.class);
+        }
+    }
+
+    @Test
+    void removeGroupFollowUpKeepsSurvivingDimensionAndRejectsRemovedOne() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        var both = grouped("本月按大区和渠道汇总GMV", "\"gmv\"", "", month, Turn.NEW, "\"area\",\"channel\"");
+        var turn = new Turn(both.frame(), null);
+        assertThat(grouped("去掉渠道分组", "\"gmv\"", "", "", turn, "\"area\"").frame().dimensions())
+                .containsExactly("area");
+        assertThatThrownBy(() -> grouped("去掉渠道分组", "\"gmv\"", "", "", turn, "\"channel\""))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void followUpWithRowOrHavingConditionPreservesOutputMetrics() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        var singleMetric = verify("本月各渠道GMV", "\"gmv\"", "", month, Turn.NEW);
+        var rowFilter =
+                ",\"row_filters\":[{\"field\":\"refund_amount\",\"op\":\"gt\",\"value\":100}]";
+        assertThat(
+                        verify(
+                                        "单笔退款金额大于100",
+                                        "\"gmv\"",
+                                        "",
+                                        rowFilter,
+                                        new Turn(singleMetric.frame(), null))
+                                .frame()
+                                .metrics())
+                .containsExactly("gmv");
+        assertThatThrownBy(() ->
+                        verify(
+                                "单笔退款金额大于100",
+                                "\"refund_amount\"",
+                                "",
+                                rowFilter,
+                                new Turn(singleMetric.frame(), null)))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+
+        var twoMetrics = verify("本月各渠道GMV和订单数", "\"gmv\",\"order_cnt\"", "", month, Turn.NEW);
+        var having = ",\"having\":[{\"field\":\"gmv\",\"op\":\"gt\",\"value\":1000000}]";
+        assertThat(
+                        verify(
+                                        "只看GMV超过100万元的",
+                                        "\"gmv\",\"order_cnt\"",
+                                        "",
+                                        having,
+                                        new Turn(twoMetrics.frame(), null))
+                                .frame()
+                                .metrics())
+                .containsExactly("gmv", "order_cnt");
+        assertThatThrownBy(() ->
+                        verify(
+                                "只看GMV超过100万元的",
+                                "\"gmv\"",
+                                "",
+                                having,
+                                new Turn(twoMetrics.frame(), null)))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+    }
+
+    @Test
+    void foreignExclusionFilterAndFilterOnlyDimensionMentionsPass() {
+        var yesterday =
+                ",\"time\":{\"range\":\"yesterday\"},"
+                        + "\"row_filters\":[{\"field\":\"area\",\"op\":\"ne\",\"value\":\"华东\"}]";
+        var en =
+                verify(
+                        "Show GMV by channel yesterday except east",
+                        "\"gmv\"",
+                        "",
+                        yesterday,
+                        Turn.NEW);
+        assertThat(en.frame().excluded()).containsEntry("area", java.util.List.of("华东"));
+        assertThatThrownBy(() ->
+                        verify(
+                                "Show GMV by channel yesterday except east",
+                                "\"gmv\"",
+                                "",
+                                ",\"time\":{\"range\":\"yesterday\"}",
+                                Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+
+        var east =
+                ",\"time\":{\"range\":\"this_month\"},"
+                        + "\"row_filters\":[{\"field\":\"area\",\"op\":\"eq\",\"value\":\"华东\"}]";
+        assertThat(grouped("本月华东大区的GMV", "\"gmv\"", "", east, Turn.NEW, "").frame().dimensions())
+                .isEmpty();
+        assertThat(
+                        grouped("本月只看华东大区的各渠道GMV", "\"gmv\"", "", east, Turn.NEW, "\"channel\"")
+                                .frame()
+                                .dimensions())
+                .containsExactly("channel");
+        var notEast = east.replace("\"eq\"", "\"ne\"");
+        assertThat(
+                        grouped("本月排除华东大区的各渠道GMV", "\"gmv\"", "", notEast, Turn.NEW, "\"channel\"")
+                                .frame()
+                                .dimensions())
+                .containsExactly("channel");
+    }
+
+    @Test
+    void explicitChangeThresholdsSupportInheritedCompareRatiosAndChainedBounds() {
+        var mom = ",\"time\":{\"range\":\"this_month\",\"compare\":\"mom\"}";
+        var base = verify("本月各渠道GMV环比", "\"gmv\"", "", mom, Turn.NEW);
+        var inherited =
+                verify(
+                        "上月各渠道GMV环比增长超过10%",
+                        "\"gmv\"",
+                        "",
+                        ",\"time\":{\"range\":\"last_month\"},"
+                            + "\"having\":[{\"field\":\"gmv_mom\",\"op\":\"gt\",\"value\":0.1}]",
+                        new Turn(base.frame(), null));
+        assertThat(inherited.frame().compare()).isEqualTo("mom");
+        assertThat(inherited.frame().thresholds()).hasSize(1);
+
+        var ratioPos =
+                verify(
+                        "本月各渠道退款金额占GMV的比例环比为正",
+                        "\"refund_amount\",\"gmv\"",
+                        "ratio(refund_amount,gmv)",
+                        mom
+                                + ",\"having\":[{\"field\":\"metric_ratio_mom_diff\",\"op\":\"gt\",\"value\":0}]",
+                        Turn.NEW);
+        assertThat(ratioPos.frame().thresholds()).hasSize(1);
+
+        var ratioPp =
+                verify(
+                        "本月各渠道退款金额占GMV的比例环比上升超过2个百分点",
+                        "\"refund_amount\",\"gmv\"",
+                        "ratio(refund_amount,gmv)",
+                        mom
+                                + ",\"having\":[{\"field\":\"metric_ratio_mom_diff\",\"op\":\"gt\",\"value\":0.02}]",
+                        Turn.NEW);
+        assertThat(ratioPp.frame().thresholds())
+                .containsExactly(
+                        new Threshold(
+                                QuestionFrame.RATIO_COLUMN,
+                                "gt",
+                                new java.math.BigDecimal("0.02"),
+                                Threshold.POINTS));
+
+        var ratioBound =
+                verify(
+                        "本月各渠道GMV/订单数超过100",
+                        "\"gmv\",\"order_cnt\"",
+                        "ratio(gmv,order_cnt)",
+                        ",\"time\":{\"range\":\"this_month\"},"
+                            + "\"having\":[{\"field\":\"metric_ratio\",\"op\":\"gt\",\"value\":100}]",
+                        Turn.NEW);
+        assertThat(ratioBound.frame().thresholds()).hasSize(1);
+
+        var chained =
+                verify(
+                        "本月各渠道GMV环比增长超过10%但低于20%",
+                        "\"gmv\"",
+                        "",
+                        mom
+                                + ",\"having\":[{\"field\":\"gmv_mom\",\"op\":\"gt\",\"value\":0.1},"
+                                + "{\"field\":\"gmv_mom\",\"op\":\"lt\",\"value\":0.2}]",
+                        Turn.NEW);
+        assertThat(chained.frame().thresholds()).hasSize(2);
+
+        var mixed =
+                verify(
+                        "本月各渠道GMV和订单数，GMV超过100万元且环比增长超过10%",
+                        "\"gmv\",\"order_cnt\"",
+                        "",
+                        mom
+                                + ",\"having\":[{\"field\":\"gmv\",\"op\":\"gt\",\"value\":1000000},"
+                                + "{\"field\":\"gmv_mom\",\"op\":\"gt\",\"value\":0.1}]",
+                        Turn.NEW);
+        assertThat(mixed.frame().thresholds()).hasSize(2);
+    }
+
+    @Test
+    void preservesTopLimitOnSortFlipIsolatesStandaloneTurnAndKeepsBetweenHavingWithRowFilter() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        var ranked =
+                verify(
+                        "本月各渠道GMV前2名",
+                        "\"gmv\"",
+                        "",
+                        month + ",\"order_by\":[{\"field\":\"gmv\",\"desc\":true}],\"limit\":2",
+                        Turn.NEW);
+        var turn = new Turn(ranked.frame(), null);
+        assertThatThrownBy(() ->
+                        verify(
+                                "改为从低到高",
+                                "\"gmv\"",
+                                "",
+                                ",\"order_by\":[{\"field\":\"gmv\",\"desc\":false}]",
+                                turn))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        var flipped =
+                verify(
+                        "改为从低到高",
+                        "\"gmv\"",
+                        "",
+                        ",\"order_by\":[{\"field\":\"gmv\",\"desc\":false}],\"limit\":2",
+                        turn);
+        assertThat(flipped.frame().top()).isEqualTo(2);
+        assertThat(flipped.frame().ascending()).isTrue();
+
+        // follow_up=false 时不能借用上一轮上下文放行未识别词「其他」。
+        String standaloneJson =
+                """
+                {"status":"EXECUTABLE","follow_up":false,"intent":{"dataset":"ds_trade",
+                 "metrics":["gmv"],"dimensions":["channel"],"time":{"range":"this_month"}}}
+                """;
+        assertThatThrownBy(() ->
+                        SemanticIntentVerifier.verify(
+                                "本月各渠道其他GMV",
+                                SemanticIntent.parse(JSON.readTree(standaloneJson)).orElseThrow(),
+                                MODEL.current(USER),
+                                USER,
+                                turn,
+                                QUERIES))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+
+        // 行筛选与汇总 BETWEEN 混用时不能丢弃 BETWEEN 汇总门槛。
+        var rowAndBetween =
+                month + ",\"row_filters\":[{\"field\":\"pay_amount\",\"op\":\"gt\",\"value\":100}]";
+        assertThatThrownBy(() ->
+                        verify(
+                                "本月单笔支付金额大于100元的各渠道，GMV在10万元到50万元之间",
+                                "\"gmv\"",
+                                "",
+                                rowAndBetween,
+                                Turn.NEW))
+                .isInstanceOf(IntentBindings.VerificationException.class);
+        var both =
+                verify(
+                        "本月单笔支付金额大于100元的各渠道，GMV在10万元到50万元之间",
+                        "\"gmv\"",
+                        "",
+                        rowAndBetween
+                                + ",\"having\":[{\"field\":\"gmv\",\"op\":\"gte\",\"value\":100000},"
+                                + "{\"field\":\"gmv\",\"op\":\"lte\",\"value\":500000}]",
+                        Turn.NEW);
+        assertThat(both.frame().extra().rows()).hasSize(1);
+        assertThat(both.frame().thresholds()).hasSize(2);
+    }
 }

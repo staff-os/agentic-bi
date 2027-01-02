@@ -33,7 +33,7 @@ final class MetricRequirements {
 
     // 与记录计数共用常见量词。保留句尾单字单位，避免清理口语词时丢掉。
     private static final String CLASSIFIERS = "张条份台起家辆场例宗趟票批通册本套箱袋包只把支间项名";
-    private static final Pattern MEASURE =
+    static final Pattern MEASURE =
             Pattern.compile(
                     LEXICON.expand("{{metric.quantity}}|(?:有|是)?(?:多少|几)\\s*[")
                             + CLASSIFIERS

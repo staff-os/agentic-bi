@@ -96,7 +96,7 @@ public final class GroupingTerms {
                 }
             }
         }
-        if (!NO_KEY.matcher(text).find()) {
+        if (!NO_KEY.matcher(text).find() && !text.contains("去掉")) {
             return false;
         }
         if (!query.dimensions().isEmpty() && NO_GROUPS.matcher(text).find()) {
@@ -106,8 +106,6 @@ public final class GroupingTerms {
                 || query.dimensions().stream()
                         .map(ref -> model.dimension(ref.dimension()))
                         .flatMap(java.util.Optional::stream)
-                        .flatMap(d -> Stream.concat(Stream.of(d.name()), d.synonyms().stream()))
-                        .filter(label -> !label.isBlank())
-                        .anyMatch(label -> excluded(text, label));
+                        .anyMatch(d -> removed(text, d));
     }
 }

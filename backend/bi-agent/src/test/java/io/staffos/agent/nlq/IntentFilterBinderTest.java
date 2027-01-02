@@ -109,7 +109,8 @@ class IntentFilterBinderTest {
                         metrics.stream().map(k -> model.metric(k).orElseThrow()).toList(),
                         model,
                         USER,
-                        QUERIES);
+                        QUERIES,
+                        null);
         return IntentFilterBinder.inheritFollowUp(
                 text, bound, turn, turn.previous() != null, ds, model, USER);
     }
