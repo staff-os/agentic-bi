@@ -42,21 +42,16 @@ final class IntentOrder {
     }
 
     static boolean canInheritTop(
-            QuestionFrame prev,
-            List<String> keys,
-            @Nullable String compare,
-            @Nullable String calc) {
-        if (prev.by() != null && compare == null) {
+            QuestionFrame p, List<String> ks, @Nullable String cmp, @Nullable String calc) {
+        if (p.by() != null && cmp == null) {
             return false;
         }
-        if (QuestionFrame.RATIO.equals(calc)) {
-            return QuestionFrame.RATIO.equals(prev.calc())
-                    && !QuestionFrame.AMOUNT.equals(prev.by());
-        }
-        return !keys.isEmpty()
-                && (keys.size() == 1
-                        || prev.metrics().isEmpty()
-                        || prev.metrics().getFirst().equals(keys.getFirst()));
+        return QuestionFrame.RATIO.equals(calc)
+                ? QuestionFrame.RATIO.equals(p.calc()) && !QuestionFrame.AMOUNT.equals(p.by())
+                : !ks.isEmpty()
+                        && (ks.size() == 1
+                                || p.metrics().isEmpty()
+                                || p.metrics().getFirst().equals(ks.getFirst()));
     }
 
     private static boolean canInheritUnlimitedSort(OrderContext c) {
