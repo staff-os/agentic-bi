@@ -23,7 +23,6 @@ record IntentDerivation(
         @Nullable QuestionFrame previous,
         Extra.@Nullable Streak streak) {
     private static final Vocabulary QUERY = Vocabulary.of("query");
-
     private static final Vocabulary FOREIGN = QUERY.except("zh");
     private static final Pattern SORT =
             LanguageWindow.words(QUERY.rx("sort.ascending") + "|" + QUERY.rx("sort.descending"));
@@ -97,11 +96,10 @@ record IntentDerivation(
             QueryService queries) {
         var catalog = new LanguageCatalog(model, scope, false);
         var dataset = catalog.common(frame.metrics());
-        if (previous == null && catalog.measures(text).isEmpty()) {
-            return true;
-        }
         var window = LanguageWindow.read(text, queries.today(), catalog);
-        if (dataset == null || window == null) {
+        if (dataset == null
+                || window == null
+                || previous == null && catalog.measures(text).isEmpty()) {
             return true;
         }
         var request =
@@ -136,12 +134,14 @@ record IntentDerivation(
                 groups.add(h.key());
             }
         }
-        if (groups.isEmpty() && previous != null && !IntentFilterBinder.hasGroupDropCue(text)) {
+        if (previous != null
+                && (groups.isEmpty() || GroupingTerms.ADDITIVE.matcher(text).find())
+                && !IntentFilterBinder.hasGroupDropCue(text)) {
             previous.dimensions().stream()
                     .filter(key ->
-                            model.dimension(key)
-                                    .filter(d -> !GroupingTerms.removed(text, d))
-                                    .isPresent())
+                            !model.dimension(key)
+                                    .map(d -> GroupingTerms.removed(text, d))
+                                    .orElse(true))
                     .forEach(groups::add);
         }
         if (!groups.equals(new LinkedHashSet<>(frame.dimensions()))) {

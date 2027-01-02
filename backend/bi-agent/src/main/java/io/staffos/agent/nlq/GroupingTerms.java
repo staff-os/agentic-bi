@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 /** 分组的否定语义由规则解析和执行前核验共享，不能把用户排除的分组变成输出列。 */
 public final class GroupingTerms {
     private static final Vocabulary LEXICON = Vocabulary.of("request");
+    static final Pattern ADDITIVE = Pattern.compile("(再|同时|也)按");
 
     private static final String NEGATIVE =
             "(?:不(?:需要|要|用|必)?|(?:^|(?<=[，,。；;！!?？请]))别|无需)(?:再|另外|单独)?";

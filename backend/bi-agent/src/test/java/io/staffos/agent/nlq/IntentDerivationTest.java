@@ -327,6 +327,24 @@ class IntentDerivationTest {
     }
 
     @Test
+    void additiveGroupingKeepsTheEarlierDimensionAndReplacementDoesNot() {
+        var month = ",\"time\":{\"range\":\"this_month\"}";
+        var first = verify("本月各渠道GMV", "\"gmv\"", "", month, Turn.NEW);
+        var turn = new Turn(first.frame(), null);
+        String both = "\"channel\",\"area\"";
+        for (String edit : java.util.List.of("再按大区", "同时按大区")) {
+            assertThat(grouped(edit, "\"gmv\"", "", "", turn, both).frame().dimensions())
+                    .containsExactly("channel", "area");
+            for (var dropped : java.util.List.of("\"area\"", "\"channel\"")) {
+                assertThatThrownBy(() -> grouped(edit, "\"gmv\"", "", "", turn, dropped))
+                        .isInstanceOf(IntentBindings.VerificationException.class);
+            }
+        }
+        assertThat(grouped("改按大区", "\"gmv\"", "", "", turn, "\"area\"").frame().dimensions())
+                .containsExactly("area");
+    }
+
+    @Test
     void ordinaryQueriesCannotSwapOmitOrInsertMetrics() {
         String month = ",\"time\":{\"range\":\"this_month\"}";
         String text = "本月各渠道GMV";

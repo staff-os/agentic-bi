@@ -18,7 +18,6 @@ import org.jspecify.annotations.Nullable;
 final class FollowUps {
     private static final Vocabulary LEXICON = Vocabulary.of("request");
 
-    private static final Pattern ADD_DIMS = Pattern.compile("(再|同时|也)按");
     private static final Pattern LIMIT_MEMBERS =
             Pattern.compile("^(?:请)?(?:只看|仅看|只保留|仅保留|限定为?|筛选出?)");
     private static final Pattern ADD_METRICS = Pattern.compile("(也|同时)再?(看|加)|再加|再看看|再看一下|一起看");
@@ -168,7 +167,7 @@ final class FollowUps {
                     }
                 });
         if (!m.dims().isEmpty()) {
-            if (!ADD_DIMS.matcher(question).find()) {
+            if (!GroupingTerms.ADDITIVE.matcher(question).find()) {
                 dims.clear();
             }
             dims.addAll(m.dims());
