@@ -371,29 +371,32 @@ async function startRun(root: string, o: Options): Promise<string> {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const log = path.join(dir, 'server.log')
   const { server, marker } = await startServer({ root, address, port, log, detached: true })
-  // 先落盘再等待就绪，启动失败时 cleanup 仍能找到进程。
-  store(dir, {
-    tool: repo,
-    root,
-    started,
-    baseURL,
-    version,
-    artifacts: sums,
-    server: { pid: server.pid ?? 0, marker },
-    actors: {},
-    shots: 0,
-  })
   try {
+    // 先落盘再等待就绪，启动失败时 cleanup 仍能找到进程。
+    store(dir, {
+      tool: repo,
+      root,
+      started,
+      baseURL,
+      version,
+      artifacts: sums,
+      server: { pid: server.pid ?? 0, marker },
+      actors: {},
+      shots: 0,
+    })
     await waitForHealth(baseURL, log, server, marker)
   } catch (e) {
-    const loopback = readFileSync(log, 'utf8').includes('Unable to establish loopback connection')
+    const loopback =
+      existsSync(log) &&
+      readFileSync(log, 'utf8').includes('Unable to establish loopback connection')
     throw new Blocked(
       (e as Error).message,
       (loopback ? '设置 E2E_JAVA_OPTS=-Djdk.net.unixdomain.tmpdir=C:\\Windows\\Temp。' : '') +
         '执行 cleanup 后重试',
     )
+  } finally {
+    server.unref()
   }
-  server.unref()
   return dir
 }
 
